@@ -22,11 +22,18 @@ enum ShotRunner {
     /// own, which no other capture on the Mac draws on while it runs, since a
     /// display worker runs one test at a time.
     /// Nothing the person does at the Mac reaches a scene while it runs.
+    /// The process's launch arguments set the multicolour accent
+    /// (`ShotAccent`), or no scene is captured.
     static func capture(
         _ scenes: [ShotScene],
         in look: some ShotLook,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws {
+        try ShotAccent.check(
+            UserDefaults.standard.volatileDomain(
+                forName: UserDefaults.argumentDomain
+            )
+        )
         let request = try ShotRequest(environment)
         try FileManager.default.createDirectory(
             at: request.out,

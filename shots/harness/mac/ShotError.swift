@@ -39,6 +39,9 @@ enum ShotError: Error, CustomStringConvertible {
     case unknownSelection(String)
     case noBoardSize(String)
     case unreadableBoardSize(String)
+    /// The process's launch arguments set no multicolour accent; the value
+    /// they set, if any.
+    case accentNotMulticolor(String?)
 
     var description: String {
         switch self {
@@ -105,6 +108,12 @@ enum ShotError: Error, CustomStringConvertible {
                 + "display with a free area of \(room) points"
         case .noBoardSize(let id):
             "the boards' sizes list none for component scene \(id)"
+        case .accentNotMulticolor(let value):
+            "the shots test's host launched with "
+                + (value.map { "AppleAccentColor \($0)" }
+                    ?? "no AppleAccentColor argument")
+                + ", so its controls would draw the host's accent: launch it "
+                + "with \(ShotAccent.launchArgument), the multicolour accent"
         case .unknownSelection(let prefix):
             "no scene the run takes starts with \(prefix)"
         }
