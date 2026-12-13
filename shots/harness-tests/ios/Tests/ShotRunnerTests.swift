@@ -166,7 +166,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testACaptureTakesEverySelectedScene() throws {
-        try capture("=ios.harness.form,=ios.harness.alert,=ios.harness.glyphs")
+        try capture("=ios.harness.form:=ios.harness.alert:=ios.harness.glyphs")
         XCTAssertEqual(
             try written(),
             ["ios.harness.alert", "ios.harness.form", "ios.harness.glyphs"]
@@ -382,7 +382,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testTheKeyboardOfAScenesFieldIsDownInTheNextScenesShot() throws {
-        try capture("=ios.harness.keyboard,=ios.harness.segments")
+        try capture("=ios.harness.keyboard:=ios.harness.segments")
         let image = try XCTUnwrap(
             UIImage(
                 contentsOfFile:
@@ -402,7 +402,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAScenesShotHoldsNothingOfWhatTheSceneBeforeItOpened() throws {
-        try capture("=ios.harness.menu,=ios.harness.menu-sheet")
+        try capture("=ios.harness.menu:=ios.harness.menu-sheet")
         let labels = try list("ios.harness.menu-sheet").elements
             .compactMap(\.label)
         XCTAssertTrue(labels.contains("Album details"), "\(labels)")
@@ -411,7 +411,7 @@ final class ShotRunnerTests: XCTestCase {
 
     func testTheSceneAfterATapThatFindsNoElementIsShot() throws {
         XCTAssertThrowsError(
-            try capture("=ios.harness-taps.missing,=ios.harness.hidden")
+            try capture("=ios.harness-taps.missing:=ios.harness.hidden")
         ) { error in
             XCTAssertEqual(
                 (error as? ShotRunner.Failed)?.failures.count,
