@@ -281,6 +281,11 @@ fn focus_markers(source: &str) -> usize {
         .count()
 }
 
+/// Each shot the harnesses in <folders> declare under <root>, in name order.
+pub fn declared_scenes(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declared>, String> {
+    read(root, folders).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 #[path = "declared_tests.rs"]
 mod tests;

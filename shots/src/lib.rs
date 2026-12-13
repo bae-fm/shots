@@ -16,7 +16,6 @@ mod draws;
 mod findings_file;
 mod harness;
 mod hex;
-mod library;
 mod lint;
 mod lists;
 mod log;
@@ -33,11 +32,12 @@ mod web_picture;
 
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::Declared;
-pub use crate::library::{declared_scenes, preview_name_selector};
+pub use crate::declared::declared_scenes;
 use crate::names::{App, Platform};
 pub use crate::names::{ComponentName, Name, NameError, Prefix, ScreenName, selects};
 pub use crate::report::{board_picture, shot_picture};
 use crate::settings::Settings;
+pub use crate::settings::preview_name_selector;
 pub use crate::web_picture::{
     SETTLE_LIMIT as WEB_SETTLE_LIMIT, WebPage, WebPicture, WebPictureError, picture as web_picture,
 };
