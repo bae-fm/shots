@@ -146,8 +146,9 @@ fn nonempty(text: Option<&str>) -> Option<String> {
 }
 
 /// A node the walk has yet to read: the node, the index of the nearest kept
-/// ancestor, and whether a named control is above it.
-type Pending<'a> = (&'a Raw, Option<usize>, bool);
+/// ancestor, whether a named control is above it, and whether its parent is
+/// an element of its own, which says its own name.
+type Pending<'a> = (&'a Raw, Option<usize>, bool, bool);
 
 /// Whether a node is a window of its own over the screen under it: an open
 /// menu (`role=menu`) on mac and android, and on android also a dialog
@@ -188,7 +189,7 @@ pub(crate) fn build(raw: &[Raw], platform: Platform) -> Result<Vec<Element>, Rea
                 &mut elements,
                 &by_id,
                 platform,
-                (window, None, false),
+                (window, None, false, false),
                 &mut windows,
             )?;
         }
@@ -196,7 +197,7 @@ pub(crate) fn build(raw: &[Raw], platform: Platform) -> Result<Vec<Element>, Rea
             &mut elements,
             &by_id,
             platform,
-            (first, None, false),
+            (first, None, false, false),
             &mut windows,
         )?;
     } else {
@@ -204,7 +205,7 @@ pub(crate) fn build(raw: &[Raw], platform: Platform) -> Result<Vec<Element>, Rea
             &mut elements,
             &by_id,
             platform,
-            (first, None, false),
+            (first, None, false, false),
             &mut windows,
         )?;
         while let Some(window) = windows.pop_front() {
@@ -258,9 +259,9 @@ fn read<'a>(
     // run's text, to be listed before the run's first node.
     let mut run_texts: HashSet<&str> = HashSet::new();
     let mut run_starts: HashMap<&str, (Raw, Geometry)> = HashMap::new();
-    while let Some((node, parent, folded)) = pending.pop() {
+    while let Some((node, parent, folded, in_element)) = pending.pop() {
         if node.id != start_id && is_window(node, platform) {
-            windows.push_back((node, parent, folded));
+            windows.push_back((node, parent, folded, in_element));
             continue;
         }
         if let Some((text, geometry)) = run_starts.remove(node.id.as_str()) {
@@ -295,7 +296,7 @@ fn read<'a>(
             role,
             node.geometry.as_ref().and_then(|g| g.spoken.as_deref()),
         ) {
-            (Role::Text, Some(spoken)) => nonempty(Some(spoken)).or(label),
+            (Role::Text, Some(spoken)) if !in_element => nonempty(Some(spoken)).or(label),
             _ => label,
         };
         let inside_control = folded;
@@ -336,7 +337,7 @@ fn read<'a>(
             let child = by_id
                 .get(child.as_str())
                 .ok_or_else(|| ReadError::NoNode(child.clone()))?;
-            pending.push((child, next_parent, next_folded));
+            pending.push((child, next_parent, next_folded, kept));
         }
     }
     Ok(())
@@ -528,8 +529,9 @@ pub(crate) struct Geometry {
     /// gives only the number.
     value_text: Option<String>,
     /// For a text: the `aria-label` of the element that has the text as its
-    /// only content, which a screen reader speaks in place of the drawn
-    /// words. An element with a role speaks as that role, so it gives none.
+    /// only content. A screen reader speaks it in place of the drawn words
+    /// when the accessibility tree has no element of its own there; an
+    /// element of its own, such as a heading, says the label itself.
     spoken: Option<String>,
     /// The DOM node says it is the current one (`aria-current`, any value but
     /// `false`). Chrome's accessibility tree has no selected state for a
@@ -763,8 +765,7 @@ const GEOMETRY: &str = concat!(
       : (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') ? this.value
       : this.getAttribute('role') === 'textbox' ? typed(this) : null,
     value_text: !isText ? this.getAttribute('aria-valuetext') || null : null,
-    spoken: isText && element && !element.hasAttribute('role')
-      && element.childNodes.length === 1
+    spoken: isText && element && element.childNodes.length === 1
       ? element.getAttribute('aria-label') || null : null,
     current: !isText && this.hasAttribute('aria-current')
       && this.getAttribute('aria-current') !== 'false',

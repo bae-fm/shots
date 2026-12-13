@@ -1412,6 +1412,7 @@ async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
 <div><span aria-label="16-bit / 44.1 kHz">16&#8209;bit&nbsp;/&nbsp;44.1&nbsp;kHz</span></div>
 <div aria-label="Spoken whole">Drawn <b>mixed</b></div>
 <div>Plain words</div>
+<h2 aria-label="Spoken heading">Drawn heading</h2>
 </x-dc>"#,
     )]);
     let elements = fixture::with_browser(root.path(), async |server, chrome| {
@@ -1433,4 +1434,12 @@ async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
     assert_eq!(texts[0], "16-bit / 44.1 kHz", "{elements:#?}");
     assert!(!texts.iter().any(|t| t.contains('\u{2011}')), "{texts:?}");
     assert!(texts.contains(&"Plain words"), "{texts:?}");
+    // A heading says its own label, so the text in it keeps its drawn words.
+    let spoken: Vec<_> = elements
+        .iter()
+        .filter(|e| e.label.as_deref() == Some("Spoken heading"))
+        .map(|e| e.role)
+        .collect();
+    assert_eq!(spoken, [Role::Other], "{elements:#?}");
+    assert!(texts.contains(&"Drawn heading"), "{texts:?}");
 }
