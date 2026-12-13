@@ -188,6 +188,16 @@ fn an_unknown_role_or_platform_is_refused() {
 }
 
 #[test]
+fn a_parent_that_does_not_come_before_its_element_is_refused() {
+    let list = LIST.replacen("\"parent\": 1", "\"parent\": 7", 1);
+    let error = ElementList::parse(&list).unwrap_err().to_string();
+    assert!(
+        error.contains("element 2 has a parent that does not come before it"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_shot_loads_its_list_and_its_picture() {
     let dir = tempfile::tempdir().unwrap();
     let name = Name::parse("mac.welcome.a", &Apps::default()).unwrap();
@@ -207,13 +217,11 @@ fn a_shot_loads_its_list_and_its_picture() {
 fn a_shot_whose_files_disagree_is_inconsistent() {
     let dir = tempfile::tempdir().unwrap();
     let name = Name::parse("mac.welcome.b", &Apps::default()).unwrap();
-    let list = LIST.replacen("\"parent\": 1", "\"parent\": 2", 1);
-    write_pair(dir.path(), &name, &list, 640, 380);
+    write_pair(dir.path(), &name, LIST, 640, 380);
     let problems = Shot::load(dir.path(), &name).unwrap().problems(&name);
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(problems[0].contains("names the board mac.welcome.a"));
     assert!(problems[1].contains("640x380 pixels, not the list's 800x380"));
-    assert!(problems[2].contains("element 2 has a parent"));
 }
 
 #[test]

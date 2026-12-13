@@ -41,8 +41,7 @@ impl Shot {
     }
 
     /// What is inconsistent in the shot named `name`: the list names another
-    /// board or platform, the picture is not the list's size at its scale, an
-    /// element's parent does not come before it.
+    /// board or platform, or the picture is not the list's size at its scale.
     pub(crate) fn problems(&self, name: &Name) -> Vec<String> {
         let mut problems = Vec::new();
         let list = &self.list;
@@ -66,13 +65,6 @@ impl Shot {
             != self.picture.width as usize * self.picture.height as usize * 4
         {
             problems.push("its picture holds the wrong number of pixels".to_string());
-        }
-        for (index, element) in list.elements.iter().enumerate() {
-            if element.parent.is_some_and(|parent| parent >= index) {
-                problems.push(format!(
-                    "element {index} has a parent that does not come before it"
-                ));
-            }
         }
         problems
     }
@@ -107,6 +99,8 @@ pub(crate) struct ElementList {
     pub(crate) platform: Platform,
     pub(crate) size: Size,
     pub(crate) scale: f64,
+    /// Each element's parent comes before it.
+    #[serde(deserialize_with = "parents_first")]
     pub(crate) elements: Vec<Element>,
     /// Areas of the picture the other platform's picture has no counterpart
     /// for: a board's on-screen keyboard. Only boards write it.
@@ -173,6 +167,20 @@ impl WindowShape {
         );
         self.radius <= 0.0 || u.powf(self.exponent) + v.powf(self.exponent) <= 1.0
     }
+}
+
+/// The elements of a list, refused when one names a parent that does not come
+/// before it, so that a reader can follow each parent.
+fn parents_first<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Element>, D::Error> {
+    let elements = Vec::<Element>::deserialize(deserializer)?;
+    for (index, element) in elements.iter().enumerate() {
+        if element.parent.is_some_and(|parent| parent >= index) {
+            return Err(serde::de::Error::custom(format!(
+                "element {index} has a parent that does not come before it"
+            )));
+        }
+    }
+    Ok(elements)
 }
 
 pub(crate) fn platform_word<S: serde::Serializer>(
