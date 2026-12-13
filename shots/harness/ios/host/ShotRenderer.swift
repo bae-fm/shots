@@ -43,7 +43,7 @@ enum ShotRenderer {
         let out: URL
         do {
             let request = try ShotRequest(environment)
-            selected = try request.selected(of: scenes, id: \.id)
+            selected = try request.selection.selected(of: scenes, id: \.id)
             boardSizes = try ShotBoardSizes(request.boardSizes)
             out = request.out
         }

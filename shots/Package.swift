@@ -11,7 +11,8 @@ let package = Package(
     targets: [
         .target(
             name: "ShotHarness",
-            path: "harness/mac"
+            path: "harness",
+            sources: ["mac", "swift"]
         ),
         .testTarget(
             name: "ShotHarnessTests",

@@ -16,6 +16,7 @@ targets:
       - Host
       - ../../harness/ios/host
       - ../../harness/ios/shared
+      - ../../harness/swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -29,6 +30,7 @@ targets:
       - Tests
       - ../../harness/ios/tests
       - ../../harness/ios/shared
+      - ../../harness/swift
     dependencies:
       - target: ShotHarnessHost
     settings:

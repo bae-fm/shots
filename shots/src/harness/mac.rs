@@ -1,6 +1,12 @@
 //! The files of the mac harness (harness.rs).
 
-use super::{Harness, file};
+use super::{File, Harness, file};
+
+/// The selection the mac and ios harnesses share.
+const SELECTION: File = (
+    "ShotSelection.swift",
+    include_str!("../../harness/swift/ShotSelection.swift"),
+);
 
 pub(crate) static MAC: Harness = Harness {
     bundle: &[
@@ -24,6 +30,7 @@ pub(crate) static MAC: Harness = Harness {
         file!("mac", "ShotRunner.swift"),
         file!("mac", "ShotScene.swift"),
         file!("mac", "ShotSheetShadow.swift"),
+        SELECTION,
         file!("mac", "ShotWindowState.swift"),
         file!("mac", "Wait.swift"),
         file!("mac", "WindowBackdrop.swift"),

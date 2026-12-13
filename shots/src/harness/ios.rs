@@ -2,7 +2,14 @@
 //! `host`, the UI-testing bundle's half in `tests`, and what both compile in
 //! `shared`.
 
-use super::{Harness, file};
+use super::{File, Harness, file};
+
+/// The selection the mac and ios harnesses share, which the written folder
+/// keeps with the files both ios targets compile.
+const SELECTION: File = (
+    "shared/ShotSelection.swift",
+    include_str!("../../harness/swift/ShotSelection.swift"),
+);
 
 pub(crate) static IOS: Harness = Harness {
     bundle: &[
@@ -22,6 +29,7 @@ pub(crate) static IOS: Harness = Harness {
         file!("ios", "shared/ShotError.swift"),
         file!("ios", "shared/ShotLaunch.swift"),
         file!("ios", "shared/ShotRequest.swift"),
+        SELECTION,
         file!("ios", "tests/ShotElementList.swift"),
         file!("ios", "tests/ShotRunner.swift"),
     ],

@@ -43,14 +43,18 @@ fn the_program_carries_every_file_of_the_android_harness() {
 fn the_program_carries_every_file_of_the_ios_harness() {
     let harness = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("the test run sets it"))
         .join("harness/ios");
-    assert_eq!(carried(IOS.bundle), paths(&harness));
+    let mut wanted = paths(&harness);
+    wanted.insert("shared/ShotSelection.swift".to_string());
+    assert_eq!(carried(IOS.bundle), wanted);
 }
 
 #[test]
 fn the_program_carries_every_file_of_the_mac_harness() {
     let harness = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("the test run sets it"))
         .join("harness/mac");
-    assert_eq!(carried(MAC.bundle), names(&harness));
+    let mut wanted = names(&harness);
+    wanted.extend(names(&harness.with_file_name("swift")));
+    assert_eq!(carried(MAC.bundle), wanted);
 }
 
 #[test]
