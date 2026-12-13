@@ -58,17 +58,11 @@ pub(crate) fn shot_list(name: &str) -> String {
     format!("img/{name}.shot.json")
 }
 
-/// The picture in the PNG file at <path>.
-pub(crate) fn load_picture(path: &Path) -> Result<Picture, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Picture::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))
-}
-
 /// The shot of <scene> that the report in <report> keeps.
 pub(crate) fn load_shot(report: &Path, scene: &str) -> Result<Shot, String> {
     Ok(Shot {
         list: ElementList::load(&report.join(shot_list(scene))).map_err(|e| e.to_string())?,
-        picture: load_picture(&report.join(shot_picture(scene)))?,
+        picture: Picture::load(&report.join(shot_picture(scene)))?,
     })
 }
 

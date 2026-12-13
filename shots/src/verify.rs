@@ -335,7 +335,7 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
         let hash_text = std::fs::read_to_string(&hash_path)
             .map_err(|e| format!("cannot read {}: {e}", hash_path.display()))?;
         let picture_file = boards.join(format!("{name}.png"));
-        let picture = report::load_picture(&picture_file)?;
+        let picture = Picture::load(&picture_file)?;
         let mut pair = compare_pair(
             name,
             Drawn {
@@ -378,7 +378,7 @@ fn against(before: &Before, pair: &Checked, shot: &Shot) -> Result<Against, Stri
             // The pictures are read only for a warning to judge by them.
             let since = if pair.warnings.iter().any(Warning::reads_the_base_shot) {
                 let base = report::load_shot(report, &scene)?;
-                let picture = report::load_picture(&pair.board_png)?;
+                let picture = Picture::load(&pair.board_png)?;
                 since_base(&base, &picture, pair, shot)
             } else {
                 SinceBase::default()
@@ -399,7 +399,7 @@ fn against(before: &Before, pair: &Checked, shot: &Shot) -> Result<Against, Stri
 fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<Against, String> {
     let scene = pair.name.to_string();
     let base = report::load_shot(report, &scene)?;
-    let picture = report::load_picture(&pair.board_png)?;
+    let picture = Picture::load(&pair.board_png)?;
     let since = since_base(&base, &picture, pair, shot);
     let base_pair = compare_pair(
         &pair.name,

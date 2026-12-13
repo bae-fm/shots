@@ -9,8 +9,8 @@
 use crate::capture::Failed;
 use crate::findings_file::{self, FILE, FailedScene};
 use crate::names::{App, Name, NameError, Platform};
-use crate::report::{board_list, board_picture, load_picture, load_shot, shot_picture};
-use crate::shots::ElementList;
+use crate::report::{board_list, board_picture, load_shot, shot_picture};
+use crate::shots::{ElementList, Picture};
 use crate::verify::{self, Drawn, Outcome};
 use serde::Deserialize;
 use std::path::Path;
@@ -49,7 +49,7 @@ pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
         let shot_png = report.join(shot_picture(scene));
         let board = Drawn {
             list: ElementList::load(&report.join(board_list(scene))).map_err(|e| e.to_string())?,
-            picture: load_picture(&board_png)?,
+            picture: Picture::load(&board_png)?,
             png: board_png,
             hash: named
                 .boards

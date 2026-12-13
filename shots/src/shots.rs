@@ -79,6 +79,13 @@ pub(crate) struct Picture {
 }
 
 impl Picture {
+    /// The picture in the PNG file at <path>.
+    pub(crate) fn load(path: &Path) -> Result<Self, String> {
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        Self::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, image::ImageError> {
         let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)?.to_rgba8();
         Ok(Self {
