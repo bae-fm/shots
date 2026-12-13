@@ -187,10 +187,13 @@ private struct LateCaretField: UIViewRepresentable {
 
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            // A visible caret must stay visible until XCTest takes the shot.
+            // Keep the cursor visible until XCTest takes the screenshot.
             let displays = Self.selectionDisplays(below: self)
             for display in displays {
-                display.cursorView.isBlinking = false
+                let cursor = display.cursorView
+                cursor.isBlinking = false
+                cursor.isHidden = false
+                cursor.alpha = 1
             }
             accessibilityValue =
                 displays.isEmpty
