@@ -47,23 +47,30 @@ pub fn git(dir: &Path) -> Command {
 /// stdout of a git command that must succeed, as text. <what> says what the
 /// command does in an error: "git failed to <what>".
 pub fn git_text(command: &mut Command, what: &str) -> Result<String> {
-    let output = command
+    git_stdout(git_output(command, what)?, what)
+}
+
+fn git_output(command: &mut Command, what: &str) -> Result<Output> {
+    command
         .stdin(Stdio::null())
         .output()
-        .context(|| format!("running git to {what}"))?;
-    git_stdout(output, what)
+        .context(|| format!("running git to {what}"))
 }
 
 /// What a git that ran to <what> printed, from its <output>; fails with what
 /// it said when it failed.
 pub fn git_stdout(output: Output, what: &str) -> Result<String> {
+    Ok(String::from_utf8_lossy(&git_bytes(output, what)?).into_owned())
+}
+
+fn git_bytes(output: Output, what: &str) -> Result<Vec<u8>> {
     if !output.status.success() {
         fail!(
             "git failed to {what}: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
 }
 
 /// Whether <path> is a file or folder at <rev> of the repo <top> is in.
@@ -139,10 +146,13 @@ impl Source<'_> {
                 if !exists_in(repo, rev, rel)? {
                     return Ok(None);
                 }
-                let text = git_text(
+                let what = format!("read {}", self.label(rel));
+                let output = git_output(
                     git(repo).args(["cat-file", "blob", &format!("{rev}:{rel}")]),
-                    &format!("read {}", self.label(rel)),
+                    &what,
                 )?;
+                let text = String::from_utf8(git_bytes(output, &what)?)
+                    .context(|| format!("decoding {} as UTF-8", self.label(rel)))?;
                 Ok(Some(text))
             }
         }
