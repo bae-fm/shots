@@ -208,6 +208,16 @@ struct Face {
 }
 
 impl Face {
+    /// The face <name> with each of its metrics.
+    fn new(name: String, size: String, weight: String, line_height: Option<String>) -> Self {
+        let mut metrics = vec![
+            ("font-size", "size", size),
+            ("font-weight", "weight", weight),
+        ];
+        metrics.extend(line_height.map(|height| ("line-height", "line-height", height)));
+        Self { name, metrics }
+    }
+
     /// The custom property that holds the metric <suffix>.
     fn property(&self, suffix: &str) -> String {
         format!("--type-{}-{suffix}", self.name)
@@ -219,17 +229,12 @@ impl Style {
     /// an iOS text style, that style's size and line height at the style's
     /// own weight. Fails when `ios` names no iOS text style.
     fn faces(&self) -> Result<Vec<Face>> {
-        let mut metrics = vec![
-            ("font-size", "size", self.font_size.to_string()),
-            ("font-weight", "weight", self.font_weight.to_string()),
-        ];
-        if let Some(height) = &self.line_height {
-            metrics.push(("line-height", "line-height", height.to_string()));
-        }
-        let mut faces = vec![Face {
-            name: self.name.clone(),
-            metrics,
-        }];
+        let mut faces = vec![Face::new(
+            self.name.clone(),
+            self.font_size.to_string(),
+            self.font_weight.to_string(),
+            self.line_height.as_ref().map(ToString::to_string),
+        )];
         if let Some(ios) = &self.ios {
             let Some(found) = IOS_TEXT_STYLES.iter().find(|style| style.name == ios) else {
                 let names: Vec<&str> = IOS_TEXT_STYLES.iter().map(|style| style.name).collect();
@@ -239,18 +244,12 @@ impl Style {
                     names.join(", ")
                 );
             };
-            faces.push(Face {
-                name: format!("{}-ios", self.name),
-                metrics: vec![
-                    ("font-size", "size", format!("{}px", found.size)),
-                    ("font-weight", "weight", self.font_weight.to_string()),
-                    (
-                        "line-height",
-                        "line-height",
-                        format!("{}px", found.line_height),
-                    ),
-                ],
-            });
+            faces.push(Face::new(
+                format!("{}-ios", self.name),
+                format!("{}px", found.size),
+                self.font_weight.to_string(),
+                Some(format!("{}px", found.line_height)),
+            ));
         }
         Ok(faces)
     }
