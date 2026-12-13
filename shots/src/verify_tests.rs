@@ -58,6 +58,19 @@ fn a_board_whose_page_draws_no_window_element_has_square_corners() {
 }
 
 #[test]
+fn a_components_transparent_corners_are_no_window() {
+    let pair = compare_window_cut(
+        "mac.component.card.plain",
+        0.0,
+        window_picture(2, 0, [255, 255, 255, 255], false),
+        window_picture(2, 16, [0, 0, 0, 0], false),
+    );
+    // The pictures differ at the corners, which the region check marks.
+    assert!(!pair.warnings.contains(&Warning::WindowCorners));
+    assert_eq!(pair.warnings.len(), 4, "{:?}", pair.warnings);
+}
+
+#[test]
 fn a_board_with_no_window_read_has_no_corners_to_compare() {
     let pair = compare_with_window(
         "mac.welcome.a",

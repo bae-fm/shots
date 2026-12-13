@@ -234,6 +234,12 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
         Slots::new(&list.slots, list.size),
     );
     let board_unshot = left_out_of(&list);
+    // Only a screen's shot can be a window: a component's picture is cut from
+    // inside one, whatever its corners hold.
+    let window = match name {
+        Name::Screen(_) => list.window.as_ref(),
+        Name::Component(_) => None,
+    };
     let warnings = compare::warnings(
         name.platform(),
         &Side {
@@ -248,7 +254,7 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
             scale: shot.list.scale,
             unshot: &shot.list.unshot,
         },
-        list.window.as_ref(),
+        window,
         &shot.list.materials,
         &result.pairs,
     );
