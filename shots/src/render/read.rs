@@ -292,11 +292,10 @@ fn read<'a>(
             Some(name) => nonempty(Some(&name.text)),
             None => None,
         };
-        let label = match (
-            role,
-            node.geometry.as_ref().and_then(|g| g.spoken.as_deref()),
-        ) {
-            (Role::Text, Some(spoken)) if !in_element => nonempty(Some(spoken)).or(label),
+        let label = match node.geometry.as_ref().map(|g| &g.node) {
+            Some(DomNode::Text {
+                spoken: Some(spoken),
+            }) if role == Role::Text && !in_element => nonempty(Some(spoken)).or(label),
             _ => label,
         };
         let inside_control = folded;
@@ -468,10 +467,11 @@ fn element(
         focused: node.focused.then_some(true),
         component: geometry.component.clone(),
         cover: geometry.cover,
-        placeholder: if role == Role::Field {
-            nonempty(geometry.placeholder.as_deref())
-        } else {
-            None
+        placeholder: match &geometry.node {
+            DomNode::Element(element) if role == Role::Field => {
+                nonempty(element.placeholder.as_deref())
+            }
+            _ => None,
         },
     }
 }
@@ -520,23 +520,9 @@ pub(crate) struct Geometry {
     size: Option<f64>,
     weight: Option<u32>,
     color: Option<String>,
-    placeholder: Option<String>,
-    /// What a text field holds, from the DOM: an input's value, or a
-    /// `role=textbox` element's text without its `aria-hidden` descendants.
-    field_value: Option<String>,
-    /// The node's `aria-valuetext`, which a screen reader speaks in place of
-    /// the number of a slider or progress bar. Chrome's accessibility tree
-    /// gives only the number.
-    value_text: Option<String>,
-    /// For a text: the `aria-label` of the element that has the text as its
-    /// only content. A screen reader speaks it in place of the drawn words
-    /// when the accessibility tree has no element of its own there; an
-    /// element of its own, such as a heading, says the label itself.
-    spoken: Option<String>,
-    /// The DOM node says it is the current one (`aria-current`, any value but
-    /// `false`). Chrome's accessibility tree has no selected state for a
-    /// button, where the Mac marks the open row of a sidebar selected.
-    current: bool,
+    /// What only a text or only an element reports.
+    #[serde(flatten)]
+    node: DomNode,
     /// The node's own element, or its nearest DOM ancestor with
     /// `aria-selected`, says `true`. Chrome's accessibility tree has no
     /// selected state for a text or an image, where the Mac marks every
@@ -546,7 +532,37 @@ pub(crate) struct Geometry {
     /// above it in React's tree.
     component: Option<String>,
     cover: Cover,
-    /// The node is a password input.
+}
+
+/// What a DOM node reports by whether it is a text or an element.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "node", rename_all = "snake_case")]
+pub(crate) enum DomNode {
+    Text {
+        /// The `aria-label` of the element that has the text as its only
+        /// content. A screen reader speaks it in place of the drawn words when
+        /// the accessibility tree has no element of its own there; an element
+        /// of its own, such as a heading, says the label itself.
+        spoken: Option<String>,
+    },
+    Element(Box<DomElement>),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct DomElement {
+    placeholder: Option<String>,
+    /// What a text field holds, from the DOM: an input's value, or a
+    /// `role=textbox` element's text without its `aria-hidden` descendants.
+    field_value: Option<String>,
+    /// The element's `aria-valuetext`, which a screen reader speaks in place
+    /// of the number of a slider or progress bar. Chrome's accessibility tree
+    /// gives only the number.
+    value_text: Option<String>,
+    /// The element says it is the current one (`aria-current`, any value but
+    /// `false`). Chrome's accessibility tree has no selected state for a
+    /// button, where the Mac marks the open row of a sidebar selected.
+    current: bool,
+    /// The element is a password input.
     secret: bool,
 }
 
@@ -754,26 +770,30 @@ const GEOMETRY: &str = concat!(
     || rect.height - (seen.bottom - seen.top) > 0.5;
   const cover = clippedPartly ? 'covered' : coverOf(element, seen);
   return {
+    ...(isText ? {
+      node: 'text',
+      spoken: element && element.childNodes.length === 1
+        ? element.getAttribute('aria-label') || null : null,
+    } : {
+      node: 'element',
+      placeholder: typeof this.placeholder === 'string' && this.placeholder
+        ? this.placeholder : null,
+      field_value: (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') ? this.value
+        : this.getAttribute('role') === 'textbox' ? typed(this) : null,
+      value_text: this.getAttribute('aria-valuetext') || null,
+      current: this.hasAttribute('aria-current')
+        && this.getAttribute('aria-current') !== 'false',
+      secret: this.tagName === 'INPUT' && this.type === 'password',
+    }),
     visibility: 'visible',
     bounds,
     size: style ? parseFloat(style.fontSize) : null,
     weight: style ? parseInt(style.fontWeight, 10) : null,
     color: style ? style.color : null,
-    placeholder: !isText && typeof this.placeholder === 'string' && this.placeholder
-      ? this.placeholder : null,
-    field_value: isText ? null
-      : (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') ? this.value
-      : this.getAttribute('role') === 'textbox' ? typed(this) : null,
-    value_text: !isText ? this.getAttribute('aria-valuetext') || null : null,
-    spoken: isText && element && element.childNodes.length === 1
-      ? element.getAttribute('aria-label') || null : null,
-    current: !isText && this.hasAttribute('aria-current')
-      && this.getAttribute('aria-current') !== 'false',
     in_selected: element !== null
       && element.closest('[aria-selected]')?.getAttribute('aria-selected') === 'true',
     component: componentOf(this),
     cover,
-    secret: !isText && this.tagName === 'INPUT' && this.type === 'password',
   };
 }"#
 );
@@ -1083,22 +1103,28 @@ async fn gather(
                 }
                 Ok(Measurement::Visible(mut geometry)) => {
                     geometry.bounds = relative_to(geometry.bounds, (frame.x, frame.y));
-                    if (geometry.current || geometry.in_selected) && raw.selected.is_none() {
+                    let current = match &geometry.node {
+                        DomNode::Element(element) => element.current,
+                        DomNode::Text { .. } => false,
+                    };
+                    if (current || geometry.in_selected) && raw.selected.is_none() {
                         raw.selected = Some(true);
                     }
-                    // Chrome gives an empty field its placeholder as its
-                    // accessibility value; the DOM holds what is typed.
-                    if matches!(raw.chrome_role.as_str(), "textbox" | "searchbox") {
-                        if let Some(value) = geometry.field_value.clone() {
-                            raw.value = Some(value);
+                    if let DomNode::Element(element) = &geometry.node {
+                        // Chrome gives an empty field its placeholder as its
+                        // accessibility value; the DOM holds what is typed.
+                        if matches!(raw.chrome_role.as_str(), "textbox" | "searchbox") {
+                            if let Some(value) = element.field_value.clone() {
+                                raw.value = Some(value);
+                            }
+                            raw.secret = element.secret;
                         }
-                        raw.secret = geometry.secret;
-                    }
-                    if backend::of(platform).reading().range_value_is_spoken
-                        && raw.chrome_role == "slider"
-                        && let Some(text) = geometry.value_text.clone()
-                    {
-                        raw.value = Some(text);
+                        if backend::of(platform).reading().range_value_is_spoken
+                            && raw.chrome_role == "slider"
+                            && let Some(text) = element.value_text.clone()
+                        {
+                            raw.value = Some(text);
+                        }
                     }
                     raw.geometry = Some(*geometry);
                 }

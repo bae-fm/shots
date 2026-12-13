@@ -22,15 +22,16 @@ fn node(id: &str, role: &str, children: &[&str]) -> Raw {
             size: None,
             weight: None,
             color: None,
-            placeholder: None,
-            field_value: None,
-            value_text: None,
-            spoken: None,
-            current: false,
+            node: DomNode::Element(Box::new(DomElement {
+                placeholder: None,
+                field_value: None,
+                value_text: None,
+                current: false,
+                secret: false,
+            })),
             in_selected: false,
             component: None,
             cover: Cover::Clear,
-            secret: false,
         }),
         ..Raw::default()
     }
