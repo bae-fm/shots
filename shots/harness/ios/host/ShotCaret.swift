@@ -5,13 +5,25 @@ import UIKit
 /// board draws none. The field keeps the focus, and the keyboard stays up.
 @MainActor
 enum ShotCaret {
-    /// Hides the cursor views in the laid-out scene. UIKit can keep drawing
-    /// a cursor in the field editor after its selection display interaction
-    /// receives a replacement.
+    /// Gives each selection display interaction a blank cursor. UIKit can
+    /// leave the previous cursor attached to the field editor, so detach it
+    /// after installing the blank view that subsequent selection updates use.
     static func hide(below view: UIView) {
-        if view is any UITextCursorView {
-            view.isHidden = true
+        for case let display as UITextSelectionDisplayInteraction in view
+            .interactions
+        {
+            let cursor = display.cursorView
+            guard !(cursor is NoCaret) else { continue }
+            display.cursorView = NoCaret()
+            cursor.removeFromSuperview()
         }
         for subview in view.subviews { hide(below: subview) }
     }
+}
+
+/// A caret that draws nothing and never blinks.
+private final class NoCaret: UIView, UITextCursorView {
+    var isBlinking = false
+
+    func resetBlinkAnimation() {}
 }

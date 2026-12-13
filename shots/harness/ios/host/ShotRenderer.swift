@@ -310,10 +310,10 @@ enum ShotRenderer {
             try await Wait.untilLaidOut(host) { isDrawn(host) }
             try await Wait.untilSteady {
                 window.layoutIfNeeded()
+                ShotCaret.hide(below: window)
                 return frames(below: window)
             }
             if isReady(), isDrawn(host) {
-                ShotCaret.hide(below: window)
                 return
             }
         }
