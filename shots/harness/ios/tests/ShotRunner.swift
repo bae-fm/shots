@@ -206,7 +206,7 @@ enum ShotRunner {
     /// says when it shows the mark `failed` instead, when the host ends, or
     /// when it shows neither within the hang guard. `what` names what the
     /// mark answers.
-    private static func mark(
+    static func mark(
         _ identifier: String,
         failed: String,
         of host: XCUIApplication,
@@ -280,6 +280,21 @@ enum ShotRunner {
         scene: String
     ) throws -> Data {
         let scale = screenshot.scale
+        guard let cut = crop(screenshot, to: frame, scale: scale),
+            let data = UIImage(cgImage: cut, scale: scale, orientation: .up)
+                .pngData()
+        else {
+            throw ShotError.pngEncodingFailed(scene)
+        }
+        return data
+    }
+
+    /// The image pixels inside `frame`, in points at `scale`.
+    static func crop(
+        _ picture: UIImage,
+        to frame: CGRect,
+        scale: CGFloat
+    ) -> CGImage? {
         let pixels = CGRect(
             x: frame.minX * scale,
             y: frame.minY * scale,
@@ -287,12 +302,6 @@ enum ShotRunner {
             height: frame.height * scale
         )
         .integral
-        guard let cut = screenshot.cgImage?.cropping(to: pixels),
-            let data = UIImage(cgImage: cut, scale: scale, orientation: .up)
-                .pngData()
-        else {
-            throw ShotError.pngEncodingFailed(scene)
-        }
-        return data
+        return picture.cgImage?.cropping(to: pixels)
     }
 }

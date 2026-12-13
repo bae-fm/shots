@@ -312,15 +312,18 @@ final class ShotRunnerTests: XCTestCase {
         ]
         host.launch()
         defer { host.terminate() }
-        let marks = host.descendants(matching: .any)
-        XCTAssertTrue(
-            marks[ShotLaunch.listed]
-                .waitForExistence(timeout: HangGuard.seconds)
+        _ = try ShotRunner.mark(
+            ShotLaunch.listed,
+            failed: ShotLaunch.listingFailed,
+            of: host,
+            for: "the list of scenes"
         )
         ShotRunner.next()
-        XCTAssertTrue(
-            marks[ShotLaunch.ready(scene)]
-                .waitForExistence(timeout: HangGuard.seconds)
+        _ = try ShotRunner.mark(
+            ShotLaunch.ready(scene),
+            failed: ShotLaunch.failed(scene),
+            of: host,
+            for: "scene \(scene)"
         )
 
         host.buttons["Edit"].tap()
@@ -330,8 +333,11 @@ final class ShotRunnerTests: XCTestCase {
             )
         )
         let field = host.textFields["late-caret-field"]
+        XCTAssertEqual(field.value as? String, "caret-configured")
+        let frame = field.frame
         let picture = XCUIScreen.main.screenshot().image
-        try assertBlankField(field.frame, in: picture, scale: picture.scale)
+        XCTAssertEqual(field.frame, frame)
+        try assertBlankField(frame, in: picture, scale: picture.scale)
     }
 
     private func assertBlankField(
@@ -339,9 +345,9 @@ final class ShotRunnerTests: XCTestCase {
         in picture: UIImage,
         scale: CGFloat
     ) throws {
-        let box = frame.applying(CGAffineTransform(scaleX: scale, y: scale))
-            .integral
-        let image = try XCTUnwrap(picture.cgImage?.cropping(to: box))
+        let image = try XCTUnwrap(
+            ShotRunner.crop(picture, to: frame, scale: scale)
+        )
         // Draw the field into RGB bytes once and look for any visible ink.
         let width = image.width
         let height = image.height

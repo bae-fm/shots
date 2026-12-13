@@ -188,14 +188,23 @@ private struct LateCaretField: UIViewRepresentable {
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
             // A visible caret must stay visible until XCTest takes the shot.
-            for interaction in interactions {
-                if let display = interaction
-                    as? UITextSelectionDisplayInteraction
-                {
-                    display.cursorView.isBlinking = false
-                }
+            let displays = Self.selectionDisplays(below: self)
+            for display in displays {
+                display.cursorView.isBlinking = false
             }
+            accessibilityValue =
+                displays.isEmpty
+                ? "missing-selection-display" : "caret-configured"
             return true
+        }
+
+        private static func selectionDisplays(below view: UIView)
+            -> [UITextSelectionDisplayInteraction]
+        {
+            view.interactions.compactMap {
+                $0 as? UITextSelectionDisplayInteraction
+            }
+                + view.subviews.flatMap(selectionDisplays(below:))
         }
     }
 }
