@@ -76,11 +76,10 @@ fn git_bytes(output: Output, what: &str) -> Result<Vec<u8>> {
 /// Whether <path> is a file or folder at <rev> of the repo <top> is in.
 /// Fails when git cannot read <rev> there.
 pub fn exists_in(top: &Path, rev: &str, path: &str) -> Result<bool> {
-    let output = git(top)
-        .args(["cat-file", "-e", &format!("{rev}:{path}")])
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("running git to look for {path} in {rev}"))?;
+    let output = git_output(
+        git(top).args(["cat-file", "-e", &format!("{rev}:{path}")]),
+        &format!("look for {path} in {rev}"),
+    )?;
     match output.status.code() {
         Some(0) => Ok(true),
         // git exits 128 for a path <rev> lacks, and also for a <rev> or a
