@@ -217,7 +217,9 @@ fn a_finding_on_an_element_the_before_run_reported_missing_is_a_first_observatio
 fn a_finding_on_an_element_the_before_run_reported_extra_is_a_first_observation() {
     let text = serde_json::json!({
         "version": "v1", "capture_version": "c1", "commit": "abc", "scenes": ["s"], "boards": {}, "failed": [], "problems": 0, "failing": [], "sizes": {},
-        "components": [], "seen": {},
+        "components": [], "seen": {"s": {
+            "board": [{"role": "text", "words": "Beta"}], "shot": [],
+        }},
         "findings": [{"scene": "s", "level": "finding", "kind": "extra",
             "element": {"role": "text", "words": "Beta"}, "sentence": EXTRA}],
     })
@@ -339,7 +341,9 @@ fn a_value_that_is_no_number_counts_as_farther_than_a_number() {
     };
     let text = serde_json::json!({
         "version": "v1", "capture_version": "c1", "commit": "abc", "scenes": ["s"], "boards": {}, "failed": [], "problems": 0, "failing": [], "sizes": {},
-        "components": [], "seen": {},
+        "components": [], "seen": {"s": {
+            "board": [{"role": "field", "words": "Name"}], "shot": [],
+        }},
         "findings": [{"scene": "s", "level": "finding", "kind": "state-differs",
             "element": {"role": "field", "words": "Name"}, "aspect": "value",
             "board": "35", "shot": "34", "sentence": "x"}],
@@ -382,6 +386,16 @@ fn a_file_that_is_no_findings_file_is_refused() {
     assert!(
         error.contains("before.json is not a shots run's findings.json"),
         "{error}"
+    );
+}
+
+#[test]
+fn a_file_with_no_elements_of_a_scene_it_checked_is_refused() {
+    let text = r#"{"version": "v1", "capture_version": "c1", "commit": "abc", "scenes": ["s"], "boards": {}, "failed": [], "problems": 0, "failing": [], "sizes": {}, "components": [], "seen": {}, "findings": []}"#;
+    let error = Before::parse(text, "before.json", "v1").unwrap_err();
+    assert_eq!(
+        error,
+        "before.json checked s and lists no elements of it in `seen`"
     );
 }
 

@@ -406,7 +406,7 @@ fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<A
     Ok(Compared {
         findings: &base_pair.whats(),
         warnings: &base_pair.warned_whats(),
-        seen: Some(&Seen::of(&base_pair)),
+        seen: &Seen::of(&base_pair),
     }
     .judge(&pair.whats(), &pair.warned_whats(), Some(&since)))
 }

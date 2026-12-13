@@ -163,8 +163,8 @@ pub(crate) struct Before {
 pub(crate) struct Compared<'a> {
     pub(crate) findings: &'a [What],
     pub(crate) warnings: &'a [What],
-    /// The elements of the board and the shot; none when the run records none.
-    pub(crate) seen: Option<&'a Seen>,
+    /// The elements of the board and the shot.
+    pub(crate) seen: &'a Seen,
 }
 
 /// How far the shot is from the board in a finding. A difference between two
@@ -290,6 +290,11 @@ impl Before {
                 file.version
             ));
         }
+        if let Some(scene) = file.scenes.iter().find(|s| !file.seen.contains_key(*s)) {
+            return Err(format!(
+                "{source} checked {scene} and lists no elements of it in `seen`"
+            ));
+        }
         let mut findings: BTreeMap<String, Vec<What>> = BTreeMap::new();
         let mut warnings: BTreeMap<String, Vec<What>> = BTreeMap::new();
         for record in file.findings {
@@ -390,7 +395,8 @@ impl Before {
         Compared {
             findings: records_of(&self.findings, scene),
             warnings: records_of(&self.warnings, scene),
-            seen: self.seen.get(scene),
+            // `parse` refuses a checked scene with no elements.
+            seen: &self.seen[scene],
         }
         .judge(findings, warnings, since)
     }
@@ -442,7 +448,7 @@ impl Compared<'_> {
                 None if finding
                     .compared_element()
                     .is_some_and(|element| self.left_unmatched(element)) => {}
-                None if self.seen.is_some_and(|seen| finding.names_unseen(seen)) => {}
+                None if finding.names_unseen(self.seen) => {}
                 None => return true,
             }
         }
@@ -464,8 +470,7 @@ impl Compared<'_> {
         }
         new.retain(|&at| {
             !warnings[at].warned_element().is_some_and(|element| {
-                self.left_unmatched(element)
-                    || self.seen.is_some_and(|seen| !seen.board.contains(element))
+                self.left_unmatched(element) || !self.seen.board.contains(element)
             })
         });
         new
