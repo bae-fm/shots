@@ -135,9 +135,18 @@ impl Card {
     }
 }
 
+/// A component's preview page, which makes the folder that holds it a
+/// component.
+const PREVIEW_PAGE: &str = "preview.html";
+
+/// The path of the preview page in the component folder <folder> (`path/`).
+pub fn preview_page(folder: &str) -> String {
+    format!("{folder}{PREVIEW_PAGE}")
+}
+
 /// The path in the repo of component <name>'s preview page.
 pub fn preview_path(name: &str) -> String {
-    format!("{COMPONENTS}/{name}/preview.html")
+    preview_page(&format!("{COMPONENTS}/{name}/"))
 }
 
 /// Is <name> a component's name: letters and digits, as a folder of
@@ -321,7 +330,7 @@ pub fn preview_folders(top: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.context(|| format!("listing {}", folder.display()))?;
-        let preview = entry.path().join("preview.html");
+        let preview = entry.path().join(PREVIEW_PAGE);
         match std::fs::metadata(&preview) {
             Ok(found) if found.is_file() => {}
             Ok(_) => continue,
