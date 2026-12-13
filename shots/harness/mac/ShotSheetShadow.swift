@@ -167,16 +167,15 @@ enum ShotSheetShadow {
 }
 
 extension ShotSheetShadow {
-    /// `image`, a shot of the window `parent`, with the shadow of each of
-    /// `sheets` laid around it, under the windows `above` the sheets.
+    /// `image`, a shot of the window `parent`, with the shadow of the sheet
+    /// `window` laid around it, under the windows `above` the sheet.
     nonisolated static func cast(
-        by sheets: [SCWindow],
+        by window: SCWindow,
         under above: [SCWindow],
         on image: CGImage,
         of parent: SCWindow,
         sceneId: String
     ) async throws -> CGImage {
-        if sheets.isEmpty { return image }
         // Where `window` lies in the shot, in the shot's pixels.
         func origin(of window: SCWindow) -> (x: Int, y: Int) {
             let scale = CGFloat(ShotDisplay.scale)
@@ -188,12 +187,12 @@ extension ShotSheetShadow {
             )
         }
         var covering: [Placed] = []
-        for window in above {
-            let at = origin(of: window)
+        for other in above {
+            let at = origin(of: other)
             covering.append(
                 Placed(
                     opacity: try await alone(
-                        window,
+                        other,
                         withShadow: false,
                         sceneId: sceneId
                     ),
@@ -203,25 +202,23 @@ extension ShotSheetShadow {
             )
         }
         var pixels = try bytes(of: image, sceneId: sceneId)
-        for window in sheets {
-            let at = origin(of: window)
-            let sheet = try Sheet(
-                bare: try await alone(
-                    window,
-                    withShadow: false,
-                    sceneId: sceneId
-                ),
-                shadowed: try await alone(
-                    window,
-                    withShadow: true,
-                    sceneId: sceneId
-                ),
-                x: at.x,
-                y: at.y,
+        let at = origin(of: window)
+        let sheet = try Sheet(
+            bare: try await alone(
+                window,
+                withShadow: false,
                 sceneId: sceneId
-            )
-            lay(sheet, under: covering, on: &pixels, width: image.width)
-        }
+            ),
+            shadowed: try await alone(
+                window,
+                withShadow: true,
+                sceneId: sceneId
+            ),
+            x: at.x,
+            y: at.y,
+            sceneId: sceneId
+        )
+        lay(sheet, under: covering, on: &pixels, width: image.width)
         return try picture(of: pixels, like: image, sceneId: sceneId)
     }
 

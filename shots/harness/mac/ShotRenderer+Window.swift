@@ -503,8 +503,11 @@ extension ShotRenderer {
         )
         var shaded = scaled
         for shadow in shadows {
+            guard
+                let sheet = held.first(where: { $0.windowID == shadow.sheet })
+            else { throw ShotError.windowNotShared(sceneId) }
             shaded = try await ShotSheetShadow.cast(
-                by: held.filter { $0.windowID == shadow.sheet },
+                by: sheet,
                 under: held.filter { shadow.under.contains($0.windowID) },
                 on: shaded,
                 of: parent,
