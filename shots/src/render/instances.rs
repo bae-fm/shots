@@ -134,7 +134,7 @@ fn script(rows: Option<&str>) -> String {
   }};
   const kept = (props) => {{
     const out = {{}};
-    for (const [key, value] of Object.entries(props || {{}})) {{
+    for (const [key, value] of Object.entries(props)) {{
       if (key === 'children') continue;
       const type = typeof value;
       if (type === 'boolean' || type === 'string' || (type === 'number' && isFinite(value))) {{
@@ -159,10 +159,11 @@ fn script(rows: Option<&str>) -> String {
         // props of that component. Props the component added to a copy
         // of the page's element are its own, not the page's.
         const outermost = drawers[drawers.length - 1];
-        const actual = fiber.memoizedProps || {{}};
+        const actual = fiber.memoizedProps;
+        if (!actual) throw new Error(`the component ${{component}} is mounted with no props`);
         let given = null;
         if (outermost !== undefined) {{
-          for (const v of Object.values(outermost.memoizedProps || {{}})) {{
+          for (const v of Object.values(outermost.memoizedProps)) {{
             given = held(v, fiber.type, actual, new Set());
             if (given !== null) break;
           }}

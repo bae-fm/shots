@@ -101,6 +101,34 @@ async fn a_preview_says_which_instances_draw_in_its_rows() {
 }
 
 #[tokio::test]
+async fn a_mounted_component_with_no_props_fails_the_read_by_name() {
+    let root = fixture::tree(&[]);
+    let failed = fixture::with_browser(root.path(), async |_, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        // A React root whose one fiber is a mounted component with no props,
+        // which React itself never leaves behind.
+        page.evaluate(
+            "(() => {
+                const Box = () => null;
+                window.__buildsShots = {components: () => new Map([[Box, 'Box']])};
+                document.body['__reactContainer$test'] =
+                    {stateNode: {current: {elementType: Box, memoizedProps: null}}};
+            })()",
+        )
+        .await
+        .unwrap();
+        instances(&page, None).await
+    })
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        failed.contains("the component Box is mounted with no props"),
+        "{failed}"
+    );
+}
+
+#[tokio::test]
 async fn every_instance_of_a_preview_with_no_rows_draws_its_one_state() {
     let root = fixture::tree(&[]);
     fixture::write(
