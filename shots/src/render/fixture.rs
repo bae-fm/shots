@@ -92,7 +92,7 @@ pub(crate) fn folders() -> boards::Folders {
 }
 
 /// Runs `work` with the tree of `root` and the fixture's design system
-/// served, and a browser started at a device scale of 1.
+/// served, and the tests' shared browser at a device scale of 1.
 pub(crate) async fn with_browser<T>(
     root: &Path,
     work: impl AsyncFnOnce(&Server, &Chrome) -> T,
@@ -130,13 +130,10 @@ pub(crate) async fn with_design_at<T>(
         design,
         runtime: boards::runtime::newest().text,
     };
-    serve::with_server(tree, async |server| {
-        chrome::with_chrome(&folders(), scale, async |chrome| work(server, chrome).await)
-            .await
-            .unwrap()
-    })
-    .await
-    .unwrap()
+    let chrome = chrome::shared::chrome(folders(), scale).await;
+    serve::with_server(tree, async |server| work(server, chrome).await)
+        .await
+        .unwrap()
 }
 
 /// Serves <html> at every path on 127.0.0.1 from threads of the test, and

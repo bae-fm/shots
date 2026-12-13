@@ -199,6 +199,9 @@ pub(crate) struct Chrome {
     slots: Slots,
     /// What the browser reports as its product, e.g. `Chrome/157.0.8103.78`.
     version: String,
+    /// Where a shared browser takes the contexts of its tests' dropped pages.
+    #[cfg(test)]
+    closing: Option<tokio::sync::mpsc::UnboundedSender<BrowserContextId>>,
 }
 
 /// A page, the slot it holds on the host (given back when the page is dropped
@@ -215,6 +218,9 @@ pub(crate) struct DrawPage {
     /// Set once the page is given the script that watches how far its draw
     /// got (`watch`).
     watched: std::sync::atomic::AtomicBool,
+    /// Disposes `context` on drop, for a test's page in a shared browser.
+    #[cfg(test)]
+    dispose: Option<shared::Dispose>,
 }
 
 impl std::ops::Deref for DrawPage {
@@ -338,7 +344,12 @@ impl Chrome {
     #[cfg(test)]
     pub(crate) async fn new_page(&self) -> Result<DrawPage, String> {
         let slot = self.slots.take("a page").await?;
-        self.open_page(slot).await.map_err(|e| e.to_string())
+        let mut page = self.open_page(slot).await.map_err(|e| e.to_string())?;
+        page.dispose = self
+            .closing
+            .clone()
+            .map(|to| shared::Dispose::of(to, page.context.clone()));
+        Ok(page)
     }
 
     /// Opens a page in a browser context of its own. Pages of one browser
@@ -362,6 +373,8 @@ impl Chrome {
                 in_flight: std::sync::Mutex::new(None),
                 context,
                 watched: std::sync::atomic::AtomicBool::new(false),
+                #[cfg(test)]
+                dispose: None,
             }),
             Err(e) => {
                 note_unless_done(
@@ -585,15 +598,22 @@ impl Watchdog {
     }
 }
 
-/// `with_chrome_slots` for the browser at <executable>, which has
-/// <launch_deadline> to print its debugging address.
-async fn with_executable<T>(
+/// A Chrome that was just launched: its browser, the events that drive it, the
+/// watchdog that ends its processes and its profile folder.
+struct Launched {
+    browser: Browser,
+    events: chromiumoxide::handler::Handler,
+    watchdog: Watchdog,
+    profile: tempfile::TempDir,
+}
+
+/// Launches the browser at <executable> at a device scale of <scale>, which
+/// has <launch_deadline> to print its debugging address.
+async fn launch(
     executable: PathBuf,
     launch_deadline: Duration,
-    slots: Slots,
     scale: f64,
-    work: impl AsyncFnOnce(&Chrome) -> T,
-) -> Result<T, ChromeError> {
+) -> Result<Launched, ChromeError> {
     let profile = tempfile::tempdir().map_err(|e| ChromeError::Launch(e.to_string()))?;
     let watchdog = Watchdog::over(profile.path())?;
     let config = BrowserConfig::builder()
@@ -607,7 +627,7 @@ async fn with_executable<T>(
         .request_timeout(DRAW_DEADLINE)
         .build()
         .map_err(ChromeError::Launch)?;
-    let (browser, mut events) = Browser::launch(config).await.map_err(|e| {
+    let (browser, events) = Browser::launch(config).await.map_err(|e| {
         let text = e.to_string();
         if matches!(e, chromiumoxide::error::CdpError::LaunchTimeout(_)) {
             ChromeError::NoAddress(format!(
@@ -618,6 +638,29 @@ async fn with_executable<T>(
             ChromeError::Launch(text)
         }
     })?;
+    Ok(Launched {
+        browser,
+        events,
+        watchdog,
+        profile,
+    })
+}
+
+/// `with_chrome_slots` for the browser at <executable>, which has
+/// <launch_deadline> to print its debugging address.
+async fn with_executable<T>(
+    executable: PathBuf,
+    launch_deadline: Duration,
+    slots: Slots,
+    scale: f64,
+    work: impl AsyncFnOnce(&Chrome) -> T,
+) -> Result<T, ChromeError> {
+    let Launched {
+        browser,
+        mut events,
+        watchdog,
+        profile: _profile,
+    } = launch(executable, launch_deadline, scale).await?;
     let running = async move {
         let version = browser
             .version()
@@ -629,6 +672,8 @@ async fn with_executable<T>(
             scale,
             slots,
             version,
+            #[cfg(test)]
+            closing: None,
         };
         let out = if chrome.version.contains(PINNED) {
             Ok(work(&chrome).await)
@@ -654,6 +699,9 @@ async fn with_executable<T>(
         never = driven => match never {},
     }
 }
+
+#[cfg(test)]
+pub(crate) mod shared;
 
 #[cfg(test)]
 #[path = "chrome_tests.rs"]
