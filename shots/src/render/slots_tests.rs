@@ -97,10 +97,12 @@ fn a_host_draws_no_more_pages_than_it_has_slots_however_many_processes_start_pag
                 .spawn()
                 .unwrap();
             forward(child.stdout.take().unwrap(), said.clone(), move |line| {
-                let mut words = line.split(' ');
-                (words.next() == Some(HOLDING)).then(|| Said::Holding {
+                // With one test thread, libtest starts the line with the
+                // test's name.
+                let (_, holding) = line.split_once(HOLDING)?;
+                Some(Said::Holding {
                     worker,
-                    pages: words.nth(1).unwrap().parse().unwrap(),
+                    pages: holding.split_whitespace().nth(1).unwrap().parse().unwrap(),
                 })
             });
             forward(child.stderr.take().unwrap(), said.clone(), |line| {
