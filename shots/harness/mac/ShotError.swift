@@ -9,9 +9,11 @@ enum ShotError: Error, CustomStringConvertible {
     case windowNotShared(String)
     /// The window server gives no frame for the scene's window.
     case windowNotListed(String)
-    /// The window server shows no window for the scene: its frame there, and
-    /// what the window server and the displays held then.
-    case windowNotDrawn(String, CGRect, ShotWindowState)
+    /// The window server did not show a window of the scene in time: that
+    /// window's frame there, or nil when each window read as shown once the
+    /// wait had run out, and what the window server and the displays held
+    /// then.
+    case windowNotDrawn(String, CGRect?, ShotWindowState)
     /// The scene's window never became key; `focus` is the app macOS named
     /// as the front app when the wait ended.
     case windowNotKey(String, focus: FocusHolder)
@@ -53,9 +55,13 @@ enum ShotError: Error, CustomStringConvertible {
             "the window server shares no window for scene \(id)"
         case .windowNotListed(let id):
             "the window server gives no frame for scene \(id)'s window"
-        case .windowNotDrawn(let id, let frame, let state):
+        case .windowNotDrawn(let id, .some(let frame), let state):
             "the window server shows scene \(id)'s window with frame "
                 + "\(frame), off the screen or empty. \(state.description)"
+        case .windowNotDrawn(let id, nil, let state):
+            "the wait for the window server to show scene \(id)'s windows "
+                + "ran out, and each of them read as visible after it. "
+                + "\(state.description)"
         case .windowNotKey(let id, .other(.some(let name), let pid)):
             "\(name) (pid \(pid)) kept the focus, so scene \(id) would draw "
                 + "inactive"

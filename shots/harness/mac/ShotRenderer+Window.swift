@@ -8,7 +8,9 @@ private let logger = ShotLog("ShotRenderer")
 /// displays hold, which only the main actor reads.
 struct WindowNotDrawn: Error {
     let sceneId: String
-    let frame: CGRect
+    /// The frame of the window that is not shown; nil when the wait for the
+    /// windows ran out and each one then read as shown.
+    let frame: CGRect?
 }
 
 /// A sheet whose shadow the capture lays, and the windows above the sheet,
@@ -295,10 +297,9 @@ extension ShotRenderer {
             }
         }
         catch is Wait.TimedOut {
-            let hidden = windows.first { !shown($0) }
             throw WindowNotDrawn(
                 sceneId: scene.id,
-                frame: hidden?.frame ?? .zero
+                frame: windows.first { !shown($0) }?.frame
             )
         }
     }
