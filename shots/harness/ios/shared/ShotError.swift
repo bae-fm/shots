@@ -22,6 +22,9 @@ enum ShotError: Error, CustomStringConvertible {
     /// scene.
     case hostFailed(String, String)
     case pngEncodingFailed(String)
+    /// UIKit drew only part of the window of a scene whose frame is taller
+    /// than the screen.
+    case incompleteDraw(String)
     /// The shots host app wrote no picture of a scene whose frame is taller
     /// than the screen.
     case noHostPicture(String)
@@ -68,6 +71,8 @@ enum ShotError: Error, CustomStringConvertible {
             "the shots host app could not show \(what): \(why)"
         case .pngEncodingFailed(let id):
             "failed to PNG-encode scene \(id)"
+        case .incompleteDraw(let id):
+            "UIKit could not draw all of scene \(id)'s window"
         case .noHostPicture(let id):
             "the shots host app wrote no picture of scene \(id), whose frame "
                 + "is taller than the screen"

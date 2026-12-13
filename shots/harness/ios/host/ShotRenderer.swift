@@ -186,14 +186,16 @@ enum ShotRenderer {
         into folder: URL
     ) throws {
         guard shown.tall else { return }
+        var drawn = false
         let picture = UIGraphicsImageRenderer(size: shown.frame.size)
             .image {
                 context in
-                shown.window.drawHierarchy(
+                drawn = shown.window.drawHierarchy(
                     in: shown.window.bounds,
                     afterScreenUpdates: true
                 )
             }
+        guard drawn else { throw ShotError.incompleteDraw(id) }
         guard let data = picture.pngData() else {
             throw ShotError.pngEncodingFailed(id)
         }
