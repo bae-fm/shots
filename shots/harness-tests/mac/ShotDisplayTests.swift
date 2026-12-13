@@ -869,17 +869,10 @@ struct ShotDisplayTests {
         in look: some ShotLook = PlainLook(),
         on display: ShotDisplay
     ) async throws -> ShotRenderer.Capture {
-        let sizes = FileManager.default.temporaryDirectory
-            .appendingPathComponent("no-board-sizes-\(UUID()).json")
-        try Data("{}".utf8).write(to: sizes)
-        defer {
-            do { try FileManager.default.removeItem(at: sizes) }
-            catch { Issue.record("\(sizes.path) stays: \(error)") }
-        }
         return try await ShotRenderer.render(
             scene,
             in: look,
-            boardSizes: ShotBoardSizes(contentsOf: sizes),
+            boardSizes: ShotBoardSizes(""),
             on: display
         )
     }
