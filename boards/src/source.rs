@@ -128,7 +128,7 @@ impl Source<'_> {
     }
 
     /// The text of file <rel>; None when there is no such file.
-    fn text(&self, rel: &str) -> Result<Option<String>> {
+    pub fn text(&self, rel: &str) -> Result<Option<String>> {
         match self {
             Source::Dir(dir) => match std::fs::read_to_string(dir.join(rel)) {
                 Ok(text) => Ok(Some(text)),
