@@ -3,7 +3,9 @@ import XCTest
 @MainActor
 final class ShotRunnerTests: XCTestCase {
     private var out: URL!
-    private var boardSizes: String!
+    private let boardSizes =
+        "ios.component.harness-label@120x44;"
+        + "ios.component.harness-wide@842x44;ios.harness.tall@402x1200"
 
     override func setUp() async throws {
         out = FileManager.default.temporaryDirectory
@@ -12,9 +14,6 @@ final class ShotRunnerTests: XCTestCase {
             at: out,
             withIntermediateDirectories: true
         )
-        boardSizes =
-            "ios.component.harness-label@120x44;"
-            + "ios.component.harness-wide@842x44;ios.harness.tall@402x1200"
     }
 
     private func capture(_ select: String) throws {
@@ -294,10 +293,56 @@ final class ShotRunnerTests: XCTestCase {
                         "ios.harness.caret@ios.png"
                     )
                     .path
-            )?
-            .cgImage
+            )
         )
-        // The picture drawn once into bytes of its own, read pixel by pixel.
+        try assertBlankField(
+            field.bounds.rect,
+            in: image,
+            scale: CGFloat(list.scale)
+        )
+    }
+
+    func testAFieldFocusedAfterSettlingIsShotWithNoCaret() throws {
+        let scene = "ios.harness-focus.late-caret"
+        let host = XCUIApplication()
+        host.launchEnvironment = [
+            "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
+            "BUILDS_SHOTS_BOARD_SIZES": boardSizes,
+            "BUILDS_SHOTS_SELECT": "=\(scene)",
+        ]
+        host.launch()
+        defer { host.terminate() }
+        let marks = host.descendants(matching: .any)
+        XCTAssertTrue(
+            marks[ShotLaunch.listed]
+                .waitForExistence(timeout: HangGuard.seconds)
+        )
+        ShotRunner.next()
+        XCTAssertTrue(
+            marks[ShotLaunch.ready(scene)]
+                .waitForExistence(timeout: HangGuard.seconds)
+        )
+
+        host.buttons["Edit"].tap()
+        XCTAssertTrue(
+            host.keyboards.firstMatch.waitForExistence(
+                timeout: HangGuard.seconds
+            )
+        )
+        let field = host.textFields["late-caret-field"]
+        let picture = XCUIScreen.main.screenshot().image
+        try assertBlankField(field.frame, in: picture, scale: picture.scale)
+    }
+
+    private func assertBlankField(
+        _ frame: CGRect,
+        in picture: UIImage,
+        scale: CGFloat
+    ) throws {
+        let box = frame.applying(CGAffineTransform(scaleX: scale, y: scale))
+            .integral
+        let image = try XCTUnwrap(picture.cgImage?.cropping(to: box))
+        // Draw the field into RGB bytes once and look for any visible ink.
         let width = image.width
         let height = image.height
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
@@ -317,9 +362,8 @@ final class ShotRunnerTests: XCTestCase {
             in: CGRect(x: 0, y: 0, width: width, height: height)
         )
         var marked: [String] = []
-        let box = field.bounds.rect
-        for x in Int(box.minX * 3)..<Int(box.maxX * 3) {
-            for y in Int(box.minY * 3)..<Int(box.maxY * 3) {
+        for x in 0..<width {
+            for y in 0..<height {
                 // The bytes run from the picture's top row down.
                 let start = (y * width + x) * 4
                 let rgb = Array(rgba[start..<start + 3])

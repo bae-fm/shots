@@ -16,6 +16,13 @@ enum ShotHarnessHost {
         ShotScene(id: "ios.harness.glyphs") { ShotStage(Glyphs()) },
         ShotScene(id: "ios.harness.keyboard") { ShotStage(Typing()) },
         ShotScene(id: "ios.harness.caret") { ShotStage(Caret()) },
+        ShotScene(id: "ios.harness-focus.late-caret") {
+            ShotStage(
+                LateCaret()
+                    .frame(width: 200, height: 40)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            )
+        },
         ShotScene(id: "ios.harness.segments") { ShotStage(Segments()) },
         ShotScene(id: "ios.harness.progress") {
             ShotStage(ProgressView("Joining", value: 0.45).padding())
@@ -145,6 +152,51 @@ struct Caret: View {
             .frame(width: 200, height: 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { focused = true }
+    }
+}
+
+/// A scene that creates and focuses a blank field when the test taps Edit.
+private struct LateCaret: View {
+    @State
+    private var editing = false
+
+    var body: some View {
+        if editing {
+            LateCaretField()
+        }
+        else {
+            Button("Edit") { editing = true }
+        }
+    }
+}
+
+private struct LateCaretField: UIViewRepresentable {
+    func makeUIView(context: Context) -> UITextField {
+        let field = Field()
+        field.accessibilityIdentifier = "late-caret-field"
+        return field
+    }
+
+    func updateUIView(_ view: UITextField, context: Context) {}
+
+    private final class Field: UITextField {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { becomeFirstResponder() }
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            // A visible caret must stay visible until XCTest takes the shot.
+            for interaction in interactions {
+                if let display = interaction
+                    as? UITextSelectionDisplayInteraction
+                {
+                    display.cursorView.isBlinking = false
+                }
+            }
+            return true
+        }
     }
 }
 
