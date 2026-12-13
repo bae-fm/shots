@@ -423,7 +423,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
         }
         Action::States(args) => states::command(checker, &root, args),
         Action::Draws(args) => draws::command(checker, &root, args),
-        Action::Version | Action::Recheck { .. } | Action::Chrome | Action::Harness { .. } => {
+        Action::Version | Action::Recheck { .. } | Action::Harness { .. } => {
             unreachable!("`main` runs these before it reads a repo")
         }
         Action::Runtime => {
@@ -469,15 +469,6 @@ pub fn main(checker: &Checker, args: &[String]) -> bool {
             }
             println!("comparison {}", checker.versions.comparison);
             Ok(true)
-        }
-        Action::Chrome => {
-            let started = tokio::runtime::Runtime::new()
-                .map_err(|e| e.to_string())
-                .map(|runtime| runtime.block_on(render::chrome::start(checker.folders)));
-            started.map(|started| {
-                println!("{}", started.line());
-                true
-            })
         }
         Action::Harness { platform, into } => write_harness(&platform, &into).map(|()| true),
         Action::Recheck { report } => {

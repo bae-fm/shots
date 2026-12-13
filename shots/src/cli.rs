@@ -19,11 +19,6 @@ pub(crate) struct Cli {
 pub(crate) enum Action {
     /// Name the canvas runtime copy that draws the boards.
     Runtime,
-    /// Start the pinned Chrome and print one line, `chrome=started <version>`,
-    /// `chrome=no-address <why>` (it ran and printed no debugging address in
-    /// its deadline) or `chrome=failed <why>`, so that builds can tell before
-    /// a build whether its shots can draw boards on this host.
-    Chrome,
     /// Print the checker's boards version, each platform's capture version
     /// and its comparison version.
     Version,

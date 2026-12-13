@@ -502,47 +502,8 @@ const ARGS: [&str; 7] = [
 /// no frame, and a page's `requestAnimationFrame` never calls back.
 const WINDOW: (u32, u32) = (800, 600);
 
-/// What starting the pinned Chrome came to (`start`).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Start {
-    /// Chrome started; its version.
-    Started(String),
-    /// Chrome ran and printed no debugging address in its deadline: on macOS,
-    /// a window server that does not answer.
-    NoAddress(String),
-    /// Chrome did not start for another reason.
-    Failed(String),
-}
-
-impl Start {
-    fn of(started: Result<String, ChromeError>) -> Start {
-        match started {
-            Ok(version) => Start::Started(version),
-            Err(error @ ChromeError::NoAddress(_)) => Start::NoAddress(error.to_string()),
-            Err(error) => Start::Failed(error.to_string()),
-        }
-    }
-
-    /// The line `builds shots chrome` prints, which builds reads
-    /// (`host_chrome::parse`): `chrome=started <version>`,
-    /// `chrome=no-address <why>` or `chrome=failed <why>`.
-    pub(crate) fn line(&self) -> String {
-        match self {
-            Start::Started(version) => format!("chrome=started {version}"),
-            Start::NoAddress(why) => format!("chrome=no-address {}", one_line(why)),
-            Start::Failed(why) => format!("chrome=failed {}", one_line(why)),
-        }
-    }
-}
-
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Starts the pinned Chrome from the cache folder in <folders>, as a run does,
-/// and closes it.
-pub(crate) async fn start(folders: &boards::Folders) -> Start {
-    Start::of(with_chrome(folders, 1.0, async |chrome| chrome.version.clone()).await)
 }
 
 /// Fetches the pinned build into the program's cache folder, in <folders>, when
