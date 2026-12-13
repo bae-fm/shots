@@ -66,6 +66,12 @@ pub(crate) fn png_of(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4
     bytes
 }
 
+/// What comparing `LIST` with itself records of the elements it read.
+pub(crate) fn list_seen() -> crate::findings_file::Seen {
+    let entries = crate::compare::normalize::entries(&ElementList::parse(LIST).unwrap().elements);
+    crate::findings_file::Seen::of(&entries, &entries)
+}
+
 /// Writes `name`'s PNG, `width` by `height` pixels, and its element list.
 pub(crate) fn write_pair(dir: &Path, name: &Name, list: &str, width: u32, height: u32) {
     std::fs::write(dir.join(name.file_name("json")), list).unwrap();

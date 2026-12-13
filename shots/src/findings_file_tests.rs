@@ -36,6 +36,7 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
         against: None,
         board,
         shot: ElementList::parse(LIST).unwrap(),
+        seen: crate::shots::tests::list_seen(),
         pairs: Vec::new(),
         offset: (0.0, 0.0),
         board_png: "board.png".into(),

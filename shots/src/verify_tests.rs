@@ -232,6 +232,53 @@ fn paint_disc(picture: &mut Picture, scale: u32, middle: (f64, f64), radius: f64
     }
 }
 
+#[test]
+fn a_run_records_the_elements_as_the_comparison_read_them() {
+    use crate::compare::normalize::tests::element;
+    use crate::shots::Role;
+
+    let scene = name("android.welcome.a");
+    let list = |elements| ElementList {
+        board: scene.to_string(),
+        platform: scene.platform(),
+        size: crate::shots::Size {
+            width: 64.0,
+            height: 64.0,
+        },
+        scale: 1.0,
+        elements,
+        slots: Vec::new(),
+        unshot: Vec::new(),
+        window: None,
+        clips: Vec::new(),
+        materials: Vec::new(),
+    };
+    let pair = compare_pair(
+        &scene,
+        Drawn {
+            list: list(vec![
+                element(Role::Field, Some("Name"), None),
+                element(Role::Text, Some("Required"), None),
+            ]),
+            picture: window_picture(1, 0, [0, 0, 0, 0], false),
+            png: PathBuf::new(),
+            hash: String::new(),
+        },
+        &Shot {
+            list: list(vec![element(Role::Field, Some("Name Required"), None)]),
+            picture: window_picture(1, 0, [0, 0, 0, 0], false),
+        },
+        PathBuf::new(),
+    );
+    let printed = crate::findings_file::rechecked("v1", "c1", "abc", &[pair], true, Vec::new());
+    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    let field = serde_json::json!([{"role": "field", "words": "Name Required"}]);
+    assert_eq!(
+        printed["seen"]["android.welcome.a"],
+        serde_json::json!({"board": field, "shot": field})
+    );
+}
+
 /// Compares a board whose window cuts its corners 16 pt with a shot.
 fn compare_window(scene: &str, board: Picture, shot: Picture) -> Checked {
     compare_window_cut(scene, 16.0, board, shot)
@@ -369,6 +416,7 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
         name: name("mac.welcome.a"),
         board: list.clone(),
         shot: list,
+        seen: crate::shots::tests::list_seen(),
         pairs: Vec::new(),
         offset: (0.0, 0.0),
         board_png: PathBuf::new(),

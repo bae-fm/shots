@@ -70,6 +70,8 @@ pub(crate) struct Checked {
     pub(crate) name: Name,
     pub(crate) board: ElementList,
     pub(crate) shot: ElementList,
+    /// The elements of each list as the comparison read them.
+    pub(crate) seen: Seen,
     /// The matched elements: (board index, shot index).
     pub(crate) pairs: Vec<(usize, usize)>,
     /// How far the shot's frame sits right and down of the board's.
@@ -268,6 +270,7 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
             .collect(),
         board: list,
         shot: shot.list.clone(),
+        seen: Seen::of(&result.board, &result.shot),
         board_png,
         board_hash,
         shot_png,
@@ -412,7 +415,7 @@ fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<A
     Ok(Compared {
         findings: &base_pair.whats(),
         warnings: &base_pair.warned_whats(),
-        seen: &Seen::of(&base_pair),
+        seen: &base_pair.seen,
     }
     .judge(&pair.whats(), &pair.warned_whats(), Some(&since)))
 }

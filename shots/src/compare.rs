@@ -101,6 +101,9 @@ pub(crate) struct Comparison {
     pub(crate) pairs: Vec<(Entry, Entry)>,
     /// In the order the elements come in the reading order.
     pub(crate) findings: Vec<Finding>,
+    /// The board's and the shot's elements as they were compared.
+    pub(crate) board: Vec<Entry>,
+    pub(crate) shot: Vec<Entry>,
 }
 
 /// The board's preview slots: the boxes of its stand-ins (`shots-slot`),
@@ -317,6 +320,8 @@ fn compare_kept(
     Comparison {
         pairs,
         findings: found.into_iter().map(|(_, f)| f).collect(),
+        board,
+        shot,
     }
 }
 

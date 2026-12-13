@@ -413,7 +413,7 @@ struct Rechecked<'a> {
     /// of one scene with the same hash drew the same board.
     boards: BTreeMap<String, String>,
     /// The elements each pair compared, by scene.
-    seen: BTreeMap<String, Seen>,
+    seen: BTreeMap<String, &'a Seen>,
     findings: Vec<Record>,
 }
 
@@ -427,11 +427,13 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    pub(crate) fn of(pair: &Checked) -> Self {
-        let elements = |list: &crate::shots::ElementList| {
+    /// The elements of the entries <board> and <shot> that a pair's
+    /// comparison read.
+    pub(crate) fn of(board: &[Entry], shot: &[Entry]) -> Self {
+        let elements = |entries: &[Entry]| {
             let mut found: Vec<Element> = Vec::new();
-            for entry in crate::compare::normalize::entries(&list.elements) {
-                let element = Element::from(&entry);
+            for entry in entries {
+                let element = Element::from(entry);
                 if !found.contains(&element) {
                     found.push(element);
                 }
@@ -439,8 +441,8 @@ impl Seen {
             found
         };
         Self {
-            board: elements(&pair.board),
-            shot: elements(&pair.shot),
+            board: elements(board),
+            shot: elements(shot),
         }
     }
 }
@@ -480,7 +482,7 @@ fn compared<'a>(
     version: &'a str,
     capture_version: &'a str,
     commit: &'a str,
-    checked: &[Checked],
+    checked: &'a [Checked],
 ) -> Rechecked<'a> {
     Rechecked {
         version,
@@ -493,7 +495,7 @@ fn compared<'a>(
             .collect(),
         seen: checked
             .iter()
-            .map(|pair| (pair.name.to_string(), Seen::of(pair)))
+            .map(|pair| (pair.name.to_string(), &pair.seen))
             .collect(),
         findings: records(checked),
     }
