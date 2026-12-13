@@ -33,6 +33,11 @@ enum ShotRenderer {
         UIView.setAnimationsEnabled(false)
         ShotNext.listen()
         let keyboard = ShotKeyboard()
+        let center = NotificationCenter.default
+        let editing = ShotCaret.watchEditing(in: windowScene, from: center)
+        defer {
+            for observer in editing { center.removeObserver(observer) }
+        }
         let selected: [ShotScene]
         let boardSizes: ShotBoardSizes
         let out: URL
