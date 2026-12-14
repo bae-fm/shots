@@ -16,10 +16,11 @@ import androidx.compose.ui.test.onRoot
 private const val SETTLE_MILLIS = 100L
 
 /**
- * Draws [content] in [look] and stops at the same frame every run: the clock advances only by [SETTLE_MILLIS], by the
- * frames that compose the scene's windows, and, while a field has focus, by the frames that its transitions take, so a
- * spinner, a looping animation or a progress bar is caught at one moment, and an animation that never ends can't keep
- * the test waiting for idle. The content stages its own theme.
+ * Draws [content] in [look] and stops at the same frame every run: the clock advances only by [SETTLE_MILLIS], once for
+ * the screen and once more for the windows the scene opens over it, by the frames that compose those windows, and, while
+ * a field has focus, by the frames that its transitions take, so a spinner, a looping animation or a progress bar is
+ * caught at one moment, and an animation that never ends can't keep the test waiting for idle. The content stages its
+ * own theme.
  *
  * Returns the reading order of the screen drawn without the windows the scene opens over it, which
  * [ReadingOrder.of] takes, or null for a scene that opens none.
@@ -49,6 +50,8 @@ internal fun ComposeContentTestRule.settle(
     Snapshot.sendApplyNotifications()
     if (windows.declared) {
         mainClock.advanceTimeUntil { windows.composed }
+        // A window composes after the screen, so it needs its own time for its effects to run, such as an image's load.
+        mainClock.advanceTimeBy(SETTLE_MILLIS)
         waitForIdle()
     }
     // A field that takes focus raises its label in a transition, which the steps above can stop partway through.
