@@ -412,6 +412,13 @@ internal object ElementList {
             Role.DropdownList to "popup",
         )
 
+    /**
+     * The name of the semantics property an app sets on a node that is one link as a whole, such as a row that opens
+     * a web page. Compose has no link [Role] and marks only a span of a text as a link, so the app declares a
+     * `SemanticsPropertyKey<Unit>` of this name for such a node, and the element list gives it the role "link".
+     */
+    private const val IS_LINK = "IsLink"
+
     private fun kind(
         config: SemanticsConfiguration,
         role: Role?,
@@ -420,6 +427,10 @@ internal object ElementList {
         describedLeaf: Boolean,
     ): String =
         ROLE_KINDS[role] ?: when {
+            config.any { it.key.name == IS_LINK } -> {
+                "link"
+            }
+
             editable -> {
                 "field"
             }
@@ -449,6 +460,7 @@ internal object ElementList {
             "field" -> "EditableText"
             "slider", "progress" -> "ProgressBarRangeInfo"
             "text" -> "Text"
+            "link" -> "Link"
             else -> "Node"
         }
 
