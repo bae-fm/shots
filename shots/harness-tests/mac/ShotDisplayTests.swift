@@ -463,6 +463,30 @@ struct ShotDisplayTests {
         #expect(left.isEmpty, "\(left.map(\.className))")
     }
 
+    /// A system alert hung from a sheet is shot over that sheet, key, as an
+    /// alert on a window is.
+    @Test
+    func aSceneWithASystemAlertOverASheetCapturesIt() async throws {
+        let display = try await TestDisplay.get()
+        let scene = ShotScene(
+            id: "a scene with a system alert over a sheet",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear.sheet(isPresented: .constant(true)) {
+                    AlertRaising(title: "Alert words")
+                        .frame(width: 300, height: 120)
+                },
+                isDrawn: { $0.window?.attachedSheet?.attachedSheet != nil }
+            )
+        }
+        let capture = try await render(scene, on: display)
+        #expect(
+            capture.elements.elements.contains { $0.label == "Alert words" }
+        )
+    }
+
     /// An alert hung from a sheet over the scene's window is shot key, over
     /// the window main, as the app's front window draws it in use, even
     /// when another app took the focus as the alert came up, which takes

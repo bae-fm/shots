@@ -536,7 +536,7 @@ private func serverFrame(of id: CGWindowID) -> CGRect? {
 extension NSWindow {
     /// The sheet hung from this window, the sheet hung from that one, and so
     /// on, the top one last.
-    fileprivate var hungSheets: [NSWindow] {
+    var hungSheets: [NSWindow] {
         guard let sheet = attachedSheet else { return [] }
         return [sheet] + sheet.hungSheets
     }

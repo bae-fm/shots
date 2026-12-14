@@ -410,6 +410,24 @@ final class ShotPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    /// Marks each sheet already hung from `sheetWindow` non-activating, as
+    /// AppKit marks a sheet hung from a non-activating parent, so it can be
+    /// key while another app holds the focus. A sheet whose content raises an
+    /// alert as it appears hangs the alert before this panel begins the
+    /// sheet, while the sheet is not yet non-activating. The mark has no
+    /// effect once AppKit has begun the sheet over this panel.
+    override func beginSheet(
+        _ sheetWindow: NSWindow,
+        completionHandler handler: (
+            (NSApplication.ModalResponse) -> Void
+        )? = nil
+    ) {
+        for hung in sheetWindow.hungSheets {
+            hung.styleMask.insert(.nonactivatingPanel)
+        }
+        super.beginSheet(sheetWindow, completionHandler: handler)
+    }
+
     /// A panel of `style` that does not activate the app and stays up while
     /// the app is not active.
     convenience init(contentRect: NSRect, style: NSWindow.StyleMask) {
