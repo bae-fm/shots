@@ -238,6 +238,10 @@ enum ShotRenderer {
             return (window, frame)
         }
         let host = NSHostingView(rootView: rootView)
+        // The size is the board's, whatever the content asks for: a scene
+        // taller than its board would otherwise grow the host's window on
+        // some runs and not on others.
+        host.sizingOptions = []
         host.frame = bounds
         // The borderless panel sits past the edge of every display.
         let window = ShotPanel(
@@ -357,7 +361,7 @@ enum ShotRenderer {
                 waitingFor = "the frames of the scene's view to stop moving"
                 try await Wait.untilSteady(by: end) {
                     host.layoutSubtreeIfNeeded()
-                    return frames(below: host)
+                    return settledFrames(of: host)
                 }
                 if isReady(), isDrawn(host) { return }
                 if ContinuousClock.now >= end {
@@ -377,6 +381,12 @@ enum ShotRenderer {
     /// The frames of every view below `view`, depth first.
     private static func frames(below view: NSView) -> [CGRect] {
         view.subviews.flatMap { [$0.frame] + frames(below: $0) }
+    }
+
+    /// The frames `settle` waits on: the host's own, which the window can
+    /// still resize, and every view below it.
+    private static func settledFrames(of host: NSView) -> [CGRect] {
+        [host.frame] + frames(below: host)
     }
 }
 
