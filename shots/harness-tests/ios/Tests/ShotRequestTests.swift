@@ -7,8 +7,8 @@ final class ShotRequestTests: XCTestCase {
     func testADottedEntryPicksTheSceneOfItsOwnName() throws {
         let request = try ShotRequest([
             "TEST_UNDECLARED_OUTPUTS_DIR": "/tmp/out",
-            "BUILDS_SHOTS_BOARD_SIZES": "",
-            "BUILDS_SHOTS_SELECT": "ios.settings.playback.",
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": "",
+            "BUILDS_SHOTS_SELECT_IOS": "ios.settings.playback.",
         ])
         let scenes = [
             "ios.settings.playback", "ios.settings.playback.speed",

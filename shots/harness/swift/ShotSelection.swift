@@ -1,5 +1,5 @@
 /// The scenes a capture's selection picks: the entries of
-/// `BUILDS_SHOTS_SELECT`, each a board-name prefix or `=` and a whole board
+/// `BUILDS_SHOTS_SELECT_<PLATFORM>`, each a board-name prefix or `=` and a whole board
 /// name. The mac and ios harnesses both compile this file.
 struct ShotSelection {
     /// nil for every scene.

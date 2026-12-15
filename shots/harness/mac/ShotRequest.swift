@@ -21,13 +21,13 @@ struct ShotRequest {
         guard let out = value("TEST_UNDECLARED_OUTPUTS_DIR") else {
             throw ShotError.unset("TEST_UNDECLARED_OUTPUTS_DIR")
         }
-        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES"] else {
-            throw ShotError.unset("BUILDS_SHOTS_BOARD_SIZES")
+        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES_MAC"] else {
+            throw ShotError.unset("BUILDS_SHOTS_BOARD_SIZES_MAC")
         }
         self.out = URL(fileURLWithPath: out, isDirectory: true)
         self.boardSizes = boardSizes
-        selection = ShotSelection(environment["BUILDS_SHOTS_SELECT"])
-        takesFocus = value("BUILDS_SHOTS_WINDOWS") == "1"
+        selection = ShotSelection(environment["BUILDS_SHOTS_SELECT_MAC"])
+        takesFocus = value("BUILDS_SHOTS_WINDOWS_MAC") == "1"
     }
 
     /// The scenes of `scenes` the run takes: those the selection picks, or

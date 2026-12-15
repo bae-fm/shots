@@ -19,8 +19,8 @@ final class ShotRunnerTests: XCTestCase {
     private func capture(_ select: String) throws {
         let environment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
-            "BUILDS_SHOTS_BOARD_SIZES": boardSizes,
-            "BUILDS_SHOTS_SELECT": select,
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
+            "BUILDS_SHOTS_SELECT_IOS": select,
         ]
         try ShotRunner.capture(XCUIApplication(), environment: environment)
     }
@@ -255,8 +255,8 @@ final class ShotRunnerTests: XCTestCase {
         let host = XCUIApplication()
         host.launchEnvironment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
-            "BUILDS_SHOTS_BOARD_SIZES": boardSizes,
-            "BUILDS_SHOTS_SELECT": "=ios.harness.keyboard",
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
+            "BUILDS_SHOTS_SELECT_IOS": "=ios.harness.keyboard",
         ]
         host.launch()
         XCTAssertTrue(
@@ -307,8 +307,8 @@ final class ShotRunnerTests: XCTestCase {
         let host = XCUIApplication()
         host.launchEnvironment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
-            "BUILDS_SHOTS_BOARD_SIZES": boardSizes,
-            "BUILDS_SHOTS_SELECT": "=\(scene)",
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
+            "BUILDS_SHOTS_SELECT_IOS": "=\(scene)",
         ]
         host.launch()
         defer { host.terminate() }

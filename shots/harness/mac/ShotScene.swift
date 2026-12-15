@@ -20,7 +20,7 @@ struct ShotScene {
     let size: CGSize
     var frame: ShotFrame = .content
     /// Whether drawing the scene takes the keyboard focus from the person,
-    /// so only a run with `BUILDS_SHOTS_WINDOWS` set takes it.
+    /// so only a run with `BUILDS_SHOTS_WINDOWS_MAC` set takes it.
     var takesFocus = false
     let stage: () throws -> ShotStage
 }

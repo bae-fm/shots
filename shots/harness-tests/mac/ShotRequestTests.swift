@@ -11,8 +11,8 @@ struct ShotRequestTests {
     {
         let request = try ShotRequest([
             "TEST_UNDECLARED_OUTPUTS_DIR": "/tmp/out",
-            "BUILDS_SHOTS_BOARD_SIZES": "",
-            "BUILDS_SHOTS_SELECT": select,
+            "BUILDS_SHOTS_BOARD_SIZES_MAC": "",
+            "BUILDS_SHOTS_SELECT_MAC": select,
         ])
         let scenes = names.map { name in
             ShotScene(id: name, size: .zero) {

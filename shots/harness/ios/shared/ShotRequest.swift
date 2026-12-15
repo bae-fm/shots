@@ -27,12 +27,12 @@ struct ShotRequest {
         guard let out = value(Self.outputsVariable) else {
             throw ShotError.unset(Self.outputsVariable)
         }
-        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES"] else {
-            throw ShotError.unset("BUILDS_SHOTS_BOARD_SIZES")
+        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES_IOS"] else {
+            throw ShotError.unset("BUILDS_SHOTS_BOARD_SIZES_IOS")
         }
         self.out = URL(fileURLWithPath: out, isDirectory: true)
         self.boardSizes = boardSizes
-        selection = ShotSelection(environment["BUILDS_SHOTS_SELECT"])
+        selection = ShotSelection(environment["BUILDS_SHOTS_SELECT_IOS"])
     }
 
     /// `environment` asking for scenes `ids` alone: a selection of each
@@ -42,7 +42,7 @@ struct ShotRequest {
         in environment: [String: String]
     ) -> [String: String] {
         var asking = environment
-        asking["BUILDS_SHOTS_SELECT"] = ids.map { "=\($0)" }
+        asking["BUILDS_SHOTS_SELECT_IOS"] = ids.map { "=\($0)" }
             .joined(separator: ":")
         return asking
     }

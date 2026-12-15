@@ -3,7 +3,7 @@ import Foundation
 
 /// The size of each scene's board, in points: a screen's frame on the canvas,
 /// or for a component the box of what the preview row's cell holds, which `builds shots` measures before the capture starts and passes
-/// in `BUILDS_SHOTS_BOARD_SIZES`, as `<scene>@<width>x<height>` entries
+/// in `BUILDS_SHOTS_BOARD_SIZES_IOS`, as `<scene>@<width>x<height>` entries
 /// joined by `;`. Apple's test runner splits a test's environment at commas,
 /// so the entries hold none.
 struct ShotBoardSizes {

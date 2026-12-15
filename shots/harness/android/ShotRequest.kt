@@ -10,18 +10,18 @@ internal object ShotRequest {
     /** The folder each shot is written to; null in a test run that takes no shots, which names no board sizes. */
     val directory: File?
         get() =
-            if (System.getenv("BUILDS_SHOTS_BOARD_SIZES") == null) {
+            if (System.getenv("BUILDS_SHOTS_BOARD_SIZES_ANDROID") == null) {
                 null
             } else {
                 File(checkNotNull(variable("TEST_UNDECLARED_OUTPUTS_DIR")) { "TEST_UNDECLARED_OUTPUTS_DIR names no folder" })
             }
 
-    /** Whether [board] is in the run's selection, the entries of `BUILDS_SHOTS_SELECT`, joined by `:`. */
-    fun selects(board: String): Boolean = isSelected(board, variable("BUILDS_SHOTS_SELECT"))
+    /** Whether [board] is in the run's selection, the entries of `BUILDS_SHOTS_SELECT_ANDROID`, joined by `:`. */
+    fun selects(board: String): Boolean = isSelected(board, variable("BUILDS_SHOTS_SELECT_ANDROID"))
 
     /** The boards' sizes ([ShotBoardSizes]). */
     val boardSizes: String
-        get() = checkNotNull(System.getenv("BUILDS_SHOTS_BOARD_SIZES")) { "BUILDS_SHOTS_BOARD_SIZES is unset" }
+        get() = checkNotNull(System.getenv("BUILDS_SHOTS_BOARD_SIZES_ANDROID")) { "BUILDS_SHOTS_BOARD_SIZES_ANDROID is unset" }
 
     private fun variable(name: String): String? = System.getenv(name)?.takeIf { it.isNotEmpty() }
 }
