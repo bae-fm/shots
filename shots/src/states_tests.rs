@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::fixture::copy_tree;
 use serde_json::json;
 
 fn instance(component: &str, props: serde_json::Value) -> Instance {
@@ -344,17 +345,3 @@ fn the_components_of_each_page_come_from_the_picture_folder_by_its_hash() {
     assert!(error.contains("the instances kept for"), "{error}");
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            // Not `fs::copy`, which keeps the source's permissions: the
-            // test changes the copy, and Bazel's files are read-only.
-            std::fs::write(target, std::fs::read(entry.path()).unwrap()).unwrap();
-        }
-    }
-}

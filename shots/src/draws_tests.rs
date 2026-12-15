@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::fixture::copy_tree;
 use crate::shots::tests::png_of;
 use std::path::PathBuf;
 use std::process::Command;
@@ -12,21 +13,6 @@ fn git(dir: &Path, args: &[&str]) {
         .output()
         .unwrap();
     assert!(ran.status.success(), "git {args:?}: {ran:?}");
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            // Not `fs::copy`, which keeps the source's permissions: the
-            // test changes the copy, and Bazel's files are read-only.
-            std::fs::write(target, std::fs::read(entry.path()).unwrap()).unwrap();
-        }
-    }
 }
 
 /// The checker's cache folder, and no fonts folder, as on a host that is not

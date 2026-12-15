@@ -82,6 +82,21 @@ pub(crate) fn volume() -> PathBuf {
     std::env::var_os("BUILDS_ROOT").map_or_else(|| PathBuf::from("/Volumes/Builds"), PathBuf::from)
 }
 
+/// Copies the folder <from> to <to>. Not `fs::copy`, which keeps the source's
+/// permissions: a test changes its copy, and Bazel's files are read-only.
+pub(crate) fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::write(target, std::fs::read(entry.path()).unwrap()).unwrap();
+        }
+    }
+}
+
 /// The folders the tests start Chrome with.
 pub(crate) fn folders() -> boards::Folders {
     boards::Folders {

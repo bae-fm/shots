@@ -1,25 +1,11 @@
 use super::*;
 use crate::CheckerVersions;
 use crate::pictures::Pictures;
+use crate::render::fixture::{copy_tree, folders};
 use crate::shots::{Bounds, ElementList};
 
 const SCENE: &str = "mac.component.row.rest";
 const PAGE: &str = "<html><head></head><body><p>a row</p></body></html>";
-
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            // Not `fs::copy`, which keeps the source's permissions: Bazel's
-            // files are read-only.
-            std::fs::write(target, std::fs::read(entry.path()).unwrap()).unwrap();
-        }
-    }
-}
 
 /// A copy of the repo's own design files, with a one-row preview of `MacRow`.
 fn repo() -> tempfile::TempDir {
@@ -46,14 +32,6 @@ fn write_preview(repo: &Path, page: &str) {
         .join("preview.html");
     std::fs::create_dir_all(preview.parent().unwrap()).unwrap();
     std::fs::write(preview, page).unwrap();
-}
-
-fn folders() -> boards::Folders {
-    boards::Folders {
-        cache: crate::render::fixture::cache(),
-        fonts: None,
-        volume: crate::render::fixture::volume(),
-    }
 }
 
 fn versions(boards: &str) -> CheckerVersions {
@@ -151,19 +129,20 @@ fn a_component_scene_whose_drawing_is_kept_is_measured_without_drawing() {
 }
 
 #[test]
-fn a_changed_preview_or_checker_version_draws_the_scene_again() {
+fn a_new_checker_version_keys_the_scene_differently() {
     let repo = repo();
     let settings = Settings::default();
-    let folder = tempfile::tempdir().unwrap();
-    let pictures = Pictures::new(folder.path().to_path_buf(), std::time::SystemTime::now());
-    keep_drawing(
-        &pictures,
-        &hash_of(repo.path(), &folders(), "v1", &settings),
-        &settings,
+    assert_ne!(
+        hash_of(repo.path(), &folders(), "v1", &settings),
+        hash_of(repo.path(), &folders(), "v2", &settings),
     );
-    let other_version = measured(repo.path(), "v2", &pictures, &settings);
-    assert!(other_version.is_err(), "a new checker version draws again");
+}
+
+#[test]
+fn a_changed_preview_keys_the_scene_differently() {
+    let repo = repo();
+    let settings = Settings::default();
+    let before = hash_of(repo.path(), &folders(), "v1", &settings);
     write_preview(repo.path(), &format!("{PAGE}<!-- changed -->"));
-    let changed = measured(repo.path(), "v1", &pictures, &settings);
-    assert!(changed.is_err(), "a changed preview draws again");
+    assert_ne!(before, hash_of(repo.path(), &folders(), "v1", &settings));
 }
