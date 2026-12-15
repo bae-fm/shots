@@ -17,6 +17,12 @@ const TOKENS: &str = boards::TOKENS_CSS;
 const BUNDLE_CSS: &str = "design/system/components/bundle.css";
 const BUNDLE_JS: &str = "design/system/components/bundle.js";
 
+/// The files of a folder that `DesignSystem::write` writes.
+const NAMESPACE_FILE: &str = "namespace";
+const TOKENS_FILE: &str = "tokens.css";
+const BUNDLE_CSS_FILE: &str = "bundle.css";
+const BUNDLE_JS_FILE: &str = "bundle.js";
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum DesignError {
     #[error("{0}")]
@@ -80,6 +86,42 @@ impl DesignSystem {
             bundle_css,
             bundle_js,
             fonts: folders.fonts.clone(),
+        })
+    }
+
+    /// Writes the namespace and the built files into the folder <into>, which
+    /// `read` reads, so that one step builds the design system and others
+    /// draw with it (draw_program.rs).
+    pub(crate) fn write(&self, into: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(into)
+            .map_err(|e| format!("cannot prepare {}: {e}", into.display()))?;
+        for (file, text) in [
+            (NAMESPACE_FILE, self.namespace.as_str()),
+            (TOKENS_FILE, &self.tokens_css),
+            (BUNDLE_CSS_FILE, &self.bundle_css),
+            (BUNDLE_JS_FILE, &self.bundle_js),
+        ] {
+            let path = into.join(file);
+            std::fs::write(&path, text)
+                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        }
+        Ok(())
+    }
+
+    /// The design system that `write` wrote into <from>, whose tokens have
+    /// rules for the SF Mono files in <fonts>.
+    pub(crate) fn read(from: &Path, fonts: Option<PathBuf>) -> Result<Self, String> {
+        let text = |file: &str| {
+            let path = from.join(file);
+            std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))
+        };
+        Ok(Self {
+            namespace: text(NAMESPACE_FILE)?,
+            tokens_css: text(TOKENS_FILE)?,
+            bundle_css: text(BUNDLE_CSS_FILE)?,
+            bundle_js: text(BUNDLE_JS_FILE)?,
+            fonts,
         })
     }
 
@@ -194,7 +236,7 @@ fn board_file(root: &Path, name: &str) -> PathBuf {
 
 /// The board's file and every part it mounts with `dc-import`, parts of parts
 /// included, by name.
-fn reached(root: &Path, name: &str) -> Result<BTreeMap<String, PathBuf>, DesignError> {
+pub(crate) fn reached(root: &Path, name: &str) -> Result<BTreeMap<String, PathBuf>, DesignError> {
     let import = Regex::new(r#"<dc-import\s[^>]*?\bname="([^"]+)""#).unwrap();
     let mut files = BTreeMap::new();
     let mut pending = vec![(name.to_string(), name.to_string())];

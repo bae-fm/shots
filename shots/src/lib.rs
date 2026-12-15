@@ -9,9 +9,11 @@ mod board_sizes;
 mod capture;
 mod cli;
 mod compare;
+pub mod compare_program;
 mod component_files;
 mod declared;
 mod design;
+pub mod draw_program;
 mod draws;
 mod findings_file;
 mod harness;
@@ -99,6 +101,26 @@ impl CheckerVersions {
             .collect::<Vec<_>>()
             .join("+")
     }
+}
+
+/// The versions of a program that runs a step of the checker on its own
+/// (draw_program.rs, compare_program.rs): each is the first 8 bytes, in hex,
+/// of a sha256 of the program's executable, so the versions name the code the
+/// program was built from.
+fn own_versions() -> Result<CheckerVersions, String> {
+    use sha2::{Digest, Sha256};
+    let program = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
+    let bytes =
+        std::fs::read(&program).map_err(|e| format!("cannot read {}: {e}", program.display()))?;
+    let version = crate::hex::hex(&Sha256::digest(&bytes)[..8]);
+    Ok(CheckerVersions {
+        boards: version.clone(),
+        mac: version.clone(),
+        ios: version.clone(),
+        android: version.clone(),
+        web: version.clone(),
+        comparison: version,
+    })
 }
 
 /// The folder of the host's Chrome slot files, in the build volume's root. A
@@ -206,6 +228,73 @@ fn capture(
         all.failed.extend(one.failed);
     }
     Ok(all)
+}
+
+/// A scene a run takes, as `builds shots scenes` prints it.
+#[derive(serde::Serialize)]
+struct Scene {
+    name: String,
+    /// Whether the scene draws a component's preview row.
+    component: bool,
+    /// The pixels per point of the scene's shot, when the run was given the
+    /// shots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale: Option<f64>,
+}
+
+/// The scenes that <selection> takes, each with the scale of its shot in
+/// <taken>, the folder the app's shots test wrote, when given one.
+fn scenes(
+    root: &Path,
+    checker: &Checker,
+    settings: &Settings,
+    declared: &[Declared],
+    selection: &Selection,
+    taken: Option<&Path>,
+) -> Result<Vec<Scene>, String> {
+    let Some(taken) = taken else {
+        let mut scenes = Vec::new();
+        for app in &selection.apps(settings)? {
+            let chosen = capture::taken(
+                declared,
+                app,
+                &selection.prefixes,
+                selection.windows,
+                selection.base,
+            )
+            .map_err(|e| e.to_string())?;
+            scenes.extend(chosen.names.into_iter().map(|name| Scene {
+                component: matches!(name, Name::Component(_)),
+                name: name.to_string(),
+                scale: None,
+            }));
+        }
+        return Ok(scenes);
+    };
+    let scratch = tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+    let into = scratch.path();
+    let collected = capture(
+        root,
+        checker,
+        settings,
+        declared,
+        selection,
+        Some(taken),
+        |app| into.join(&app.name),
+    )?;
+    collected
+        .names
+        .into_iter()
+        .map(|name| {
+            let shot = shots::Shot::load(&into.join(&name.app().name), &name)
+                .map_err(|e| e.to_string())?;
+            Ok(Scene {
+                component: matches!(name, Name::Component(_)),
+                name: name.to_string(),
+                scale: Some(shot.list.scale),
+            })
+        })
+        .collect()
 }
 
 /// The commit at the checkout's head.
@@ -348,7 +437,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
-                pictures: pictures.as_ref(),
+                boards: verify::Boards::Draw(pictures.as_ref()),
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(checker, &taken.names, commit(&root)?, base, &outcome);
@@ -357,8 +446,10 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
         Action::BoardSizes {
             selection,
             pictures,
+            boards,
         } => {
-            let pictures = pictures.map(|dir| pictures::Pictures::new(dir, std::time::SystemTime::now()));
+            let pictures =
+                pictures.map(|dir| pictures::Pictures::new(dir, std::time::SystemTime::now()));
             let declared = read_declared()?;
             let mut names = Vec::new();
             for app in &selection.apps(&settings)? {
@@ -379,8 +470,28 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                     checker,
                     &settings,
                     &names,
-                    pictures.as_ref()
+                    if boards.is_empty() {
+                        verify::Boards::Draw(pictures.as_ref())
+                    } else {
+                        verify::Boards::Drawn(&boards)
+                    }
                 )?)
+            );
+            Ok(true)
+        }
+        Action::Scenes { selection, taken } => {
+            let declared = read_declared()?;
+            let scenes = scenes(
+                &root,
+                checker,
+                &settings,
+                &declared,
+                &selection,
+                taken.as_deref(),
+            )?;
+            println!(
+                "{}",
+                serde_json::to_string(&scenes).expect("the scenes are plain data")
             );
             Ok(true)
         }
@@ -403,7 +514,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 shots_for: &|_| shots.clone(),
                 out: &out,
                 comparison: verify::Comparison::Nothing,
-                pictures: None,
+                boards: verify::Boards::Draw(None),
             })?;
             let header = header(checker, &names, sha, None, &outcome);
             finish(&outcome, &header, &out)

@@ -332,6 +332,23 @@ impl Before {
         Self::parse(&text, path, version)
     }
 
+    /// The before run whose findings are the findings.json at <findings>,
+    /// which the checker of <version> must have written, and whose shots and
+    /// boards are in the report folder <report>: a run compared again
+    /// (`shots-compare recheck`), whose findings that program wrote apart
+    /// from the pictures they are of.
+    pub(crate) fn load_with_pictures(
+        findings: &Path,
+        report: &Path,
+        version: &str,
+    ) -> Result<Self, String> {
+        let mut before = Self::load(findings, version)?;
+        for (_, folder) in before.drawn.values_mut() {
+            *folder = report.to_path_buf();
+        }
+        Ok(before)
+    }
+
     /// The before run that holds what each of <runs> holds, for a run that
     /// takes several prefixes, each of which has its own before run: a scene
     /// that two of them checked is the one the later run checked. Its commit

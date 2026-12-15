@@ -1,0 +1,103 @@
+use super::*;
+use crate::design::tests::{system, write};
+use crate::design::{Common, board_hash};
+
+/// A design tree with a board that mounts a part, which mounts another, and
+/// a board and a part of another group.
+fn repo() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    write(
+        r,
+        "design/mocks/mac.a.b.dc.html",
+        r#"<x-dc><dc-import name="mac.parts.one"></dc-import></x-dc>"#,
+    );
+    write(
+        r,
+        "design/mocks/mac.parts.one.dc.html",
+        r#"<x-dc><dc-import name="mac.parts.two"></dc-import></x-dc>"#,
+    );
+    write(r, "design/mocks/mac.parts.two.dc.html", "<x-dc>two</x-dc>");
+    write(
+        r,
+        "design/mocks/mac.c.d.dc.html",
+        r#"<x-dc><dc-import name="mac.parts.other"></dc-import></x-dc>"#,
+    );
+    write(
+        r,
+        "design/mocks/mac.parts.other.dc.html",
+        "<x-dc>other</x-dc>",
+    );
+    write(
+        r,
+        "design/mocks/canvas.json",
+        r#"{"designSystems":[{"namespace":"demo"}],"boards":{"mac.a.b.dc.html":{"w":690,"h":600},"mac.c.d.dc.html":{"w":10,"h":20}}}"#,
+    );
+    root
+}
+
+fn prepared(root: &Path, names: &[&str]) -> tempfile::TempDir {
+    let design_system = root.join("built");
+    system("tokens", "css", "js").write(&design_system).unwrap();
+    let into = tempfile::tempdir().unwrap();
+    let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+    prepare(root, &design_system, &names, into.path()).unwrap();
+    into
+}
+
+#[test]
+fn a_prepared_folder_holds_the_group_s_boards_and_parts_and_no_other_board() {
+    let root = repo();
+    let into = prepared(root.path(), &["mac.a.b"]);
+    let mocks = into.path().join(boards::MOCKS);
+    for board in ["mac.a.b", "mac.parts.one", "mac.parts.two"] {
+        assert!(mocks.join(format!("{board}.dc.html")).is_file(), "{board}");
+    }
+    for board in ["mac.c.d", "mac.parts.other"] {
+        assert!(!mocks.join(format!("{board}.dc.html")).exists(), "{board}");
+    }
+    let canvas: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(mocks.join("canvas.json")).unwrap()).unwrap();
+    assert_eq!(
+        canvas,
+        serde_json::json!({
+            "designSystems": [{"namespace": "demo"}],
+            "boards": {"mac.a.b.dc.html": {"w": 690, "h": 600}},
+        })
+    );
+    assert_eq!(
+        DesignSystem::read(&into.path().join(DESIGN_SYSTEM), None).unwrap(),
+        system("tokens", "css", "js")
+    );
+}
+
+/// The draw hashes a board from the prepared folder alone, so the folder
+/// must give it what the repo gives it: an edit to another group's board
+/// leaves both the folder and the hash as they are.
+#[test]
+fn a_board_hashes_alike_in_its_prepared_folder_and_in_the_repo() {
+    let root = repo();
+    let into = prepared(root.path(), &["mac.a.b"]);
+    let settings = Settings::default();
+    let design = system("tokens", "css", "js");
+    let common = Common {
+        design: &design,
+        browser_version: "chrome",
+        program_version: "program",
+        settings: &settings,
+        scale: 2.0,
+    };
+    let in_repo = board_hash(root.path(), "mac.a.b", "runtime", &common).unwrap();
+    let in_folder = board_hash(into.path(), "mac.a.b", "runtime", &common).unwrap();
+    assert_eq!(in_repo, in_folder);
+    write(
+        root.path(),
+        "design/mocks/mac.parts.other.dc.html",
+        "<x-dc>edited</x-dc>",
+    );
+    let again = prepared(root.path(), &["mac.a.b"]);
+    assert_eq!(
+        board_hash(again.path(), "mac.a.b", "runtime", &common).unwrap(),
+        in_folder
+    );
+}

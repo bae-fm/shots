@@ -1,0 +1,206 @@
+"""The rules that draw an app's boards and compare its shots with them, as
+Bazel actions, so that Bazel's action cache and its remote store keep each
+board picture and each comparison by what it is made from.
+
+`builds shots take` writes, for each take, a BUILD file that declares these
+targets for the scenes it takes (take.bzl gives the file to the app's repo).
+Each action runs on a Mac: the drawing program draws in the pinned Chrome,
+and both programs read the SF Mono files of Terminal.app
+(src/draw_program.rs, src/compare_program.rs).
+"""
+
+load("@bazel_skylib//lib:shell.bzl", "shell")
+
+_MAC = "mac"
+
+_EXEC_GROUPS = {_MAC: exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])}
+
+# The design system's bundler runs the Mac's python3 (scripts/boards).
+_ENV = {"PATH": "/usr/bin:/bin"}
+
+def _program(name):
+    return attr.label(
+        default = Label("//scripts/shots:" + name),
+        executable = True,
+        cfg = config.exec(_MAC),
+    )
+
+def _design_system_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    ctx.actions.run(
+        executable = ctx.executable._draw,
+        arguments = ["design-system", "--root", ".", "--volume", ctx.attr.volume, "--into", out.path],
+        inputs = ctx.files.inputs,
+        outputs = [out],
+        env = _ENV,
+        exec_group = _MAC,
+        mnemonic = "ShotsDesignSystem",
+        progress_message = "Building the design system the boards load",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+shots_design_system = rule(
+    implementation = _design_system_impl,
+    doc = "The design system the boards load, built from the repo's files.",
+    attrs = {
+        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
+        "volume": attr.string(mandatory = True, doc = "The build volume, whose caches the build uses."),
+        "_draw": _program("shots-draw"),
+    },
+    exec_groups = _EXEC_GROUPS,
+)
+
+def _names(names):
+    flags = []
+    for name in names:
+        flags += ["--name", name]
+    return flags
+
+def _draw_impl(ctx):
+    design_system = ctx.file.design_system
+    prepared = ctx.actions.declare_directory(ctx.label.name + ".inputs")
+    ctx.actions.run(
+        executable = ctx.executable._draw,
+        arguments = ["prepare", "--root", ".", "--design-system", design_system.path] +
+                    _names(ctx.attr.names) + ["--into", prepared.path],
+        inputs = ctx.files.inputs + [design_system],
+        outputs = [prepared],
+        exec_group = _MAC,
+        mnemonic = "ShotsPrepare",
+        progress_message = "Gathering what the boards of %{label} are drawn from",
+    )
+    out = ctx.actions.declare_directory(ctx.label.name)
+    ctx.actions.run(
+        executable = ctx.executable._draw,
+        arguments = ["draw", "--root", prepared.path, "--volume", ctx.attr.volume, "--scale", ctx.attr.scale] +
+                    _names(ctx.attr.names) + ["--into", out.path],
+        inputs = [prepared],
+        outputs = [out],
+        exec_group = _MAC,
+        mnemonic = "ShotsDraw",
+        progress_message = "Drawing the boards of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+shots_draw = rule(
+    implementation = _draw_impl,
+    doc = """The pictures of the boards of a group of scenes at one scale, each with
+its element list and hash. A step first copies what the pictures depend on
+into a folder, so an edit elsewhere in the design leaves the drawing's
+inputs, and its cached pictures, as they were.""",
+    attrs = {
+        "design_system": attr.label(allow_single_file = True, mandatory = True),
+        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
+        "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
+        "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
+        "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
+        "_draw": _program("shots-draw"),
+    },
+    exec_groups = _EXEC_GROUPS,
+)
+
+def _recheck_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    ctx.actions.run(
+        executable = ctx.executable._compare,
+        arguments = ["recheck", "--report", ctx.file.findings.dirname, "--into", out.path],
+        inputs = ctx.files.findings + ctx.files.pictures,
+        outputs = [out],
+        exec_group = _MAC,
+        mnemonic = "ShotsRecheck",
+        progress_message = "Comparing the base's shots again for %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+shots_recheck = rule(
+    implementation = _recheck_impl,
+    doc = "The findings.json of a base's report as the comparing program makes it.",
+    attrs = {
+        "findings": attr.label(allow_single_file = True, mandatory = True, doc = "The report's findings.json."),
+        "pictures": attr.label_list(allow_files = True, doc = "The report's pictures and element lists."),
+        "_compare": _program("shots-compare"),
+    },
+    exec_groups = _EXEC_GROUPS,
+)
+
+def _repo_path(ctx, folder):
+    return ctx.label.workspace_root + "/" + folder if ctx.label.workspace_root else folder
+
+def _compare_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    output = ctx.actions.declare_file(ctx.label.name + ".txt")
+    args = [
+        "compare",
+        "--app",
+        ctx.attr.app,
+        "--select",
+        ctx.attr.prefix,
+        "--taken",
+        _repo_path(ctx, ctx.attr.taken_folder),
+        "--commit",
+        ctx.attr.commit,
+        "--volume",
+        ctx.attr.volume,
+        "--into",
+        out.path,
+    ]
+    if ctx.attr.windows:
+        args.append("--windows")
+    boards = []
+    for drawn in ctx.attr.boards:
+        for folder in drawn[DefaultInfo].files.to_list():
+            boards.append(folder)
+            args += ["--boards", folder.path]
+    before = []
+    if ctx.file.before_findings:
+        before = [ctx.file.before_findings] + ctx.files.before_report
+        args += [
+            "--before-findings",
+            ctx.file.before_findings.path,
+            "--before-report",
+            _repo_path(ctx, ctx.attr.before_report_folder),
+        ]
+    elif ctx.attr.empty_before:
+        args += ["--empty-before", ctx.attr.empty_before]
+
+    # The comparison prints its findings and verdict; the step keeps what it
+    # printed as an output, and shows it when the program could not compare.
+    command = "{program} {args} > {output} 2>&1 || {{ cat {output} >&2; exit 1; }}".format(
+        program = shell.quote(ctx.executable._compare.path),
+        args = " ".join([shell.quote(arg) for arg in args]),
+        output = shell.quote(output.path),
+    )
+    ctx.actions.run_shell(
+        command = command,
+        tools = [ctx.executable._compare],
+        inputs = ctx.files.inputs + ctx.files.taken + boards + before,
+        outputs = [out, output],
+        exec_group = _MAC,
+        mnemonic = "ShotsCompare",
+        progress_message = "Comparing the shots of %{label} with their boards",
+    )
+    return [DefaultInfo(files = depset([out, output]))]
+
+shots_compare = rule(
+    implementation = _compare_impl,
+    doc = """The comparison of one prefix's shots with their boards and the base's
+run: a folder with the report and the verdict (`exit-code`), and what the
+comparison printed.""",
+    attrs = {
+        "app": attr.string(mandatory = True),
+        "before_findings": attr.label(allow_single_file = True, doc = "The base's findings, as shots_recheck makes them."),
+        "before_report": attr.label_list(allow_files = True, doc = "The base's report, which holds its pictures."),
+        "before_report_folder": attr.string(doc = "The base's report folder, in the repo of this target."),
+        "boards": attr.label_list(doc = "The shots_draw targets of the prefix's scenes."),
+        "commit": attr.string(mandatory = True, doc = "The commit the shots were taken of."),
+        "empty_before": attr.string(doc = "The base commit, when it declares none of the prefix's scenes."),
+        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files, .shots and declared shots."),
+        "prefix": attr.string(mandatory = True),
+        "taken": attr.label_list(allow_files = True, doc = "The shots the app's shots test took."),
+        "taken_folder": attr.string(mandatory = True, doc = "The folder of the taken shots, in the repo of this target."),
+        "volume": attr.string(mandatory = True),
+        "windows": attr.bool(doc = "The take took the shots that take the keyboard focus."),
+        "_compare": _program("shots-compare"),
+    },
+    exec_groups = _EXEC_GROUPS,
+)

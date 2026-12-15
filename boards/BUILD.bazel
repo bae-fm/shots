@@ -32,8 +32,8 @@ rust_library(
     rustc_flags = [],
     crate_features = [],
     deps = [
-        "@crates//:serde-1.0.229",
-        "@crates//:serde_json-1.0.154",
+        "@agent_instructions_crates//:serde-1.0.229",
+        "@agent_instructions_crates//:serde_json-1.0.154",
     ],
     proc_macro_deps = [],
     aliases = {},
@@ -45,7 +45,7 @@ rust_test(
     crate = ":boards",
     crate_features = [],
     deps = [
-        "@crates//:sha2-0.10.9",
+        "@agent_instructions_crates//:sha2-0.10.9",
     ],
     proc_macro_deps = [],
     aliases = {},
@@ -60,7 +60,7 @@ rust_doc_test(
     name = "doc_tests",
     crate = ":boards",
     deps = [
-        "@crates//:sha2-0.10.9",
+        "@agent_instructions_crates//:sha2-0.10.9",
     ],
     size = "medium",
 )

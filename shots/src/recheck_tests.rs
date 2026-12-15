@@ -147,3 +147,37 @@ fn a_run_whose_report_names_problems_or_failed_captures_fails_though_its_pairs_h
         "a scene the capture failed fails the run"
     );
 }
+
+/// A base run compared again keeps what its file records of the pictures,
+/// such as the commit and the board hashes, and takes this checker's
+/// version, findings, elements read and failing scenes, so that a run can
+/// compare with it beside the base's pictures.
+#[test]
+fn a_findings_file_compared_again_keeps_the_pictures_record_and_takes_the_new_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let text = findings_file(&report, "new").unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let source: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(report.join(FILE)).unwrap()).unwrap();
+    assert_eq!(file["version"], "new");
+    assert_eq!(file["commit"], source["commit"]);
+    assert_eq!(file["boards"], source["boards"]);
+    assert_eq!(file["capture_version"], "capture");
+    assert_eq!(file["failing"], serde_json::json!(["mac.welcome.a"]));
+    assert!(!records(&text).as_array().unwrap().is_empty());
+    let before = crate::before::Before::load_with_pictures(
+        &{
+            let path = dir.path().join("rechecked.json");
+            std::fs::write(&path, &text).unwrap();
+            path
+        },
+        &report,
+        "new",
+    )
+    .unwrap();
+    assert_eq!(
+        before.drawn("mac.welcome.a"),
+        Some(("b0a2", report.as_path()))
+    );
+}

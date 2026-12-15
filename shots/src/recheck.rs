@@ -107,6 +107,27 @@ pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
     ))
 }
 
+/// The findings.json of the report in <report> compared again by this
+/// checker, version <version>: the report's own file with the comparison
+/// version, the findings, the elements read and the failing scenes that
+/// `text` makes. The rest of the file records the pictures and stays, so a
+/// run can compare with the report's pictures and these findings
+/// (before.rs `load_with_pictures`).
+pub(crate) fn findings_file(report: &Path, version: &str) -> Result<String, String> {
+    let source = report.join(FILE);
+    let mut file: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&source)
+            .map_err(|e| format!("cannot read {}: {e}", source.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", source.display()))?;
+    let again: serde_json::Value =
+        serde_json::from_str(&text(report, version)?).expect("`text` writes JSON");
+    for key in ["version", "findings", "seen", "failing"] {
+        file[key] = again[key].clone();
+    }
+    Ok(file.to_string())
+}
+
 /// The name of the scene <scene>, of the app its first segment names, which
 /// runs on <platform>.
 fn scene_name(scene: &str, platform: Platform) -> Result<Name, NameError> {

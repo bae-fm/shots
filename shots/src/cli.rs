@@ -67,6 +67,21 @@ pub(crate) enum Action {
         /// it lacks is drawn and kept there.
         #[arg(long)]
         pictures: Option<PathBuf>,
+        /// A folder of boards the drawing program drew (`shots-draw draw`),
+        /// which holds each component scene's drawing; repeat for several.
+        /// The command then draws none.
+        #[arg(long = "boards", conflicts_with = "pictures")]
+        boards: Vec<PathBuf>,
+    },
+    /// Print, as JSON, each scene a run of the same selection takes: its
+    /// name, whether it is a component's, and, with --taken, the pixels per
+    /// point of its shot, which its board is drawn at.
+    Scenes {
+        #[command(flatten)]
+        selection: Selection,
+        /// The folder the app's shots test wrote its shots into.
+        #[arg(long)]
+        taken: Option<PathBuf>,
     },
     /// Check shots already taken against their boards.
     Check {

@@ -107,7 +107,13 @@ fn measured(
         folders: &folders,
     };
     let name = Name::parse(SCENE, &settings.apps).unwrap();
-    measure(root, &checker, settings, &[name], Some(pictures))
+    measure(
+        root,
+        &checker,
+        settings,
+        &[name],
+        crate::verify::Boards::Draw(Some(pictures)),
+    )
 }
 
 #[test]

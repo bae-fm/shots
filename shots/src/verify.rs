@@ -1,6 +1,6 @@
 //! Checking shots against their boards: drawing the boards the picture
-//! folder lacks (pictures.rs), the
-//! comparison, the comparison with a before run (before.rs), the lists and
+//! folder lacks (pictures.rs), or taking the pictures the drawing program
+//! drew (draw_program.rs), the comparison, the comparison with a before run (before.rs), the lists and
 //! the components' capture files.
 
 use crate::Checker;
@@ -59,10 +59,20 @@ pub(crate) struct Verification<'a> {
     pub(crate) out: &'a Path,
     /// What the pairs are compared with.
     pub(crate) comparison: Comparison<'a>,
-    /// The folder of the board pictures earlier runs drew (pictures.rs):
-    /// with one, the run draws only the boards it lacks and keeps each new
-    /// drawing there; with none, it draws every board.
-    pub(crate) pictures: Option<&'a Pictures>,
+    /// Where the board pictures come from.
+    pub(crate) boards: Boards<'a>,
+}
+
+/// Where a verification's board pictures come from.
+#[derive(Clone, Copy)]
+pub(crate) enum Boards<'a> {
+    /// The run draws them. With a picture folder (pictures.rs), it draws
+    /// only the boards the folder lacks and keeps each new drawing there;
+    /// with none, it draws every board.
+    Draw(Option<&'a Pictures>),
+    /// The drawing program drew them into these folders, each picture with
+    /// its element list and hash (`shots-draw draw`); the run draws none.
+    Drawn(&'a [PathBuf]),
 }
 
 /// One pair that was compared.
@@ -283,8 +293,6 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
 pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
     let root = job.root;
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
-    let design = DesignSystem::of(root, job.checker.folders).map_err(|e| e.to_string())?;
-
     let previews = Previews::of(root)?;
     let problems = lint::problems(root, &job.settings.preview_calls, &previews, job.declared);
     let boardless = |name: &Name| problems.iter().any(|p| p.name == name.to_string());
@@ -302,31 +310,36 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
     }
 
     let boards = job.out.join("boards");
-    let tree = Tree {
-        root,
-        design: &design,
-        runtime: runtime.copy.text,
-    };
     let scales: render::Scales = shots
         .iter()
         .map(|(name, shot)| (name.clone(), shot.list.scale))
         .collect();
-    let hashes = render::hashes(
-        root,
-        &scales,
-        &previews,
-        &design,
-        runtime.copy.sha256,
-        &job.checker.versions.boards,
-        job.settings,
-    )?;
-    render::Drawer {
-        tree,
-        settings: job.settings,
-        previews: &previews,
-        folders: job.checker.folders,
+    match job.boards {
+        Boards::Draw(pictures) => {
+            let design = DesignSystem::of(root, job.checker.folders).map_err(|e| e.to_string())?;
+            let hashes = render::hashes(
+                root,
+                &scales,
+                &previews,
+                &design,
+                runtime.copy.sha256,
+                &job.checker.versions.boards,
+                job.settings,
+            )?;
+            render::Drawer {
+                tree: Tree {
+                    root,
+                    design: &design,
+                    runtime: runtime.copy.text,
+                },
+                settings: job.settings,
+                previews: &previews,
+                folders: job.checker.folders,
+            }
+            .boards_into(pictures, &hashes, &scales, &boards)?;
+        }
+        Boards::Drawn(folders) => take_drawn(folders, &scales, &boards)?,
     }
-    .boards_into(job.pictures, &hashes, &scales, &boards)?;
     let mut checked = Vec::new();
     for name in &names {
         let list =
@@ -366,6 +379,45 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
         failed: job.failed.to_vec(),
         components,
     })
+}
+
+/// Copies into <boards> the picture, element list and hash of each board of
+/// <scales> from the folder of <folders> that holds it, as the drawing
+/// program wrote them. Fails for a board that no folder holds, or that was
+/// drawn at another scale than its shot's: the run compares only pictures of
+/// one scale.
+fn take_drawn(folders: &[PathBuf], scales: &render::Scales, boards: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(boards)
+        .map_err(|e| format!("cannot prepare {}: {e}", boards.display()))?;
+    for (name, &scale) in scales {
+        let list_file = format!("{name}.json");
+        let Some(folder) = folders
+            .iter()
+            .find(|folder| folder.join(&list_file).is_file())
+        else {
+            return Err(format!(
+                "no drawing of the board of {name} was given: the folders of the drawn boards are {}",
+                folders
+                    .iter()
+                    .map(|folder| folder.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        let drawn = ElementList::load(&folder.join(&list_file)).map_err(|e| e.to_string())?;
+        if drawn.scale != scale {
+            return Err(format!(
+                "the board of {name} was drawn at {} pixels a point and its shot was taken at {scale}",
+                drawn.scale
+            ));
+        }
+        for file in [list_file, format!("{name}.png"), render::hash_file(name)] {
+            let (from, to) = (folder.join(&file), boards.join(&file));
+            std::fs::copy(&from, &to)
+                .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Where <pair>, whose shot is <shot>, stands against the run <before>.
