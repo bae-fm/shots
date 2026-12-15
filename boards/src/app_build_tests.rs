@@ -163,21 +163,48 @@ fn the_folders_of_an_app_are_those_of_its_app_folders_line() {
 }
 
 #[test]
-fn an_app_folders_line_that_is_wrong_is_an_error() {
-    for (text, why) in [
-        ("app-folders", "names no app"),
-        (
-            "app-folders macos x",
-            "names no app (an app line or a platform's word gives one)",
-        ),
-        ("app-folders mac", "names its app and nothing else"),
-        ("app-folders mac ../x", "names a folder outside the repo"),
-        ("app-folders mac /x", "names a folder outside the repo"),
-        (
-            "app-folders mac a\napp-folders mac b",
-            "gives an app a second line of folders",
-        ),
-    ] {
-        assert_eq!(app_folders(text).unwrap_err().why, why, "{text}");
-    }
+fn an_app_folders_line_that_names_no_app_is_an_error() {
+    assert_eq!(app_folders("app-folders").unwrap_err().why, "names no app");
+}
+
+#[test]
+fn an_app_folders_line_that_an_unknown_app_is_an_error() {
+    assert_eq!(
+        app_folders("app-folders macos x").unwrap_err().why,
+        "names no app (an app line or a platform's word gives one)"
+    );
+}
+
+#[test]
+fn an_app_folders_line_that_no_folder_is_an_error() {
+    assert_eq!(
+        app_folders("app-folders mac").unwrap_err().why,
+        "names its app and nothing else"
+    );
+}
+
+#[test]
+fn an_app_folders_line_that_a_folder_with_dots_is_an_error() {
+    assert_eq!(
+        app_folders("app-folders mac ../x").unwrap_err().why,
+        "names a folder outside the repo"
+    );
+}
+
+#[test]
+fn an_app_folders_line_that_an_absolute_folder_is_an_error() {
+    assert_eq!(
+        app_folders("app-folders mac /x").unwrap_err().why,
+        "names a folder outside the repo"
+    );
+}
+
+#[test]
+fn an_app_folders_line_that_a_second_line_for_one_app_is_an_error() {
+    assert_eq!(
+        app_folders("app-folders mac a\napp-folders mac b")
+            .unwrap_err()
+            .why,
+        "gives an app a second line of folders"
+    );
 }

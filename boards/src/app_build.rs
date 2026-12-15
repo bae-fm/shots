@@ -214,12 +214,7 @@ fn read_declarations(
             line: line.to_string(),
             why,
         };
-        let Some(word) = words.next() else {
-            return Err(bad("names no app"));
-        };
-        let app = apps
-            .get(word)
-            .ok_or_else(|| bad("names no app (an app line or a platform's word gives one)"))?;
+        let app = line_app(&mut words, apps, line)?;
         if let Some(only) = only
             && app.name != only
         {
@@ -231,15 +226,40 @@ fn read_declarations(
             [folder] => *folder,
             _ => return Err(bad("gives more than one declare folder")),
         };
-        if folder.starts_with('/') || folder.split('/').any(|part| part == "..") {
-            return Err(bad("names a folder outside the repo"));
-        }
+        let folder = repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo"))?;
         if declared.iter().any(|(a, _)| *a == app) {
             return Err(bad("gives an app a second declare folder"));
         }
-        declared.push((app, folder.trim_end_matches('/').to_string()));
+        declared.push((app, folder));
     }
     Ok(declared)
+}
+
+/// The app that the next word of the `.shots` line <line> names, read from
+/// <words>.
+fn line_app<'a>(
+    words: &mut impl Iterator<Item = &'a str>,
+    apps: &Apps,
+    line: &str,
+) -> Result<App, LineError> {
+    let bad = |why| LineError {
+        line: line.to_string(),
+        why,
+    };
+    let Some(word) = words.next() else {
+        return Err(bad("names no app"));
+    };
+    apps.get(word)
+        .ok_or_else(|| bad("names no app (an app line or a platform's word gives one)"))
+}
+
+/// <folder> without a trailing `/`; None when it is outside the repo.
+fn repo_folder(folder: &str) -> Option<String> {
+    if folder.starts_with('/') || folder.split('/').any(|part| part == "..") {
+        None
+    } else {
+        Some(folder.trim_end_matches('/').to_string())
+    }
 }
 
 /// The folders of each app that <text>, a `.shots` file, names with
@@ -250,7 +270,7 @@ fn read_declarations(
 /// `app` line and no platform's word names, no folder, a folder outside the
 /// repo, or an app that an earlier line gave folders.
 pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
-    let apps = Apps::read(text)?;
+    let apps = &Apps::read(text)?;
     let mut found: Vec<(App, Vec<String>)> = Vec::new();
     for line in text.lines().map(str::trim) {
         let mut words = line.split_whitespace();
@@ -261,20 +281,9 @@ pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
             line: line.to_string(),
             why,
         };
-        let Some(word) = words.next() else {
-            return Err(bad("names no app"));
-        };
-        let app = apps
-            .get(word)
-            .ok_or_else(|| bad("names no app (an app line or a platform's word gives one)"))?;
+        let app = line_app(&mut words, apps, line)?;
         let folders: Vec<String> = words
-            .map(|folder| {
-                if folder.starts_with('/') || folder.split('/').any(|part| part == "..") {
-                    Err(bad("names a folder outside the repo"))
-                } else {
-                    Ok(folder.trim_end_matches('/').to_string())
-                }
-            })
+            .map(|folder| repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo")))
             .collect::<Result<_, _>>()?;
         if folders.is_empty() {
             return Err(bad("names its app and nothing else"));
