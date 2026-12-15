@@ -4,8 +4,9 @@
 use crate::Checker;
 use crate::design::{self, DesignSystem};
 use crate::names::{Name, Previews};
+use crate::pictures::Pictures;
 use crate::render::serve::Tree;
-use crate::render::{self, Scales, runtime};
+use crate::render::{self, Drawer, Scales, runtime};
 use crate::settings::Settings;
 use crate::shots::{ElementList, Size};
 use std::collections::BTreeMap;
@@ -16,12 +17,17 @@ use std::path::Path;
 /// the renderer that draws the boards for the comparison. A size does not
 /// depend on the scale, so the boards are drawn at 1. A screen with no frame
 /// on the canvas has no entry, which the comparison reports as a missing
-/// board. No browser starts when `names` holds no component scene.
+/// board. A component's preview is drawn only when <pictures> keeps no drawing
+/// for its hash (design.rs), the key the comparison's drawings have, and the
+/// drawing is kept there; with no picture folder every preview is drawn. No
+/// browser starts when `names` holds no component scene, or the folder keeps
+/// each one's drawing.
 pub(crate) fn measure(
     root: &Path,
     checker: &Checker,
     settings: &Settings,
     names: &[Name],
+    pictures: Option<&Pictures>,
 ) -> Result<BTreeMap<Name, Size>, String> {
     let frames = design::canvas_frames(root).map_err(|e| e.to_string())?;
     let mut sizes: BTreeMap<Name, Size> = names
@@ -36,7 +42,7 @@ pub(crate) fn measure(
             Some((name.clone(), size))
         })
         .collect();
-    sizes.extend(components(root, checker, settings, names)?);
+    sizes.extend(components(root, checker, settings, names, pictures)?);
     Ok(sizes)
 }
 
@@ -57,6 +63,7 @@ fn components(
     checker: &Checker,
     settings: &Settings,
     names: &[Name],
+    pictures: Option<&Pictures>,
 ) -> Result<BTreeMap<Name, Size>, String> {
     let components: Vec<Name> = names
         .iter()
@@ -76,15 +83,22 @@ fn components(
     };
     let scales: Scales = components.iter().map(|n| (n.clone(), 1.0)).collect();
     let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
-    render::boards(
+    let hashes = render::hashes(
+        root,
+        &scales,
+        &previews,
+        &design,
+        runtime.copy.sha256,
+        &checker.versions.boards,
+        settings,
+    )?;
+    Drawer {
         tree,
         settings,
-        &previews,
-        checker.folders,
-        &components,
-        &scales,
-        scratch.path(),
-    )?;
+        previews: &previews,
+        folders: checker.folders,
+    }
+    .boards_into(pictures, &hashes, &scales, scratch.path())?;
     components
         .into_iter()
         .map(|name| {
@@ -94,3 +108,7 @@ fn components(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "board_sizes_tests.rs"]
+mod tests;

@@ -62,6 +62,11 @@ pub(crate) enum Action {
     BoardSizes {
         #[command(flatten)]
         selection: Selection,
+        /// The folder of the board pictures earlier runs drew, which builds
+        /// keeps: a component preview it keeps is not drawn again, and one
+        /// it lacks is drawn and kept there.
+        #[arg(long)]
+        pictures: Option<PathBuf>,
     },
     /// Check shots already taken against their boards.
     Check {

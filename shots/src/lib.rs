@@ -354,7 +354,11 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
             let header = header(checker, &taken.names, commit(&root)?, base, &outcome);
             finish(&outcome, &header, &shots.join("report"))
         }
-        Action::BoardSizes { selection } => {
+        Action::BoardSizes {
+            selection,
+            pictures,
+        } => {
+            let pictures = pictures.map(|dir| pictures::Pictures::new(dir, std::time::SystemTime::now()));
             let declared = read_declared()?;
             let mut names = Vec::new();
             for app in &selection.apps(&settings)? {
@@ -370,7 +374,13 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
             }
             println!(
                 "{}",
-                board_sizes::entries(&board_sizes::measure(&root, checker, &settings, &names)?)
+                board_sizes::entries(&board_sizes::measure(
+                    &root,
+                    checker,
+                    &settings,
+                    &names,
+                    pictures.as_ref()
+                )?)
             );
             Ok(true)
         }
