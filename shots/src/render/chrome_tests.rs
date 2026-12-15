@@ -123,35 +123,12 @@ fn chrome_rasterizes_in_software_on_one_thread_so_a_picture_does_not_depend_on_t
 }
 
 #[test]
-fn a_browser_that_takes_longer_than_chromiumoxides_default_to_start_is_waited_for() {
-    use std::os::unix::fs::PermissionsExt;
+fn the_renderer_waits_for_a_browsers_address_longer_than_chromiumoxides_default() {
     // macOS holds Chrome's main thread in its registration with the window
     // server for 20 to 45 seconds on a busy host before Chrome prints the
-    // address of its debugging socket. This stand-in prints one after 21,
-    // the least that is past chromiumoxide's default of 20.
-    let dir = tempfile::tempdir().unwrap();
-    let browser = dir.path().join("browser");
-    std::fs::write(
-        &browser,
-        "#!/bin/sh\nsleep 21\necho 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let error = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(with_executable(
-            browser,
-            Duration::from_secs(40),
-            Slots::of_host(&crate::render::fixture::volume()).unwrap(),
-            1.0,
-            async |_chrome| (),
-        ))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        !error.contains("Timeout while resolving websocket URL"),
-        "{error}"
-    );
+    // address of its debugging socket. chromiumoxide gives up after 20; the
+    // test below shows that `launch` passes its deadline on to chromiumoxide.
+    assert!(LAUNCH_DEADLINE > Duration::from_secs(45), "{LAUNCH_DEADLINE:?}");
 }
 
 #[test]
@@ -160,6 +137,7 @@ fn a_browser_that_prints_no_address_fails_naming_the_window_server() {
     let dir = tempfile::tempdir().unwrap();
     let browser = dir.path().join("browser");
     std::fs::write(&browser, "#!/bin/sh\nsleep 30\n").unwrap();
+    let started = std::time::Instant::now();
     std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
     let error = tokio::runtime::Runtime::new()
         .unwrap()
@@ -174,6 +152,9 @@ fn a_browser_that_prints_no_address_fails_naming_the_window_server() {
         .to_string();
     assert!(error.contains("in 2 seconds"), "{error}");
     assert!(error.contains("window server"), "{error}");
+    // chromiumoxide's own default is 20 seconds: giving up near 2 shows that it
+    // got the deadline.
+    assert!(started.elapsed() < Duration::from_secs(10), "{error}");
 }
 
 #[tokio::test]
