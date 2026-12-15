@@ -188,3 +188,34 @@ async fn a_slot_is_free_again_once_its_holder_drops_it() {
     drop(held);
     waiting.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn a_page_takes_the_first_slot_that_any_holder_gives_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let slots = Slots::new(folder.path(), NonZeroUsize::new(2).unwrap());
+    let first = slots.take("the first page").await.unwrap();
+    let second = slots.take("the second page").await.unwrap();
+    let waiting = tokio::spawn({
+        let slots = slots.clone();
+        async move { slots.take("the third page").await }
+    });
+    // The waiter picks no slot beforehand: it takes whichever frees first,
+    // whichever of the two that is.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(second);
+    waiting.await.unwrap().unwrap();
+    drop(first);
+}
+
+#[tokio::test]
+async fn a_page_that_finds_no_slot_free_within_the_limit_fails_naming_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let slots =
+        Slots::new(folder.path(), NonZeroUsize::MIN).with_wait_limit(Duration::from_millis(300));
+    let _held = slots.take("the first page").await.unwrap();
+    let error = slots.take("the second page").await.unwrap_err();
+    assert!(
+        error.contains("came free in 0 seconds, to draw the second page"),
+        "{error}"
+    );
+}
