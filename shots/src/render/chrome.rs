@@ -324,9 +324,15 @@ impl DrawPage {
 
     /// Closes the page and its browser context, noting each that fails, then
     /// gives the slot back. <what> is the board or preview it drew.
-    async fn close(self, browser: &Browser, what: &str) {
-        note_unless_done(&format!("closing the page of {what}"), self.page.close()).await;
-        note_unless_done(
+    async fn close(self, browser: &Browser, what: &str, close_deadline: Duration) {
+        note_unless_done_within(
+            close_deadline,
+            &format!("closing the page of {what}"),
+            self.page.close(),
+        )
+        .await;
+        note_unless_done_within(
+            close_deadline,
             &format!("closing the browser context of {what}"),
             browser.dispose_browser_context(self.context),
         )
@@ -406,6 +412,20 @@ impl Chrome {
         deadline: Duration,
         work: impl AsyncFnOnce(&DrawPage) -> Result<T, String>,
     ) -> Result<T, String> {
+        self.with_page_closing_within(what, deadline, CLOSE_DEADLINE, work)
+            .await
+    }
+
+    /// `with_page_within`, where Chrome gets <close_deadline> in place of
+    /// `CLOSE_DEADLINE` for each answer about a page that ran out of time and
+    /// for each step of closing it.
+    pub(crate) async fn with_page_closing_within<T>(
+        &self,
+        what: &str,
+        deadline: Duration,
+        close_deadline: Duration,
+        work: impl AsyncFnOnce(&DrawPage) -> Result<T, String>,
+    ) -> Result<T, String> {
         let slot = self
             .slots
             .take(what)
@@ -424,9 +444,9 @@ impl Chrome {
             .map_err(|e| format!("{what}: {e}"))?;
         let out = match tokio::time::timeout_at(end, work(&page)).await {
             Ok(out) => out.map_err(|e| format!("{what}: {e}")),
-            Err(_) => Err(late("drawing it", last_said(&page).await)),
+            Err(_) => Err(late("drawing it", last_said(&page, close_deadline).await)),
         };
-        page.close(&self.browser, what).await;
+        page.close(&self.browser, what, close_deadline).await;
         out
     }
 }
@@ -437,12 +457,21 @@ async fn note_unless_done<T, E: std::fmt::Display>(
     doing: &str,
     step: impl Future<Output = Result<T, E>>,
 ) {
-    match tokio::time::timeout(CLOSE_DEADLINE, step).await {
+    note_unless_done_within(CLOSE_DEADLINE, doing, step).await;
+}
+
+/// `note_unless_done` with <deadline> in place of `CLOSE_DEADLINE`.
+async fn note_unless_done_within<T, E: std::fmt::Display>(
+    deadline: Duration,
+    doing: &str,
+    step: impl Future<Output = Result<T, E>>,
+) {
+    match tokio::time::timeout(deadline, step).await {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => crate::log::note(format_args!("{doing} failed: {error}")),
         Err(_) => crate::log::note(format_args!(
             "{doing} took over {} seconds",
-            CLOSE_DEADLINE.as_secs()
+            deadline.as_secs_f64()
         )),
     }
 }
@@ -450,9 +479,9 @@ async fn note_unless_done<T, E: std::fmt::Display>(
 /// What <page> still answers after its draw ran out of time: its address and,
 /// for a page that was given the watch script (`DrawPage::watch`), how far
 /// the draw got, or the error of each question that failed, or that Chrome
-/// answered none within `CLOSE_DEADLINE`; with the command it had not
+/// answered none within <close_deadline>; with the command it had not
 /// answered, if one.
-async fn last_said(page: &DrawPage) -> String {
+async fn last_said(page: &DrawPage, close_deadline: Duration) -> String {
     // Read before the questions below, which each note themselves as in flight.
     let waiting = match page.waiting_on() {
         Some(method) => format!("; Chrome had not answered {method}"),
@@ -476,11 +505,11 @@ async fn last_said(page: &DrawPage) -> String {
         };
         format!("; the page at {url} had {state}{waiting}")
     };
-    match tokio::time::timeout(CLOSE_DEADLINE, ask).await {
+    match tokio::time::timeout(close_deadline, ask).await {
         Ok(said) => said,
         Err(_) => format!(
             "; Chrome answered no question about the page within {} seconds{waiting}",
-            CLOSE_DEADLINE.as_secs()
+            close_deadline.as_secs_f64()
         ),
     }
 }

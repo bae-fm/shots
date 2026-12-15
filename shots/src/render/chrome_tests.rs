@@ -75,13 +75,14 @@ async fn a_page_that_never_finishes_fails_its_draw_at_the_deadline_naming_the_pa
         "fixture.stuck",
         "<x-dc><div>stuck</div></x-dc><script>while (true) {}</script>",
     )]);
-    let started = std::time::Instant::now();
-    let error = fixture::with_browser(root.path(), async |server, chrome| {
+    let (error, took) = fixture::with_browser(root.path(), async |server, chrome| {
         let url = server.board_url("fixture.stuck");
-        chrome
-            .with_page_within(
+        let started = std::time::Instant::now();
+        let error = chrome
+            .with_page_closing_within(
                 "board fixture.stuck",
-                Duration::from_secs(3),
+                Duration::from_secs(1),
+                Duration::from_millis(200),
                 async |page| {
                     board::render(page, "fixture.stuck", &url, Frame { w: 300, h: 200 })
                         .await
@@ -89,17 +90,21 @@ async fn a_page_that_never_finishes_fails_its_draw_at_the_deadline_naming_the_pa
                 },
             )
             .await
-            .err()
+            .err();
+        (error, started.elapsed())
     })
-    .await
-    .expect("the draw fails");
-    assert!(error.contains("did not finish within 3 seconds"), "{error}");
+    .await;
+    let error = error.expect("the draw fails");
+    assert!(error.contains("did not finish within 1 seconds"), "{error}");
     assert!(error.starts_with("board fixture.stuck: "), "{error}");
     assert!(
         error.contains("Chrome had not answered Page.navigate"),
         "{error}"
     );
-    assert!(started.elapsed() < Duration::from_secs(40), "{error}");
+    // The 1 second draw deadline, then three answers or closes of at most 0.2
+    // seconds each: ending at the close deadline passed in, not the 10 seconds
+    // of `CLOSE_DEADLINE`.
+    assert!(took < Duration::from_secs(3), "{took:?} {error}");
 }
 
 #[test]
