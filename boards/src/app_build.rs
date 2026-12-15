@@ -1,7 +1,8 @@
-//! The `app <name> <platform>` and `shots-declared <app> <folder>` lines of a
-//! repo's `.shots`, which builds and its shots checker both read: the
-//! apps and the platform of each, and the folder below which an app's shots
-//! are declared.
+//! The `app <name> <platform>`, `shots-declared <app> <folder>` and
+//! `app-folders <app> <folder>...` lines of a repo's `.shots`: the apps and the
+//! platform of each, the folder below which an app's shots are declared, and
+//! the folders of an app's own files. builds reads all three; the shots
+//! checker reads the first two and skips the third.
 //!
 //! An app is what one lane builds. Its name is the first segment of every
 //! shot and board name of the app, and its platform picks how the shots
@@ -239,6 +240,51 @@ fn read_declarations(
         declared.push((app, folder.trim_end_matches('/').to_string()));
     }
     Ok(declared)
+}
+
+/// The folders of each app that <text>, a `.shots` file, names with
+/// `app-folders <app> <folder>...` lines, in the order written, each folder
+/// without a trailing `/`. The folders hold the app's own files, such as its
+/// code and the code only its apps share; a folder may follow the lines of
+/// more than one app. A line is wrong when it names no app, an app that no
+/// `app` line and no platform's word names, no folder, a folder outside the
+/// repo, or an app that an earlier line gave folders.
+pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
+    let apps = Apps::read(text)?;
+    let mut found: Vec<(App, Vec<String>)> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        let mut words = line.split_whitespace();
+        if words.next() != Some("app-folders") {
+            continue;
+        }
+        let bad = |why| LineError {
+            line: line.to_string(),
+            why,
+        };
+        let Some(word) = words.next() else {
+            return Err(bad("names no app"));
+        };
+        let app = apps
+            .get(word)
+            .ok_or_else(|| bad("names no app (an app line or a platform's word gives one)"))?;
+        let folders: Vec<String> = words
+            .map(|folder| {
+                if folder.starts_with('/') || folder.split('/').any(|part| part == "..") {
+                    Err(bad("names a folder outside the repo"))
+                } else {
+                    Ok(folder.trim_end_matches('/').to_string())
+                }
+            })
+            .collect::<Result<_, _>>()?;
+        if folders.is_empty() {
+            return Err(bad("names its app and nothing else"));
+        }
+        if found.iter().any(|(earlier, _)| *earlier == app) {
+            return Err(bad("gives an app a second line of folders"));
+        }
+        found.push((app, folders));
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

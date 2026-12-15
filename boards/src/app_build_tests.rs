@@ -142,3 +142,42 @@ fn an_app_name_over_the_most_bytes_is_refused_for_its_length() {
     let error = Apps::read(&format!("app {longest}a web")).unwrap_err();
     assert_eq!(error.why, "names an app in more than 32 bytes");
 }
+
+#[test]
+fn the_folders_of_an_app_are_those_of_its_app_folders_line() {
+    let text = "app-folders mac bae-macos BaeKit/\napp-folders ios bae-ios BaeKit\n";
+    assert_eq!(
+        app_folders(text).unwrap(),
+        [
+            (
+                App::named_for(Platform::Mac),
+                vec!["bae-macos".to_string(), "BaeKit".to_string()]
+            ),
+            (
+                App::named_for(Platform::Ios),
+                vec!["bae-ios".to_string(), "BaeKit".to_string()]
+            ),
+        ]
+    );
+    assert!(app_folders("shots-declared mac x\n").unwrap().is_empty());
+}
+
+#[test]
+fn an_app_folders_line_that_is_wrong_is_an_error() {
+    for (text, why) in [
+        ("app-folders", "names no app"),
+        (
+            "app-folders macos x",
+            "names no app (an app line or a platform's word gives one)",
+        ),
+        ("app-folders mac", "names its app and nothing else"),
+        ("app-folders mac ../x", "names a folder outside the repo"),
+        ("app-folders mac /x", "names a folder outside the repo"),
+        (
+            "app-folders mac a\napp-folders mac b",
+            "gives an app a second line of folders",
+        ),
+    ] {
+        assert_eq!(app_folders(text).unwrap_err().why, why, "{text}");
+    }
+}
