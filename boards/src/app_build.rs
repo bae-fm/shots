@@ -1,8 +1,9 @@
-//! The `app <name> <platform>`, `shots-declared <app> <folder>` and
-//! `app-folders <app> <folder>...` lines of a repo's `.shots`: the apps and the
-//! platform of each, the folder below which an app's shots are declared, and
-//! the folders of an app's own files. builds reads all three; the shots
-//! checker reads the first two and skips the third.
+//! The `app <name> <platform>`, `shots-declared <app> <folder>`,
+//! `app-folders <app> <folder>...` and `app-plumbing <app> <file>...` lines of
+//! a repo's `.shots`: the apps and the platform of each, the folder below which
+//! an app's shots are declared, the folders of an app's own files and the build
+//! plumbing files that configure only its compiles. builds reads all four; the
+//! shots checker reads the first two and skips the rest.
 //!
 //! An app is what one lane builds. Its name is the first segment of every
 //! shot and board name of the app, and its platform picks how the shots
@@ -270,11 +271,25 @@ fn repo_folder(folder: &str) -> Option<String> {
 /// `app` line and no platform's word names, no folder, a folder outside the
 /// repo, or an app that an earlier line gave folders.
 pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
+    app_paths(text, "app-folders")
+}
+
+/// The files of each app that <text>, a `.shots` file, names with
+/// `app-plumbing <app> <file>...` lines: the build plumbing that configures
+/// only that app's compiles, such as a Swift toolchain setting. A file may
+/// follow the lines of more than one app. A line is wrong as an
+/// `app-folders` line is.
+pub fn app_plumbing(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
+    app_paths(text, "app-plumbing")
+}
+
+/// The paths that the lines of <text> starting with <keyword> give each app.
+fn app_paths(text: &str, keyword: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
     let apps = &Apps::read(text)?;
     let mut found: Vec<(App, Vec<String>)> = Vec::new();
     for line in text.lines().map(str::trim) {
         let mut words = line.split_whitespace();
-        if words.next() != Some("app-folders") {
+        if words.next() != Some(keyword) {
             continue;
         }
         let bad = |why| LineError {
@@ -282,16 +297,16 @@ pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
             why,
         };
         let app = line_app(&mut words, apps, line)?;
-        let folders: Vec<String> = words
-            .map(|folder| repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo")))
+        let paths: Vec<String> = words
+            .map(|path| repo_folder(path).ok_or_else(|| bad("names a folder outside the repo")))
             .collect::<Result<_, _>>()?;
-        if folders.is_empty() {
+        if paths.is_empty() {
             return Err(bad("names its app and nothing else"));
         }
         if found.iter().any(|(earlier, _)| *earlier == app) {
             return Err(bad("gives an app a second line of folders"));
         }
-        found.push((app, folders));
+        found.push((app, paths));
     }
     Ok(found)
 }

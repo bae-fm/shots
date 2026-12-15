@@ -163,6 +163,29 @@ fn the_folders_of_an_app_are_those_of_its_app_folders_line() {
 }
 
 #[test]
+fn the_files_of_an_app_are_those_of_its_app_plumbing_line() {
+    let text = "app-folders mac bae-macos\napp-plumbing mac bazel/swift.bazelrc\napp-plumbing ios bazel/swift.bazelrc\n";
+    assert_eq!(
+        app_plumbing(text).unwrap(),
+        [
+            (
+                App::named_for(Platform::Mac),
+                vec!["bazel/swift.bazelrc".to_string()]
+            ),
+            (
+                App::named_for(Platform::Ios),
+                vec!["bazel/swift.bazelrc".to_string()]
+            ),
+        ]
+    );
+    assert!(app_plumbing("app-folders mac x\n").unwrap().is_empty());
+    assert_eq!(
+        app_plumbing("app-plumbing mac ../x").unwrap_err().why,
+        "names a folder outside the repo"
+    );
+}
+
+#[test]
 fn an_app_folders_line_that_names_no_app_is_an_error() {
     assert_eq!(app_folders("app-folders").unwrap_err().why, "names no app");
 }
