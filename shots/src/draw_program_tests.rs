@@ -101,3 +101,30 @@ fn a_board_hashes_alike_in_its_prepared_folder_and_in_the_repo() {
         in_folder
     );
 }
+
+/// Bazel gives the step read-only inputs, and a copy keeps their mode, so a
+/// file that two scenes of the group share is copied once.
+#[test]
+fn a_part_two_screens_of_the_group_mount_is_prepared_from_read_only_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = repo();
+    write(
+        root.path(),
+        "design/mocks/mac.a.e.dc.html",
+        r#"<x-dc><dc-import name="mac.parts.two"></dc-import></x-dc>"#,
+    );
+    let mocks = root.path().join(boards::MOCKS);
+    for entry in std::fs::read_dir(&mocks).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let into = prepared(root.path(), &["mac.a.b", "mac.a.e"]);
+    let prepared_mocks = into.path().join(boards::MOCKS);
+    for board in ["mac.a.b", "mac.a.e", "mac.parts.one", "mac.parts.two"] {
+        assert!(
+            prepared_mocks.join(format!("{board}.dc.html")).is_file(),
+            "{board}"
+        );
+    }
+}

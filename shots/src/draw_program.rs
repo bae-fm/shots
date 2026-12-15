@@ -158,22 +158,27 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
     // folder lacks them as the repo does.
     copy(root, into, settings::FILE, true)?;
     copy(root, into, runtime::LIVE_RECORD, true)?;
+    // Scenes of one group share files, such as the preview of a component's
+    // rows and a board that several screens mount, and each is copied once.
     let mut boards = std::collections::BTreeSet::new();
+    let mut files = std::collections::BTreeSet::new();
     for name in &names {
         match name {
             Name::Screen(_) => {
                 let reached =
                     design::reached(root, &name.to_string()).map_err(|e| e.to_string())?;
                 boards.insert(name.to_string());
-                for part in reached.keys() {
-                    copy(root, into, &boards::board_path(part), false)?;
-                }
+                files.extend(reached.keys().map(|part| boards::board_path(part)));
             }
             Name::Component(component) => {
-                let preview = boards::preview::preview_path(&component.component(&previews));
-                copy(root, into, &preview, false)?;
+                files.insert(boards::preview::preview_path(
+                    &component.component(&previews),
+                ));
             }
         }
+    }
+    for file in &files {
+        copy(root, into, file, false)?;
     }
     // The canvas's design system and the frames of the group's screens: the
     // frames of other boards change no picture of the group.
