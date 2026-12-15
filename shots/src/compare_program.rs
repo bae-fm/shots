@@ -208,7 +208,7 @@ fn compare(job: &Comparing) -> Result<(), String> {
     })?;
     let base = before.as_ref().map(|b| b.commit().to_string());
     let header = crate::header(&checker, &taken.names, job.commit.clone(), base, &outcome);
-    let passed = crate::finish(&outcome, &header, &job.into.join("report"))?;
+    let passed = crate::write_report(&outcome, &header, &job.into.join("report"))?;
     let exit_code = job.into.join(EXIT_CODE);
     std::fs::write(&exit_code, if passed { "0" } else { "1" })
         .map_err(|e| format!("cannot write {}: {e}", exit_code.display()))

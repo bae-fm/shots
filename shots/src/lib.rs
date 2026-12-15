@@ -345,19 +345,30 @@ fn header(
     }
 }
 
-/// Prints the outcome, writes the report into `report_dir` and, in CI, the
-/// step summary. True when nothing fails.
+/// Prints the outcome, writes the report into `report_dir`, says where and,
+/// in CI, writes the step summary. True when nothing fails.
 fn finish(
+    outcome: &verify::Outcome,
+    header: &report::Header,
+    report_dir: &Path,
+) -> Result<bool, String> {
+    let passed = write_report(outcome, header, report_dir)?;
+    crate::log::note(format_args!(
+        "report at {}",
+        report_dir.join("index.html").display()
+    ));
+    Ok(passed)
+}
+
+/// `finish` for a caller that moves the report, which says where it ends
+/// up: the comparing program, whose report folder is its Bazel action's.
+fn write_report(
     outcome: &verify::Outcome,
     header: &report::Header,
     report_dir: &Path,
 ) -> Result<bool, String> {
     verify::print(outcome, header.base.as_deref(), &header.commit);
     report::write(report_dir, outcome, header)?;
-    crate::log::note(format_args!(
-        "report at {}",
-        report_dir.join("index.html").display()
-    ));
     if let Some(summary) = std::env::var_os("GITHUB_STEP_SUMMARY") {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new()
