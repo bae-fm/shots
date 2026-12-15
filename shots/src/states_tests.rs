@@ -344,4 +344,3 @@ fn the_components_of_each_page_come_from_the_picture_folder_by_its_hash() {
     let error = read(repo.path(), None, &folders, &store).unwrap_err();
     assert!(error.contains("the instances kept for"), "{error}");
 }
-
