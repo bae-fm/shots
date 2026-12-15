@@ -192,7 +192,8 @@ async fn a_slot_is_free_again_once_its_holder_drops_it() {
 #[tokio::test]
 async fn a_page_takes_the_first_slot_that_any_holder_gives_back() {
     let folder = tempfile::tempdir().unwrap();
-    let slots = Slots::new(folder.path(), NonZeroUsize::new(2).unwrap());
+    let (waits, started_waiting) = std::sync::mpsc::channel();
+    let slots = Slots::new(folder.path(), NonZeroUsize::new(2).unwrap()).telling_waits(waits);
     let first = slots.take("the first page").await.unwrap();
     let second = slots.take("the second page").await.unwrap();
     let waiting = tokio::spawn({
@@ -201,7 +202,14 @@ async fn a_page_takes_the_first_slot_that_any_holder_gives_back() {
     });
     // The waiter picks no slot beforehand: it takes whichever frees first,
     // whichever of the two that is.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The test's runtime has one thread, which the wait must leave free.
+    tokio::task::spawn_blocking(move || {
+        started_waiting
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the third page starts waiting");
+    })
+    .await
+    .unwrap();
     drop(second);
     waiting.await.unwrap().unwrap();
     drop(first);

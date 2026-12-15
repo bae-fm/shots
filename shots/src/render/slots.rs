@@ -37,6 +37,9 @@ pub(crate) struct Slots {
     folder: PathBuf,
     count: usize,
     wait_limit: Duration,
+    /// Told once each time a page starts waiting, so a test knows it waits.
+    #[cfg(test)]
+    waiting: Option<std::sync::mpsc::Sender<()>>,
 }
 
 /// A page's place among the host's drawing pages, given back on drop.
@@ -64,6 +67,8 @@ impl Slots {
             folder: folder.to_path_buf(),
             count: count.get(),
             wait_limit: WAIT_LIMIT,
+            #[cfg(test)]
+            waiting: None,
         }
     }
 
@@ -71,6 +76,13 @@ impl Slots {
     #[cfg(test)]
     fn with_wait_limit(mut self, limit: Duration) -> Self {
         self.wait_limit = limit;
+        self
+    }
+
+    /// These slots, which tell <waiting> each time a page starts waiting.
+    #[cfg(test)]
+    fn telling_waits(mut self, waiting: std::sync::mpsc::Sender<()>) -> Self {
+        self.waiting = Some(waiting);
         self
     }
 
@@ -135,6 +147,10 @@ impl Slots {
         // can be a page of this process that waits for this one, while another
         // slot is free. Each try covers every slot, so the first one given back
         // is taken.
+        #[cfg(test)]
+        if let Some(waiting) = &self.waiting {
+            let _ = waiting.send(());
+        }
         let started = Instant::now();
         loop {
             std::thread::sleep(RETRY_EVERY);
