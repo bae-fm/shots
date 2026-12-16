@@ -232,7 +232,7 @@ fn capture(
 }
 
 /// A scene a run takes, as `builds shots scenes` prints it.
-#[derive(Clone, serde::Serialize)]
+#[derive(serde::Serialize)]
 pub struct Scene {
     pub name: Name,
     /// Whether the scene draws a component's preview row.
@@ -258,17 +258,14 @@ impl NativeTake {
     pub fn read(
         root: &Path,
         app: &App,
-        prefixes: &[String],
+        prefixes: Vec<Prefix>,
         windows: bool,
     ) -> Result<Self, String> {
         let settings = Settings::load(root).map_err(|e| e.to_string())?;
         let declared = declared_scenes(root, &settings.declared)?;
         let selection = Selection {
             apps: vec![app.name.clone()],
-            prefixes: prefixes
-                .iter()
-                .map(|p| Prefix::parse(p).map_err(|e| e.to_string()))
-                .collect::<Result<_, _>>()?,
+            prefixes,
             windows,
             base: false,
         };
@@ -277,6 +274,10 @@ impl NativeTake {
             declared,
             selection,
         })
+    }
+
+    pub fn prefixes(&self) -> &[Prefix] {
+        &self.selection.prefixes
     }
 
     /// Before capture, the requested scenes. With outputs, the scenes whose
