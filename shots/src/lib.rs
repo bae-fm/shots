@@ -32,11 +32,13 @@ mod verify;
 mod web_picture;
 
 pub use crate::board_sizes::entries as size_entries;
+pub use crate::capture::takes_scene;
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::Declared;
 pub use crate::declared::declared_scenes;
 use crate::names::{App, Platform};
 pub use crate::names::{ComponentName, Name, NameError, Prefix, ScreenName, selects};
+pub use crate::recheck::ReportInputs;
 pub use crate::report::{board_picture, shot_picture};
 use crate::settings::Settings;
 pub use crate::settings::preview_name_selector;

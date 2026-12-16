@@ -17,15 +17,15 @@ use std::path::Path;
 
 /// The parts of the report's findings.json that name what to compare.
 #[derive(Deserialize)]
-struct Named {
+pub struct ReportInputs {
     /// The capture version of the checker that made the report's pictures,
     /// which a comparison again leaves as it is.
     capture_version: String,
     commit: String,
-    scenes: Vec<String>,
+    pub scenes: Vec<String>,
     /// The board hash of each scene's pair, which a comparison again leaves
     /// as it is.
-    boards: std::collections::BTreeMap<String, String>,
+    pub boards: std::collections::BTreeMap<String, String>,
     /// The scenes the capture wrote no usable shot of, which fail the run.
     failed: Vec<FailedScene>,
     /// How many problems the run found, each of which fails it.
@@ -34,21 +34,38 @@ struct Named {
     failing: Vec<String>,
 }
 
+impl ReportInputs {
+    /// Whether the checker reported a capture failure or comparison problem.
+    pub fn has_problems(&self) -> bool {
+        self.problems != 0 || !self.failed.is_empty()
+    }
+
+    /// The pictures and element lists recheck reads for a scene.
+    pub fn pair_files(scene: &str) -> [String; 4] {
+        [
+            board_picture(scene),
+            shot_picture(scene),
+            board_list(scene),
+            crate::report::shot_list(scene),
+        ]
+    }
+}
+
 /// The scenes and findings (findings_file.rs `rechecked`) that this checker, version <version>, makes of the pairs
 /// the report in <report> holds.
 pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
     let file = report.join(FILE);
-    let named: Named = serde_json::from_str(
+    let named: ReportInputs = serde_json::from_str(
         &std::fs::read_to_string(&file)
             .map_err(|e| format!("cannot read {}: {e}", file.display()))?,
     )
     .map_err(|e| format!("{}: {e}", file.display()))?;
     let mut checked = Vec::new();
     for scene in &named.scenes {
-        let board_png = report.join(board_picture(scene));
-        let shot_png = report.join(shot_picture(scene));
+        let [board_png, shot_png, board_elements, _] =
+            ReportInputs::pair_files(scene).map(|file| report.join(file));
         let board = Drawn {
-            list: ElementList::load(&report.join(board_list(scene))).map_err(|e| e.to_string())?,
+            list: ElementList::load(&board_elements).map_err(|e| e.to_string())?,
             picture: Picture::load(&board_png)?,
             png: board_png,
             hash: named

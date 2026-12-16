@@ -104,6 +104,11 @@ pub(crate) struct Failed {
     pub(crate) why: String,
 }
 
+/// Whether a run can take a declaration under its window setting.
+pub fn takes_scene(scene: &Declared, windows: bool) -> bool {
+    windows || !scene.marks.takes_focus
+}
+
 pub(crate) fn taken(
     declared: &[Declared],
     app: &App,
@@ -114,10 +119,9 @@ pub(crate) fn taken(
     let all: Vec<Name> = declared.iter().map(|d| d.name.clone()).collect();
     let chosen = selected(&all, app, prefixes, base)?;
     let (names, not_taken) = chosen.into_iter().partition(|name| {
-        windows
-            || !declared
-                .iter()
-                .any(|d| &d.name == name && d.marks.takes_focus)
+        !declared
+            .iter()
+            .any(|scene| &scene.name == name && !takes_scene(scene, windows))
     });
     Ok(Taken {
         names,
