@@ -221,7 +221,7 @@ impl ElementList {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Size {
+pub struct Size {
     pub(crate) width: f64,
     pub(crate) height: f64,
 }

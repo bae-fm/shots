@@ -31,6 +31,7 @@ mod states;
 mod verify;
 mod web_picture;
 
+pub use crate::board_sizes::entries as size_entries;
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::Declared;
 pub use crate::declared::declared_scenes;
@@ -39,6 +40,7 @@ pub use crate::names::{ComponentName, Name, NameError, Prefix, ScreenName, selec
 pub use crate::report::{board_picture, shot_picture};
 use crate::settings::Settings;
 pub use crate::settings::preview_name_selector;
+pub use crate::shots::Size;
 pub use crate::web_picture::{
     SETTLE_LIMIT as WEB_SETTLE_LIMIT, WebPage, WebPicture, WebPictureError, picture as web_picture,
 };
@@ -230,18 +232,90 @@ fn capture(
 }
 
 /// A scene a run takes, as `builds shots scenes` prints it.
-#[derive(serde::Serialize)]
-struct Scene {
-    name: String,
+#[derive(Clone, serde::Serialize)]
+pub struct Scene {
+    pub name: Name,
     /// Whether the scene draws a component's preview row.
-    component: bool,
+    pub component: bool,
     /// Whether the scene has a board to draw. A run reports a scene with none
     /// as a shot with no board, and draws nothing for it.
-    board: bool,
+    pub board: bool,
     /// The pixels per point of the scene's shot, when the run was given the
     /// shots.
     #[serde(skip_serializing_if = "Option::is_none")]
-    scale: Option<f64>,
+    pub scale: Option<f64>,
+}
+
+/// The declarations and selection of an app's shots test. A take uses the
+/// same selection to measure the boards and to check the combined outputs.
+pub struct NativeTake {
+    settings: Settings,
+    declared: Vec<Declared>,
+    selection: Selection,
+}
+
+impl NativeTake {
+    pub fn read(
+        root: &Path,
+        app: &App,
+        prefixes: &[String],
+        windows: bool,
+    ) -> Result<Self, String> {
+        let settings = Settings::load(root).map_err(|e| e.to_string())?;
+        let declared = declared_scenes(root, &settings.declared)?;
+        let selection = Selection {
+            apps: vec![app.name.clone()],
+            prefixes: prefixes
+                .iter()
+                .map(|p| Prefix::parse(p).map_err(|e| e.to_string()))
+                .collect::<Result<_, _>>()?,
+            windows,
+            base: false,
+        };
+        Ok(Self {
+            settings,
+            declared,
+            selection,
+        })
+    }
+
+    /// Before capture, the requested scenes. With outputs, the scenes whose
+    /// native files the checker collected and validated together.
+    pub fn scenes(
+        &self,
+        root: &Path,
+        checker: &Checker,
+        taken: Option<&Path>,
+    ) -> Result<Vec<Scene>, String> {
+        scenes(
+            root,
+            checker,
+            &self.settings,
+            &self.declared,
+            &self.selection,
+            taken,
+        )
+    }
+
+    pub fn sizes(
+        &self,
+        root: &Path,
+        checker: &Checker,
+        selected: &[Scene],
+        drawings: &[PathBuf],
+    ) -> Result<std::collections::BTreeMap<Name, Size>, String> {
+        let names = selected
+            .iter()
+            .map(|scene| scene.name.clone())
+            .collect::<Vec<_>>();
+        board_sizes::measure(
+            root,
+            checker,
+            &self.settings,
+            &names,
+            verify::Boards::Drawn(drawings),
+        )
+    }
 }
 
 /// The scenes that <selection> takes, each with the scale of its shot in
@@ -270,7 +344,7 @@ fn scenes(
             scenes.extend(chosen.names.into_iter().map(|name| Scene {
                 component: matches!(name, Name::Component(_)),
                 board: board(&name),
-                name: name.to_string(),
+                name,
                 scale: None,
             }));
         }
@@ -296,7 +370,7 @@ fn scenes(
             Ok(Scene {
                 component: matches!(name, Name::Component(_)),
                 board: board(&name),
-                name: name.to_string(),
+                name,
                 scale: Some(shot.list.scale),
             })
         })

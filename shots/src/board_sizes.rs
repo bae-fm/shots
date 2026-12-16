@@ -49,7 +49,7 @@ pub(crate) fn measure(
 /// <sizes> as a harness reads them: `<scene>@<width>x<height>` entries
 /// joined by `;`, with no comma, which Apple's test runner would split a
 /// test's environment at.
-pub(crate) fn entries(sizes: &BTreeMap<Name, Size>) -> String {
+pub fn entries(sizes: &BTreeMap<Name, Size>) -> String {
     let each: Vec<String> = sizes
         .iter()
         .map(|(name, size)| format!("{name}@{}x{}", size.width, size.height))

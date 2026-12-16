@@ -45,7 +45,7 @@ impl Name {
     }
 
     /// The name <text> gives, whose first segment is <app>'s name.
-    pub(crate) fn parse_in(text: &str, app: &App) -> Result<Self, NameError> {
+    pub fn parse_in(text: &str, app: &App) -> Result<Self, NameError> {
         Self::parse_with(text, |word| (word == app.name).then(|| app.clone()))
     }
 
@@ -96,7 +96,7 @@ impl Name {
 
     /// The file a shot writes with `extension` (`png` or `json`):
     /// `<name>@<file word>.<extension>`.
-    pub(crate) fn file_name(&self, extension: &str) -> String {
+    pub fn file_name(&self, extension: &str) -> String {
         format!(
             "{self}@{}.{extension}",
             crate::backend::of(self.platform()).file_word()
@@ -272,6 +272,12 @@ fn pascal_case(thing: &str) -> String {
                 .unwrap_or_default()
         })
         .collect()
+}
+
+impl serde::Serialize for Name {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 impl fmt::Display for Name {
