@@ -16,7 +16,6 @@ pub(crate) mod web_fonts;
 
 use crate::design::{self, DesignSystem};
 use crate::names::{self, Name, Previews};
-use crate::pictures::Pictures;
 use crate::settings::{Markers, Settings};
 use crate::shots::{ElementList, Size};
 use serve::Tree;
@@ -131,34 +130,25 @@ pub(crate) struct Drawer<'a> {
 
 impl Drawer<'_> {
     /// Puts into <out> the picture and element list of each board of
-    /// <hashes>: the ones <pictures> keeps for its hash, and a drawing of
-    /// each other board at its scale in <scales>, which it keeps there. With
-    /// no picture folder, it draws every board. Beside each picture it writes
+    /// <hashes>, drawn at its scale in <scales>. Beside each picture it writes
     /// the board's hash, `<name>.hash`, which the comparison records
     /// (`hash_file`).
     pub(crate) fn boards_into(
         &self,
-        pictures: Option<&Pictures>,
         hashes: &BTreeMap<Name, String>,
         scales: &Scales,
         out: &Path,
     ) -> Result<(), String> {
         let names: Vec<Name> = hashes.keys().cloned().collect();
-        let to_draw = take_pictures(pictures, hashes, &names, out)?;
         boards(
             self.tree,
             self.settings,
             self.previews,
             self.folders,
-            &to_draw,
+            &names,
             scales,
             out,
         )?;
-        if let Some(pictures) = pictures {
-            for name in &to_draw {
-                pictures.keep_board(&hashes[name], &name.to_string(), out)?;
-            }
-        }
         for (name, hash) in hashes {
             let file = out.join(hash_file(name));
             std::fs::write(&file, hash)
@@ -171,33 +161,6 @@ impl Drawer<'_> {
 /// The name of the file beside a board's picture that holds the board's hash.
 pub(crate) fn hash_file(name: &Name) -> String {
     format!("{name}.hash")
-}
-
-/// Copies into <boards> the picture <pictures> keeps for the hash of each
-/// of <names>, and returns the names whose board it keeps none of, which the
-/// run draws. With no picture folder, the run draws every board.
-pub(crate) fn take_pictures(
-    pictures: Option<&Pictures>,
-    hashes: &BTreeMap<Name, String>,
-    names: &[Name],
-    boards: &Path,
-) -> Result<Vec<Name>, String> {
-    let Some(pictures) = pictures else {
-        return Ok(names.to_vec());
-    };
-    let mut to_draw = Vec::new();
-    for name in names {
-        if !pictures.take_board(&hashes[name], &name.to_string(), boards)? {
-            to_draw.push(name.clone());
-        }
-    }
-    crate::log::note(format_args!(
-        "took {} of {} boards from the picture folder; drawing {}",
-        names.len() - to_draw.len(),
-        names.len(),
-        to_draw.len()
-    ));
-    Ok(to_draw)
 }
 
 /// One board drawn: its picture, size and elements.
@@ -342,7 +305,3 @@ async fn draw_component(
     .await
     .map_err(|e| e.to_string())
 }
-
-#[cfg(test)]
-#[path = "render_tests.rs"]
-mod tests;

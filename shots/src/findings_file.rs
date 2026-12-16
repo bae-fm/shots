@@ -8,7 +8,7 @@
 //! that wrote it, and `capture_version`, the capture version of the checker
 //! that made the pictures it compares (`builds shots version`); `commit`, the commit the run checked;
 //! `scenes`, every pair the run checked; `boards`, the hash of each pair's board
-//! (the hash that keys its picture in the picture folder), by scene; `seen`, the elements of each pair's
+//! (design.rs's hash of everything its picture depends on), by scene; `seen`, the elements of each pair's
 //! board and shot that the comparison read; `failed`, each selected scene the
 //! capture wrote no usable shot of, with its `error`; `sizes`, each pair's board and shot
 //! sizes in points, by scene, at which a reader shows the report's pictures

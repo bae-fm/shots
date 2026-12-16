@@ -43,11 +43,6 @@ pub(crate) enum Action {
         /// no scene the merge base declares.
         #[arg(long, conflicts_with_all = ["before", "base"])]
         empty_before: Option<String>,
-        /// The folder of the board pictures earlier runs drew, which builds
-        /// keeps: the run draws only the boards it lacks and adds each new
-        /// drawing.
-        #[arg(long)]
-        pictures: Option<PathBuf>,
         /// The folder the app's shots test wrote its shots into, which a mac,
         /// ios or android app needs.
         #[arg(long)]
@@ -62,15 +57,10 @@ pub(crate) enum Action {
     BoardSizes {
         #[command(flatten)]
         selection: Selection,
-        /// The folder of the board pictures earlier runs drew, which builds
-        /// keeps: a component preview it keeps is not drawn again, and one
-        /// it lacks is drawn and kept there.
-        #[arg(long)]
-        pictures: Option<PathBuf>,
         /// A folder of boards the drawing program drew (`shots-draw draw`),
         /// which holds each component scene's drawing; repeat for several.
         /// The command then draws none.
-        #[arg(long = "boards", conflicts_with = "pictures")]
+        #[arg(long = "boards")]
         boards: Vec<PathBuf>,
     },
     /// Print, as JSON, each scene a run of the same selection takes: its
@@ -182,11 +172,6 @@ pub(crate) struct StatesArgs {
     /// hold, and fail when there is one.
     #[arg(long)]
     pub(crate) against: Option<String>,
-    /// The folder of the board pictures and instance lists earlier runs kept,
-    /// which builds passes: a board or preview it keeps is not drawn again,
-    /// and one it lacks is drawn and kept there.
-    #[arg(long)]
-    pub(crate) pictures: Option<PathBuf>,
 }
 
 /// The arguments of `draws`.
@@ -204,10 +189,4 @@ pub(crate) struct DrawsArgs {
     /// A component's name, whose preview page is drawn; repeat for several.
     #[arg(long = "component")]
     pub(crate) components: Vec<String>,
-    /// The folder of the board pictures earlier runs drew, which builds
-    /// keeps and passes: a screen board takes its drawing from it by its
-    /// board hash when it keeps one, and a board it lacks is drawn and
-    /// kept there.
-    #[arg(long)]
-    pub(crate) pictures: Option<PathBuf>,
 }

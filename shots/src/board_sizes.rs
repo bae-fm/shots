@@ -18,10 +18,8 @@ use std::path::{Path, PathBuf};
 /// depend on the scale, so the boards are drawn at 1. A screen with no frame
 /// on the canvas has no entry, which the comparison reports as a missing
 /// board. A component's preview comes from <boards>: the drawing program's
-/// folders, or a drawing of its own, which takes the drawing a picture folder
-/// keeps for its hash (design.rs), the key the comparison's drawings have, and
-/// keeps each new one there. No browser starts when `names` holds no
-/// component scene, or every preview is drawn already.
+/// folders, or a drawing of its own. No browser starts when `names` holds no
+/// component scene, or the drawing program drew them.
 pub(crate) fn measure(
     root: &Path,
     checker: &Checker,
@@ -73,10 +71,9 @@ fn components(
     if components.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let pictures = match boards {
-        Boards::Drawn(folders) => return drawn_sizes(folders, components),
-        Boards::Draw(pictures) => pictures,
-    };
+    if let Boards::Drawn(folders) = boards {
+        return drawn_sizes(folders, components);
+    }
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
     let design = DesignSystem::of(root, checker.folders).map_err(|e| e.to_string())?;
     let previews = Previews::of(root)?;
@@ -102,7 +99,7 @@ fn components(
         previews: &previews,
         folders: checker.folders,
     }
-    .boards_into(pictures, &hashes, &scales, scratch.path())?;
+    .boards_into(&hashes, &scales, scratch.path())?;
     components
         .into_iter()
         .map(|name| {

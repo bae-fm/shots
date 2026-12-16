@@ -1,7 +1,6 @@
 use super::*;
 use crate::render::fixture::copy_tree;
 use crate::shots::tests::png_of;
-use std::path::PathBuf;
 use std::process::Command;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -97,9 +96,9 @@ fn copy_board(repo: &Path, name: &str) {
 fn a_board_whose_bytes_change_and_drawing_does_not_draws_alike_and_a_redrawn_one_differs() {
     let repo = history();
     let boards = vec![BOARD.to_string()];
-    let same = lines(repo.path(), "a", "b", &boards, &[], &folders(), &no_store()).unwrap();
+    let same = lines(repo.path(), "a", "b", &boards, &[], &folders(), VERSION).unwrap();
     assert_eq!(same, vec![format!("alike board {BOARD}")]);
-    let moved = lines(repo.path(), "b", "c", &boards, &[], &folders(), &no_store()).unwrap();
+    let moved = lines(repo.path(), "b", "c", &boards, &[], &folders(), VERSION).unwrap();
     assert_eq!(moved, vec![format!("differs board {BOARD}")]);
 }
 
@@ -114,7 +113,7 @@ fn a_board_draws_at_the_device_scale_of_a_shot() {
             boards: &[BOARD.to_string()],
             components: &[],
         },
-        &no_store(),
+        VERSION,
     )
     .unwrap();
     let picture = decode(&drawn[&format!("board {BOARD}")].as_ref().unwrap().png).unwrap();
@@ -175,7 +174,7 @@ fn a_preview_draws_at_rest_even_when_a_rule_marks_an_animation_important() {
             &[],
             &[component.to_string()],
             &folders(),
-            &no_store(),
+            VERSION,
         )
         .unwrap();
         assert_eq!(drawings, ["alike component Welcome"], "{revision}");
@@ -209,7 +208,7 @@ fn a_label_below_the_viewport_changes_the_full_preview_drawing() {
         &[],
         &[component.to_string()],
         &folders(),
-        &no_store(),
+        VERSION,
     )
     .unwrap();
     assert_eq!(drawings, ["differs component MacRow"]);
@@ -275,7 +274,7 @@ fn a_board_or_component_that_neither_revision_draws_draws_alike_when_their_merge
         &boards,
         &components,
         &folders(),
-        &no_store(),
+        VERSION,
     )
     .unwrap();
     assert_eq!(
@@ -291,31 +290,13 @@ fn a_board_or_component_that_neither_revision_draws_draws_alike_when_their_merge
 fn a_board_or_component_that_no_revision_holds_is_an_error() {
     let (repo, _) = history_with_deletions();
     let missing = vec!["no-such-board".to_string()];
-    let error = lines(
-        repo.path(),
-        "d",
-        "e",
-        &missing,
-        &[],
-        &folders(),
-        &no_store(),
-    )
-    .unwrap_err();
+    let error = lines(repo.path(), "d", "e", &missing, &[], &folders(), VERSION).unwrap_err();
     assert!(
         error.contains("board no-such-board exists at neither"),
         "{error}"
     );
     let missing = vec!["NoSuchComponent".to_string()];
-    let error = lines(
-        repo.path(),
-        "d",
-        "e",
-        &[],
-        &missing,
-        &folders(),
-        &no_store(),
-    )
-    .unwrap_err();
+    let error = lines(repo.path(), "d", "e", &[], &missing, &folders(), VERSION).unwrap_err();
     assert!(
         error.contains("component NoSuchComponent exists at neither"),
         "{error}"
@@ -335,7 +316,7 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
             &boards,
             &components,
             &folders(),
-            &no_store(),
+            VERSION,
         )
         .unwrap();
         assert_eq!(
@@ -353,7 +334,7 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
 fn without_selectors_draws_compares_the_boards_and_previews_of_both_revisions() {
     let (repo, component) = history_with_deletions();
     for (at, against) in [("p", "d"), ("d", "p")] {
-        let drawings = lines(repo.path(), at, against, &[], &[], &folders(), &no_store()).unwrap();
+        let drawings = lines(repo.path(), at, against, &[], &[], &folders(), VERSION).unwrap();
         assert!(
             drawings.contains(&format!("differs board {BOARD}")),
             "{drawings:?}"
@@ -374,7 +355,7 @@ fn without_selectors_draws_reports_a_canvas_entry_whose_file_is_missing() {
     let repo = history();
     std::fs::remove_file(repo.path().join(boards::board_path(BOARD))).unwrap();
     git(repo.path(), &["commit", "-q", "-am", "missing board"]);
-    let error = lines(repo.path(), "HEAD", "c", &[], &[], &folders(), &no_store()).unwrap_err();
+    let error = lines(repo.path(), "HEAD", "c", &[], &[], &folders(), VERSION).unwrap_err();
     assert!(
         error.starts_with("HEAD:") && error.contains(&boards::board_path(BOARD)),
         "{error}"
@@ -430,14 +411,6 @@ fn drawings_with_other_element_lists_differ_whatever_their_pictures() {
 
 const VERSION: &str = "c0c0c0c0c0c0c0c0";
 
-/// No picture folder: every screen board is drawn.
-fn no_store() -> Store<'static> {
-    Store {
-        boards_version: VERSION,
-        pictures: None,
-    }
-}
-
 const SHOT_BOARD: &str = "mac.dash.board";
 
 /// `history()`'s repo with the board also under a shot name: commit `s1`, then
@@ -456,149 +429,22 @@ fn history_with_shot_board() -> tempfile::TempDir {
     repo
 }
 
+/// A shared board is drawn in the browser, and a change of its bytes alone
+/// draws alike.
 #[test]
-fn a_screen_board_is_drawn_once_and_then_taken_from_the_picture_folder_by_its_hash() {
-    let repo = history_with_shot_board();
-    let folder = tempfile::tempdir().unwrap();
-    let pictures = Pictures::new(folder.path().to_path_buf(), std::time::SystemTime::now());
-    let store = Store {
-        pictures: Some(&pictures),
-        boards_version: VERSION,
-    };
-    let boards = vec![SHOT_BOARD.to_string()];
-    let first = lines(repo.path(), "s1", "s1", &boards, &[], &folders(), &store).unwrap();
-    assert_eq!(first, vec![format!("alike board {SHOT_BOARD}")]);
-    let kept: Vec<_> = std::fs::read_dir(folder.path().join("boards"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .collect();
-    assert_eq!(kept.len(), 1, "the one drawing of the one hash is kept");
-    // A kept list that differs from a fresh drawing shows which one the
-    // comparison used: s1 comes from the folder, s2 (another hash) is drawn.
-    let mut list: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&kept[0]).unwrap()).unwrap();
-    list["elements"].as_array_mut().unwrap().pop();
-    std::fs::write(&kept[0], serde_json::to_vec(&list).unwrap()).unwrap();
-    let second = lines(repo.path(), "s1", "s2", &boards, &[], &folders(), &store).unwrap();
-    assert_eq!(second, vec![format!("differs board {SHOT_BOARD}")]);
-    let unkept = lines(
-        repo.path(),
-        "s1",
-        "s2",
-        &boards,
-        &[],
-        &folders(),
-        &no_store(),
-    )
-    .unwrap();
-    assert_eq!(unkept, vec![format!("alike board {SHOT_BOARD}")]);
-}
-
-fn kept_files(folder: &Path, ending: &str) -> Vec<PathBuf> {
-    let mut files: Vec<_> = std::fs::read_dir(folder.join("boards"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.to_string_lossy().ends_with(ending))
-        .collect();
-    files.sort();
-    files
-}
-
-/// Empties the element list that <list>, a file `keep` wrote, holds.
-fn empty_elements(list: &Path) {
-    let mut found: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
-    assert!(
-        !found["elements"].as_array().unwrap().is_empty(),
-        "the drawing read some element"
-    );
-    found["elements"] = serde_json::json!([]);
-    std::fs::write(list, serde_json::to_vec(&found).unwrap()).unwrap();
-}
-
-#[test]
-fn a_shared_board_is_drawn_once_and_kept_with_its_instances() {
+fn a_shared_board_whose_bytes_alone_change_draws_alike() {
     let repo = history_of(SHARED_BOARD);
-    let folder = tempfile::tempdir().unwrap();
-    let pictures = Pictures::new(folder.path().to_path_buf(), std::time::SystemTime::now());
-    let store = Store {
-        pictures: Some(&pictures),
-        boards_version: VERSION,
-    };
     let boards = vec![SHARED_BOARD.to_string()];
-    let first = lines(repo.path(), "a", "a", &boards, &[], &folders(), &store).unwrap();
-    assert_eq!(first, vec![format!("alike board {SHARED_BOARD}")]);
-    let lists: Vec<_> = kept_files(folder.path(), ".json")
-        .into_iter()
-        .filter(|path| !path.to_string_lossy().ends_with(".instances.json"))
-        .collect();
-    assert_eq!(lists.len(), 1, "the one drawing is kept");
-    assert_eq!(
-        kept_files(folder.path(), ".instances.json").len(),
-        1,
-        "with the components it draws"
-    );
-    // The revision `b` draws the board again (another hash), `a` does not.
-    empty_elements(&lists[0]);
-    let second = lines(repo.path(), "a", "b", &boards, &[], &folders(), &store).unwrap();
-    assert_eq!(second, vec![format!("differs board {SHARED_BOARD}")]);
-    let unkept = lines(repo.path(), "a", "b", &boards, &[], &folders(), &no_store()).unwrap();
-    assert_eq!(unkept, vec![format!("alike board {SHARED_BOARD}")]);
+    let found = lines(repo.path(), "a", "b", &boards, &[], &folders(), VERSION).unwrap();
+    assert_eq!(found, vec![format!("alike board {SHARED_BOARD}")]);
 }
 
+/// A screen board is drawn as a shots run draws it, so a comment added to
+/// its file draws alike.
 #[test]
-fn a_preview_page_is_drawn_once_and_kept_with_its_instances() {
-    let repo = history();
-    let component = "MacRow";
-    let preview = repo
-        .path()
-        .join(boards::preview::COMPONENTS)
-        .join(component)
-        .join("preview.html");
-    std::fs::create_dir_all(preview.parent().unwrap()).unwrap();
-    let page = "<html><head></head><body><p>a row</p></body></html>";
-    std::fs::write(&preview, page).unwrap();
-    git(repo.path(), &["add", "-A"]);
-    git(repo.path(), &["commit", "-q", "-m", "v1"]);
-    git(repo.path(), &["tag", "v1"]);
-    std::fs::write(&preview, format!("{page}<!-- a comment -->")).unwrap();
-    git(repo.path(), &["commit", "-q", "-am", "v2"]);
-    git(repo.path(), &["tag", "v2"]);
-    let folder = tempfile::tempdir().unwrap();
-    let pictures = Pictures::new(folder.path().to_path_buf(), std::time::SystemTime::now());
-    let store = Store {
-        pictures: Some(&pictures),
-        boards_version: VERSION,
-    };
-    let components = vec![component.to_string()];
-    let first = lines(
-        repo.path(),
-        "v1",
-        "v1",
-        &[],
-        &components,
-        &folders(),
-        &store,
-    )
-    .unwrap();
-    assert_eq!(first, vec![format!("alike component {component}")]);
-    let lists: Vec<_> = kept_files(folder.path(), ".json")
-        .into_iter()
-        .filter(|path| !path.to_string_lossy().ends_with(".instances.json"))
-        .collect();
-    assert_eq!(lists.len(), 1);
-    assert_eq!(kept_files(folder.path(), ".instances.json").len(), 1);
-    empty_elements(&lists[0]);
-    let second = lines(
-        repo.path(),
-        "v1",
-        "v2",
-        &[],
-        &components,
-        &folders(),
-        &store,
-    )
-    .unwrap();
-    assert_eq!(second, vec![format!("differs component {component}")]);
+fn a_screen_board_whose_file_gains_a_comment_draws_alike() {
+    let repo = history_with_shot_board();
+    let boards = vec![SHOT_BOARD.to_string()];
+    let found = lines(repo.path(), "s1", "s2", &boards, &[], &folders(), VERSION).unwrap();
+    assert_eq!(found, vec![format!("alike board {SHOT_BOARD}")]);
 }

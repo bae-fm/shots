@@ -246,7 +246,7 @@ fn draw(
         previews: &previews,
         folders: &folders,
     }
-    .boards_into(None, &hashes, &scales, into)
+    .boards_into(&hashes, &scales, into)
 }
 
 #[cfg(test)]

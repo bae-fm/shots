@@ -1,6 +1,5 @@
 use super::*;
 use crate::CheckerVersions;
-use crate::pictures::Pictures;
 use crate::render::fixture::{copy_tree, folders};
 use crate::shots::{Bounds, ElementList};
 
@@ -66,8 +65,9 @@ fn hash_of(root: &Path, folders: &boards::Folders, version: &str, settings: &Set
         .clone()
 }
 
-/// Keeps a drawing of the scene whose size is 7 by 9 under <hash>.
-fn keep_drawing(pictures: &Pictures, hash: &str, settings: &Settings) {
+/// Writes into <out> a drawing of the scene whose size is 7 by 9, as the
+/// drawing program writes it.
+fn write_drawing(out: &Path, settings: &Settings) {
     let name = Name::parse(SCENE, &settings.apps).unwrap();
     let list = ElementList {
         board: SCENE.to_string(),
@@ -84,24 +84,21 @@ fn keep_drawing(pictures: &Pictures, hash: &str, settings: &Settings) {
         clips: Vec::new(),
         materials: Vec::new(),
     };
-    let out = tempfile::tempdir().unwrap();
-    std::fs::write(out.path().join(format!("{SCENE}.png")), "png").unwrap();
+    std::fs::write(out.join(format!("{SCENE}.png")), "png").unwrap();
     std::fs::write(
-        out.path().join(format!("{SCENE}.json")),
+        out.join(format!("{SCENE}.json")),
         serde_json::to_vec(&list).unwrap(),
     )
     .unwrap();
-    pictures.keep_board(hash, SCENE, out.path()).unwrap();
 }
 
 fn measured(
     root: &Path,
-    version: &str,
-    pictures: &Pictures,
+    drawn: &[PathBuf],
     settings: &Settings,
 ) -> Result<BTreeMap<Name, Size>, String> {
     let folders = folders();
-    let versions = versions(version);
+    let versions = versions("v1");
     let checker = Checker {
         versions: &versions,
         folders: &folders,
@@ -112,24 +109,21 @@ fn measured(
         &checker,
         settings,
         &[name],
-        crate::verify::Boards::Draw(Some(pictures)),
+        crate::verify::Boards::Drawn(drawn),
     )
 }
 
 #[test]
-fn a_component_scene_whose_drawing_is_kept_is_measured_without_drawing() {
+fn a_component_scene_the_drawing_program_drew_is_measured_without_drawing() {
     let repo = repo();
     let settings = Settings::default();
-    let folder = tempfile::tempdir().unwrap();
-    let pictures = Pictures::new(folder.path().to_path_buf(), std::time::SystemTime::now());
-    keep_drawing(
-        &pictures,
-        &hash_of(repo.path(), &folders(), "v1", &settings),
-        &settings,
-    );
+    let empty = tempfile::tempdir().unwrap();
+    let drawn = tempfile::tempdir().unwrap();
+    write_drawing(drawn.path(), &settings);
     // The page has no row, so a drawing of it would fail: the size is the
-    // kept one.
-    let sizes = measured(repo.path(), "v1", &pictures, &settings).unwrap();
+    // drawn one, from the folder that holds it.
+    let folders = [empty.path().to_path_buf(), drawn.path().to_path_buf()];
+    let sizes = measured(repo.path(), &folders, &settings).unwrap();
     let entries = entries(&sizes);
     assert_eq!(entries, format!("{SCENE}@7x9"));
 }

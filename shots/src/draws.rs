@@ -12,24 +12,16 @@
 //! bytes never decide: a rebase that merges unrelated lines into a board
 //! file, `canvas.json` or a component's source changes bytes and no drawing.
 //!
-//! Each board and each component's preview page takes its drawing from the
-//! picture folder (`--pictures`) by its hash (design.rs) when the folder keeps
-//! one, and the command draws only what the folder lacks and keeps it there,
-//! as a shots run does for the screen boards (verify.rs). The folder holds
-//! the drawings of the other revision and of every run, so a comparison of a
-//! branch with its base draws only the boards and previews whose files, or
-//! whose design system, the branch changed. A shared board or a preview it
-//! draws also keeps the components the page draws (`states` reads them).
+//! A screen board is drawn as a shots run draws it (verify.rs), and every
+//! other board and each component's preview page is drawn in the browser.
 
 use crate::Checker;
 use crate::cli::DrawsArgs;
 use crate::design;
 use crate::names::Name;
-use crate::pictures::Pictures;
 use crate::render;
 use crate::render::Drawer;
-use crate::render::pages::{self, Context, Page, SCALE, Store};
-use crate::shots::ElementList;
+use crate::render::pages::{self, Context, Page, SCALE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -95,16 +87,9 @@ enum Selection<'a> {
 }
 
 /// `builds shots draws`: prints a line for each board and component preview
-/// of the repo at <root> that draws the same at the two revisions of <args>,
-/// taking pictures from the folder <args> names; true.
+/// of the repo at <root> that draws the same at the two revisions of <args>;
+/// true.
 pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result<bool, String> {
-    let pictures = args
-        .pictures
-        .map(|dir| Pictures::new(dir, std::time::SystemTime::now()));
-    let store = Store {
-        boards_version: &checker.versions.boards,
-        pictures: pictures.as_ref(),
-    };
     let lines = lines(
         root,
         &args.at,
@@ -112,7 +97,7 @@ pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result
         &args.boards,
         &args.components,
         checker.folders,
-        &store,
+        &checker.versions.boards,
     )?;
     for line in lines {
         println!("{line}");
@@ -122,7 +107,8 @@ pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result
 
 /// The names of the boards and component previews of the repo at <root>
 /// that draw the same at <at> and at <against>: the lines `alike <what>` and
-/// `differs <what>`, one for each selected drawing.
+/// `differs <what>`, one for each selected drawing. <boards_version> is the
+/// checker's, which each screen board's hash names.
 pub(crate) fn lines(
     root: &Path,
     at: &str,
@@ -130,15 +116,15 @@ pub(crate) fn lines(
     boards: &[String],
     components: &[String],
     folders: &boards::Folders,
-    store: &Store,
+    boards_version: &str,
 ) -> Result<Vec<String>, String> {
     let selection = if boards.is_empty() && components.is_empty() {
         Selection::All
     } else {
         Selection::Named { boards, components }
     };
-    let before = read(root, at, folders, selection, store)?;
-    let after = read(root, against, folders, selection, store)?;
+    let before = read(root, at, folders, selection, boards_version)?;
+    let after = read(root, against, folders, selection, boards_version)?;
     let names: BTreeSet<_> = before.keys().chain(after.keys()).collect();
     let mut base = None;
     names
@@ -200,22 +186,21 @@ fn read(
     rev: &str,
     folders: &boards::Folders,
     selection: Selection<'_>,
-    store: &Store,
+    boards_version: &str,
 ) -> Result<Drawings, String> {
     design::at_revision(root, rev, &folders.cache, |work| {
-        draw(work, folders, selection, store)
+        draw(work, folders, selection, boards_version)
     })
 }
 
-/// Draws the selection at <work>: each screen board from the picture folder
-/// and, for those it lacks, the drawing a shots run makes; every other board
-/// and each component's preview page from the picture folder and, for those
-/// it lacks, drawn in the browser (`draw_pages`).
+/// Draws the selection at <work>: each screen board as a shots run draws it,
+/// and every other board and each component's preview page in the browser
+/// (`draw_pages`).
 fn draw(
     work: &Path,
     folders: &boards::Folders,
     selection: Selection<'_>,
-    store: &Store,
+    boards_version: &str,
 ) -> Result<Drawings, String> {
     let context = Context::of(work, folders)?;
     let wanted: Vec<&String> = match selection {
@@ -240,7 +225,13 @@ fn draw(
     });
     let mut drawn = Drawings::new();
     if !screens.is_empty() {
-        drawn.extend(draw_screens(work, folders, &context, &screens, store)?);
+        drawn.extend(draw_screens(
+            work,
+            folders,
+            &context,
+            &screens,
+            boards_version,
+        )?);
     }
     let boards = others.into_iter().map(|name| {
         let page = context
@@ -262,19 +253,18 @@ fn draw(
     });
     let pages: Vec<_> = boards.chain(previews).collect();
     if !pages.is_empty() {
-        drawn.extend(draw_pages(work, folders, &context, pages, store)?);
+        drawn.extend(draw_pages(work, folders, &context, pages)?);
     }
     Ok(drawn)
 }
 
-/// The drawings of the screen boards <names> of the repo at <work>, each
-/// taken from the picture folder by its board hash when it keeps one.
+/// The drawings of the screen boards <names> of the repo at <work>.
 fn draw_screens(
     work: &Path,
     folders: &boards::Folders,
     context: &Context,
     names: &[&String],
-    store: &Store,
+    boards_version: &str,
 ) -> Result<Drawings, String> {
     let names: Vec<Name> = names
         .iter()
@@ -287,7 +277,7 @@ fn draw_screens(
         &context.previews,
         &context.design,
         context.runtime.sha256,
-        store.boards_version,
+        boards_version,
         &context.settings,
     )?;
     let out = tempfile::tempdir_in(&folders.cache).map_err(|e| e.to_string())?;
@@ -297,7 +287,7 @@ fn draw_screens(
         previews: &context.previews,
         folders,
     }
-    .boards_into(store.pictures, &hashes, &scales, out.path())?;
+    .boards_into(&hashes, &scales, out.path())?;
     let mut drawn = Drawings::new();
     for name in &names {
         let list = crate::shots::ElementList::load(&out.path().join(format!("{name}.json")))
@@ -314,40 +304,25 @@ fn draw_screens(
 }
 
 /// The drawings of <pages>, each named by the line's subject (`board <name>`
-/// or `component <name>`; none for a page the revision lacks): taken from the
-/// picture folder by its hash when it keeps one, and otherwise drawn in the
-/// browser, with the components it draws, and kept there.
+/// or `component <name>`; none for a page the revision lacks), drawn in the
+/// browser.
 fn draw_pages(
     work: &Path,
     folders: &boards::Folders,
     context: &Context,
     pages: Vec<(String, Option<Page<'_>>)>,
-    store: &Store,
 ) -> Result<Drawings, String> {
-    let out = tempfile::tempdir_in(&folders.cache).map_err(|e| e.to_string())?;
     let mut drawn = Drawings::new();
-    let mut lacking = Vec::new();
+    let mut present = Vec::new();
     for (what, page) in pages {
-        let Some(page) = page else {
-            drawn.insert(what, None);
-            continue;
-        };
-        let hash = page.hash(work, context, store.boards_version)?;
-        let kept = match store.pictures {
-            Some(pictures) => pictures.take_board(&hash, &hash, out.path())?,
-            None => false,
-        };
-        if kept {
-            drawn.insert(what, Some(read_kept(out.path(), &hash)?));
-        } else {
-            lacking.push((what, page, hash));
+        match page {
+            Some(page) => present.push((what, page)),
+            None => {
+                drawn.insert(what, None);
+            }
         }
     }
-    crate::log::note(format_args!(
-        "drawing {} pages the picture folder lacks",
-        lacking.len()
-    ));
-    if lacking.is_empty() {
+    if present.is_empty() {
         return Ok(drawn);
     }
     let pages_drawn = render::with_browser(
@@ -356,51 +331,16 @@ fn draw_pages(
         SCALE,
         async |server, chrome| {
             let mut all = Vec::new();
-            for (_, page, _) in &lacking {
+            for (_, page) in &present {
                 all.push(pages::draw(*page, context, server, chrome).await?);
             }
             Ok(all)
         },
     )?;
-    for ((what, _, hash), page) in lacking.into_iter().zip(pages_drawn) {
-        let picture = Picture::of(&page.png, &page.elements)?;
-        if let Some(pictures) = store.pictures {
-            keep(pictures, &hash, &what, &page, out.path())?;
-        }
-        drawn.insert(what, Some(picture));
+    for ((what, _), page) in present.into_iter().zip(pages_drawn) {
+        drawn.insert(what, Some(Picture::of(&page.png, &page.elements)?));
     }
     Ok(drawn)
-}
-
-/// The drawing the picture folder kept for <hash> and `take_board` copied to
-/// <out>.
-fn read_kept(out: &Path, hash: &str) -> Result<Picture, String> {
-    let png_file = out.join(format!("{hash}.png"));
-    let png =
-        std::fs::read(&png_file).map_err(|e| format!("cannot read {}: {e}", png_file.display()))?;
-    let list = ElementList::load(&out.join(format!("{hash}.json"))).map_err(|e| e.to_string())?;
-    Picture::of(&png, &list.elements)
-}
-
-/// Keeps the page <page>, named <label> and drawn for <hash>, in <pictures>,
-/// writing its files in <out> first.
-fn keep(
-    pictures: &Pictures,
-    hash: &str,
-    label: &str,
-    page: &pages::Drawn,
-    out: &Path,
-) -> Result<(), String> {
-    let png_file = out.join(format!("{hash}.png"));
-    std::fs::write(&png_file, &page.png)
-        .map_err(|e| format!("cannot write {}: {e}", png_file.display()))?;
-    let list = serde_json::to_vec_pretty(&page.list(label)).map_err(|e| e.to_string())?;
-    let list_file = out.join(format!("{hash}.json"));
-    std::fs::write(&list_file, list)
-        .map_err(|e| format!("cannot write {}: {e}", list_file.display()))?;
-    pictures.keep_board(hash, hash, out)?;
-    let instances = serde_json::to_string(&page.instances).map_err(|e| e.to_string())?;
-    pictures.keep_instances(hash, &instances)
 }
 
 #[cfg(test)]

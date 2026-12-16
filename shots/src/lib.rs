@@ -22,7 +22,6 @@ mod lint;
 mod lists;
 mod log;
 mod names;
-mod pictures;
 mod recheck;
 mod render;
 mod report;
@@ -63,7 +62,7 @@ pub struct Versions {
 /// Every version of the checker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckerVersions {
-    /// A hash of the files that draw a board, which keys the board pictures
+    /// A hash of the files that draw a board, which each board's hash names
     /// (design.rs).
     pub boards: String,
     /// Each platform's capture version.
@@ -391,13 +390,9 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
             selection,
             before,
             empty_before,
-            pictures,
             taken,
             into,
         } => {
-            // The one time the run marks each picture it takes used.
-            let now = std::time::SystemTime::now();
-            let pictures = pictures.map(|dir| pictures::Pictures::new(dir, now));
             let before = match (before.as_slice(), empty_before) {
                 ([], None) => None,
                 ([], Some(commit)) => {
@@ -448,19 +443,13 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
-                boards: verify::Boards::Draw(pictures.as_ref()),
+                boards: verify::Boards::Draw,
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(checker, &taken.names, commit(&root)?, base, &outcome);
             finish(&outcome, &header, &shots.join("report"))
         }
-        Action::BoardSizes {
-            selection,
-            pictures,
-            boards,
-        } => {
-            let pictures =
-                pictures.map(|dir| pictures::Pictures::new(dir, std::time::SystemTime::now()));
+        Action::BoardSizes { selection, boards } => {
             let declared = read_declared()?;
             let mut names = Vec::new();
             for app in &selection.apps(&settings)? {
@@ -482,7 +471,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                     &settings,
                     &names,
                     if boards.is_empty() {
-                        verify::Boards::Draw(pictures.as_ref())
+                        verify::Boards::Draw
                     } else {
                         verify::Boards::Drawn(&boards)
                     }
@@ -525,7 +514,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 shots_for: &|_| shots.clone(),
                 out: &out,
                 comparison: verify::Comparison::Nothing,
-                boards: verify::Boards::Draw(None),
+                boards: verify::Boards::Draw,
             })?;
             let header = header(checker, &names, sha, None, &outcome);
             finish(&outcome, &header, &out)

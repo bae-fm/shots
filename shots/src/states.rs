@@ -36,10 +36,9 @@
 use crate::Checker;
 use crate::cli::StatesArgs;
 use crate::design;
-use crate::pictures::Pictures;
 use crate::render;
 use crate::render::instances::Instance;
-use crate::render::pages::{self, Context, Page, Store};
+use crate::render::pages::{self, Context, Page};
 use futures::StreamExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -293,16 +292,9 @@ pub(crate) fn lines(uncovered: &[Uncovered], against: Option<&str>) -> Vec<Strin
 /// at <root> draw that no preview row shows (or, with `--against`, those the
 /// listing at that revision lacks); false when `--against` finds one.
 pub(crate) fn command(checker: &Checker, root: &Path, args: StatesArgs) -> Result<bool, String> {
-    let pictures = args
-        .pictures
-        .map(|dir| Pictures::new(dir, std::time::SystemTime::now()));
-    let store = Store {
-        boards_version: &checker.versions.boards,
-        pictures: pictures.as_ref(),
-    };
-    let now = read(root, args.at.as_deref(), checker.folders, &store)?;
+    let now = read(root, args.at.as_deref(), checker.folders)?;
     let listed = match &args.against {
-        Some(rev) => added(now, &read(root, Some(rev), checker.folders, &store)?),
+        Some(rev) => added(now, &read(root, Some(rev), checker.folders)?),
         None => now,
     };
     for line in lines(&listed, args.against.as_deref()) {
@@ -318,21 +310,19 @@ pub(crate) fn read(
     root: &Path,
     at: Option<&str>,
     folders: &boards::Folders,
-    store: &Store,
 ) -> Result<Vec<Uncovered>, String> {
     let Some(rev) = at else {
-        return Ok(uncovered(&draw(root, folders, store)?));
+        return Ok(uncovered(&draw(root, folders)?));
     };
     design::at_revision(root, rev, &folders.cache, |work| {
-        draw(work, folders, store).map(|drawn| uncovered(&drawn))
+        draw(work, folders).map(|drawn| uncovered(&drawn))
     })
 }
 
-/// The components every board and every preview of the repo at <root> draws:
-/// the instances the picture folder keeps for the page's hash, and for each
-/// page it lacks, the ones read from a drawing of the page, which it keeps. A
-/// repo with no preview has no state to list, so nothing is read.
-fn draw(root: &Path, folders: &boards::Folders, store: &Store) -> Result<Drawn, String> {
+/// The components every board and every preview of the repo at <root> draws,
+/// read from a drawing of each page. A repo with no preview has no state to
+/// list, so nothing is read.
+fn draw(root: &Path, folders: &boards::Folders) -> Result<Drawn, String> {
     let context = Context::of(root, folders)?;
     let Some((first, _)) = context.previews.components.first() else {
         return Ok(Drawn::default());
@@ -340,7 +330,7 @@ fn draw(root: &Path, folders: &boards::Folders, store: &Store) -> Result<Drawn, 
     // A preview's rows are the ones the settings' marks select, which a repo
     // with a preview must have.
     context.settings.preview(first).map_err(|e| e.to_string())?;
-    let pages: Vec<(Page, bool, String)> = context
+    let pages: Vec<(Page, bool)> = context
         .frames
         .iter()
         .map(|(name, frame)| (Page::Board(name, *frame), true))
@@ -351,60 +341,24 @@ fn draw(root: &Path, folders: &boards::Folders, store: &Store) -> Result<Drawn, 
                 .iter()
                 .map(|(name, _)| (Page::Preview(name), false)),
         )
-        .map(|(page, is_board)| {
-            let hash = page.hash(root, &context, store.boards_version)?;
-            Ok((page, is_board, hash))
-        })
-        .collect::<Result<_, String>>()?;
-    let mut read: BTreeMap<String, Vec<Instance>> = BTreeMap::new();
-    let mut lacking = Vec::new();
-    for (page, _, hash) in &pages {
-        let kept = match store.pictures {
-            Some(pictures) => pictures.take_instances(hash)?,
-            None => None,
-        };
-        match kept {
-            Some(text) => {
-                let found = serde_json::from_str(&text)
-                    .map_err(|e| format!("the instances kept for {hash}: {e}"))?;
-                read.insert(hash.clone(), found);
-            }
-            None => lacking.push((*page, hash.clone())),
-        }
-    }
-    crate::log::note(format_args!(
-        "took the components of {} of {} pages from the picture folder; drawing {}",
-        pages.len() - lacking.len(),
-        pages.len(),
-        lacking.len()
-    ));
-    if !lacking.is_empty() {
-        // The components a page draws do not depend on the device scale.
-        let found =
-            render::with_browser(context.tree(root), folders, 1.0, async |server, chrome| {
-                futures::stream::iter(
-                    lacking
-                        .iter()
-                        .map(|(page, _)| pages::read_instances(*page, &context, server, chrome)),
-                )
-                .buffered(PAGES)
-                .collect::<Vec<_>>()
-                .await
-                .into_iter()
-                .collect::<Result<Vec<_>, _>>()
-            })?;
-        for ((_, hash), instances) in lacking.iter().zip(found) {
-            if let Some(pictures) = store.pictures {
-                let text = serde_json::to_string(&instances).map_err(|e| e.to_string())?;
-                pictures.keep_instances(hash, &text)?;
-            }
-            read.insert(hash.clone(), instances);
-        }
-    }
+        .collect();
+    // The components a page draws do not depend on the device scale.
+    let found = render::with_browser(context.tree(root), folders, 1.0, async |server, chrome| {
+        futures::stream::iter(
+            pages
+                .iter()
+                .map(|(page, _)| pages::read_instances(*page, &context, server, chrome)),
+        )
+        .buffered(PAGES)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+    })?;
     let mut drawn = Drawn::default();
-    for (page, is_board, hash) in pages {
-        let (name, instances) = match page {
-            Page::Board(name, _) | Page::Preview(name) => (name, read[&hash].clone()),
+    for ((page, is_board), instances) in pages.into_iter().zip(found) {
+        let name = match page {
+            Page::Board(name, _) | Page::Preview(name) => name,
         };
         let list = if is_board {
             &mut drawn.boards

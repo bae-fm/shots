@@ -1,6 +1,5 @@
-//! Checking shots against their boards: drawing the boards the picture
-//! folder lacks (pictures.rs), or taking the pictures the drawing program
-//! drew (draw_program.rs), the comparison, the comparison with a before run (before.rs), the lists and
+//! Checking shots against their boards: drawing the boards, or taking the
+//! pictures the drawing program drew (draw_program.rs), the comparison, the comparison with a before run (before.rs), the lists and
 //! the components' capture files.
 
 use crate::Checker;
@@ -14,7 +13,6 @@ use crate::findings_file::{Seen, What};
 use crate::lint::{self, Problem};
 use crate::lists::{self, Lists};
 use crate::names::{App, Name, Previews};
-use crate::pictures::Pictures;
 use crate::render::serve::Tree;
 use crate::render::{self, runtime};
 use crate::report;
@@ -66,10 +64,8 @@ pub(crate) struct Verification<'a> {
 /// Where a verification's board pictures come from.
 #[derive(Clone, Copy)]
 pub(crate) enum Boards<'a> {
-    /// The run draws them. With a picture folder (pictures.rs), it draws
-    /// only the boards the folder lacks and keeps each new drawing there;
-    /// with none, it draws every board.
-    Draw(Option<&'a Pictures>),
+    /// The run draws them.
+    Draw,
     /// The drawing program drew them into these folders, each picture with
     /// its element list and hash (`shots-draw draw`); the run draws none.
     Drawn(&'a [PathBuf]),
@@ -315,7 +311,7 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
         .map(|(name, shot)| (name.clone(), shot.list.scale))
         .collect();
     match job.boards {
-        Boards::Draw(pictures) => {
+        Boards::Draw => {
             let design = DesignSystem::of(root, job.checker.folders).map_err(|e| e.to_string())?;
             let hashes = render::hashes(
                 root,
@@ -336,7 +332,7 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
                 previews: &previews,
                 folders: job.checker.folders,
             }
-            .boards_into(pictures, &hashes, &scales, &boards)?;
+            .boards_into(&hashes, &scales, &boards)?;
         }
         Boards::Drawn(folders) => take_drawn(folders, &scales, &boards)?,
     }
