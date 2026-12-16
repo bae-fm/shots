@@ -3,7 +3,8 @@ use crate::CheckerVersions;
 use crate::render::fixture::{copy_tree, folders};
 use crate::shots::{Bounds, ElementList};
 
-const SCENE: &str = "mac.component.row.rest";
+/// The one state of a preview with no named rows.
+const SCENE: &str = "mac.component.row.default";
 const PAGE: &str = "<html><head></head><body><p>a row</p></body></html>";
 
 /// A copy of the repo's own design files, with a one-row preview of `MacRow`.
@@ -94,6 +95,7 @@ fn write_drawing(out: &Path, settings: &Settings) {
 
 fn measured(
     root: &Path,
+    scene: &str,
     drawn: &[PathBuf],
     settings: &Settings,
 ) -> Result<BTreeMap<Name, Size>, String> {
@@ -103,7 +105,7 @@ fn measured(
         versions: &versions,
         folders: &folders,
     };
-    let name = Name::parse(SCENE, &settings.apps).unwrap();
+    let name = Name::parse(scene, &settings.apps).unwrap();
     measure(
         root,
         &checker,
@@ -120,12 +122,23 @@ fn a_component_scene_the_drawing_program_drew_is_measured_without_drawing() {
     let empty = tempfile::tempdir().unwrap();
     let drawn = tempfile::tempdir().unwrap();
     write_drawing(drawn.path(), &settings);
-    // The page has no row, so a drawing of it would fail: the size is the
-    // drawn one, from the folder that holds it.
+    // The size is the drawn one, from the folder that holds it.
     let folders = [empty.path().to_path_buf(), drawn.path().to_path_buf()];
-    let sizes = measured(repo.path(), &folders, &settings).unwrap();
+    let sizes = measured(repo.path(), SCENE, &folders, &settings).unwrap();
     let entries = entries(&sizes);
     assert_eq!(entries, format!("{SCENE}@7x9"));
+}
+
+/// A component scene whose preview has no row of its state has no board, so
+/// it has no size and needs no drawing.
+#[test]
+fn a_component_scene_with_no_board_has_no_size() {
+    let repo = repo();
+    let settings = Settings::default();
+    let empty = tempfile::tempdir().unwrap();
+    let folders = [empty.path().to_path_buf()];
+    let sizes = measured(repo.path(), "mac.component.row.gone", &folders, &settings).unwrap();
+    assert!(sizes.is_empty(), "{sizes:?}");
 }
 
 #[test]

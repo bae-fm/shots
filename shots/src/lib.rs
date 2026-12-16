@@ -235,6 +235,9 @@ struct Scene {
     name: String,
     /// Whether the scene draws a component's preview row.
     component: bool,
+    /// Whether the scene has a board to draw. A run reports a scene with none
+    /// as a shot with no board, and draws nothing for it.
+    board: bool,
     /// The pixels per point of the scene's shot, when the run was given the
     /// shots.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -251,6 +254,8 @@ fn scenes(
     selection: &Selection,
     taken: Option<&Path>,
 ) -> Result<Vec<Scene>, String> {
+    let previews = names::Previews::of(root)?;
+    let board = |name: &Name| lint::has_board(root, &settings.preview_calls, &previews, name);
     let Some(taken) = taken else {
         let mut scenes = Vec::new();
         for app in &selection.apps(settings)? {
@@ -264,6 +269,7 @@ fn scenes(
             .map_err(|e| e.to_string())?;
             scenes.extend(chosen.names.into_iter().map(|name| Scene {
                 component: matches!(name, Name::Component(_)),
+                board: board(&name),
                 name: name.to_string(),
                 scale: None,
             }));
@@ -289,6 +295,7 @@ fn scenes(
                 .map_err(|e| e.to_string())?;
             Ok(Scene {
                 component: matches!(name, Name::Component(_)),
+                board: board(&name),
                 name: name.to_string(),
                 scale: Some(shot.list.scale),
             })

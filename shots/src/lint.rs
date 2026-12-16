@@ -66,6 +66,12 @@ pub(crate) fn problems(
         .collect()
 }
 
+/// Whether <name> has a board to draw, as `problems` judges it with <calls>
+/// and <previews>.
+pub(crate) fn has_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> bool {
+    no_board(root, calls, previews, name).is_none()
+}
+
 /// Why `name` has no board, when it has none.
 fn no_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> Option<String> {
     match name {

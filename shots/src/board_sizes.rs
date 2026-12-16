@@ -3,6 +3,7 @@
 
 use crate::Checker;
 use crate::design::{self, DesignSystem};
+use crate::lint;
 use crate::names::{Name, Previews};
 use crate::render::serve::Tree;
 use crate::render::{self, Drawer, Scales, runtime};
@@ -16,10 +17,11 @@ use std::path::{Path, PathBuf};
 /// its frame on the canvas, and a component's is its preview cell, drawn by
 /// the renderer that draws the boards for the comparison. A size does not
 /// depend on the scale, so the boards are drawn at 1. A screen with no frame
-/// on the canvas has no entry, which the comparison reports as a missing
-/// board. A component's preview comes from <boards>: the drawing program's
-/// folders, or a drawing of its own. No browser starts when `names` holds no
-/// component scene, or the drawing program drew them.
+/// on the canvas, or a component scene with no board, has no entry, which the
+/// comparison reports as a missing board. A component's preview comes from
+/// <boards>: the drawing program's folders, or a drawing of its own. No
+/// browser starts when `names` holds no component scene, or the drawing
+/// program drew them.
 pub(crate) fn measure(
     root: &Path,
     checker: &Checker,
@@ -55,7 +57,9 @@ pub(crate) fn entries(sizes: &BTreeMap<Name, Size>) -> String {
     each.join(";")
 }
 
-/// The sizes of the component scenes in `names`, measured from their boards.
+/// The sizes of the component scenes in `names` that have a board, measured
+/// from their boards. A component scene with no board has no entry, which the
+/// comparison reports as a missing board.
 fn components(
     root: &Path,
     checker: &Checker,
@@ -63,9 +67,11 @@ fn components(
     names: &[Name],
     boards: Boards,
 ) -> Result<BTreeMap<Name, Size>, String> {
+    let previews = Previews::of(root)?;
     let components: Vec<Name> = names
         .iter()
         .filter(|n| matches!(n, Name::Component(_)))
+        .filter(|n| lint::has_board(root, &settings.preview_calls, &previews, n))
         .cloned()
         .collect();
     if components.is_empty() {
@@ -76,7 +82,6 @@ fn components(
     }
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
     let design = DesignSystem::of(root, checker.folders).map_err(|e| e.to_string())?;
-    let previews = Previews::of(root)?;
     let tree = Tree {
         root,
         design: &design,
