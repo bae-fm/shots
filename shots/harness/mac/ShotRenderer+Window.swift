@@ -36,7 +36,7 @@ extension ShotRenderer {
         scene: ShotScene
     ) throws {
         let screen = try display.screen()
-        let room = try display.visibleFrame()
+        let room = screen.visibleFrame
         logger.info(
             "The renderer is placing scene \(scene.id), window \(window.windowNumber) with frame \(window.frame), "
                 + "on display \(display.id) with frame \(screen.frame) at \(screen.backingScaleFactor)x "
@@ -339,6 +339,10 @@ extension ShotRenderer {
         on display: ShotDisplay,
         scene: ShotScene
     ) async throws -> Data {
+        // Staging opens the scene on the shot display, then awaits the
+        // scene's content and panels. A display change during that wait can
+        // move the window. Place it before waiting for the frames we capture.
+        try place(window, on: display, scene: scene)
         let overlays = dressing.overlays.map(\.panel)
         // Each sheet lies under the sheets hung from it and the overlays above
         // the window or overlay it hangs from: the window's sheets under every
@@ -379,38 +383,29 @@ extension ShotRenderer {
                 .map {
                     SheetShadow(sheet: id($0.sheet), under: $0.under.map(id))
                 }
-            while true {
-                try await shownOnScreen(
-                    [window] + drawn + overlays,
-                    over: over,
-                    scene: scene,
-                    by: end
-                )
-                try await drawFocus(
-                    of: window,
-                    shown: shown,
-                    dressing: dressing,
-                    active: active,
-                    scene: scene,
-                    by: end
-                )
-                logFocus(of: window, scene: scene)
-                do {
-                    return try await windowPNG(
-                        id(window),
-                        sheets: drawn.map(id),
-                        shadows: shadows,
-                        overlays: panels.map(id),
-                        on: display.id,
-                        sceneId: scene.id
-                    )
-                }
-                catch let moved as WindowCapturePlacementChanged
-                where ContinuousClock.now < end {
-                    logger.info(moved.description)
-                    try place(window, on: display, scene: scene)
-                }
-            }
+            try await shownOnScreen(
+                [window] + drawn + overlays,
+                over: over,
+                scene: scene,
+                by: end
+            )
+            try await drawFocus(
+                of: window,
+                shown: shown,
+                dressing: dressing,
+                active: active,
+                scene: scene,
+                by: end
+            )
+            logFocus(of: window, scene: scene)
+            return try await windowPNG(
+                id(window),
+                sheets: drawn.map(id),
+                shadows: shadows,
+                overlays: panels.map(id),
+                on: display.id,
+                sceneId: scene.id
+            )
         }
         catch let missing as WindowNotDrawn {
             throw ShotError.windowNotDrawn(
@@ -482,9 +477,8 @@ extension ShotRenderer {
                 $0.displayID == displayID
             })
         else { throw ShotError.noScreen(sceneId) }
-        // Adding or removing another display can move the window after
-        // AppKit places it. Read the window server after the asynchronous
-        // ScreenCaptureKit listing, which can still show the earlier frame.
+        // The filter identifies the display by ID. The crop uses the window
+        // server's current geometry in that display's local coordinates.
         func placement() throws -> WindowCapturePlacement {
             guard let frame = serverFrame(of: windowID) else {
                 throw ShotError.windowNotListed(sceneId)
@@ -498,10 +492,7 @@ extension ShotRenderer {
             )
         }
         let placed = try placement()
-        guard
-            placed.display == display.frame,
-            placed.display.contains(placed.window)
-        else {
+        guard placed.display.contains(placed.window) else {
             throw WindowCapturePlacementChanged(
                 sceneId: sceneId,
                 placement: placed
@@ -516,26 +507,10 @@ extension ShotRenderer {
         configuration.width = Int(placed.window.width) * scale
         configuration.height = Int(placed.window.height) * scale
         configuration.showsCursor = false
-        func checkPlacement() throws {
-            let now = try placement()
-            guard now == placed else {
-                throw WindowCapturePlacementChanged(
-                    sceneId: sceneId,
-                    placement: now
-                )
-            }
-        }
-        let image: CGImage
-        do {
-            image = try await SCScreenshotManager.captureImage(
-                contentFilter: filter,
-                configuration: configuration
-            )
-        }
-        catch {
-            try checkPlacement()
-            throw error
-        }
+        let image = try await SCScreenshotManager.captureImage(
+            contentFilter: filter,
+            configuration: configuration
+        )
         let scaled = try ShotImage.scaled(
             image,
             width: configuration.width,
@@ -561,7 +536,13 @@ extension ShotRenderer {
         else {
             throw ShotError.pngEncodingFailed(sceneId)
         }
-        try checkPlacement()
+        let captured = try placement()
+        guard captured == placed else {
+            throw WindowCapturePlacementChanged(
+                sceneId: sceneId,
+                placement: captured
+            )
+        }
         return data
     }
 }
