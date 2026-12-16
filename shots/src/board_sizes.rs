@@ -8,7 +8,7 @@ use crate::render::serve::Tree;
 use crate::render::{self, Drawer, Scales, runtime};
 use crate::settings::Settings;
 use crate::shots::{ElementList, Size};
-use crate::verify::Boards;
+use crate::verify::{self, Boards};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -117,11 +117,7 @@ fn drawn_sizes(folders: &[PathBuf], components: Vec<Name>) -> Result<BTreeMap<Na
     components
         .into_iter()
         .map(|name| {
-            let file = format!("{name}.json");
-            let Some(folder) = folders.iter().find(|folder| folder.join(&file).is_file()) else {
-                return Err(format!("no drawing of the board of {name} was given"));
-            };
-            let list = ElementList::load(&folder.join(&file)).map_err(|e| e.to_string())?;
+            let (_, list) = verify::drawn(folders, &name)?;
             Ok((name, list.size))
         })
         .collect()

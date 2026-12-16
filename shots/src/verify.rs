@@ -386,34 +386,49 @@ fn take_drawn(folders: &[PathBuf], scales: &render::Scales, boards: &Path) -> Re
     std::fs::create_dir_all(boards)
         .map_err(|e| format!("cannot prepare {}: {e}", boards.display()))?;
     for (name, &scale) in scales {
-        let list_file = format!("{name}.json");
-        let Some(folder) = folders
-            .iter()
-            .find(|folder| folder.join(&list_file).is_file())
-        else {
-            return Err(format!(
-                "no drawing of the board of {name} was given: the folders of the drawn boards are {}",
-                folders
-                    .iter()
-                    .map(|folder| folder.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        };
-        let drawn = ElementList::load(&folder.join(&list_file)).map_err(|e| e.to_string())?;
-        if drawn.scale != scale {
+        let (folder, list) = drawn(folders, name)?;
+        if list.scale != scale {
             return Err(format!(
                 "the board of {name} was drawn at {} pixels a point and its shot was taken at {scale}",
-                drawn.scale
+                list.scale
             ));
         }
-        for file in [list_file, format!("{name}.png"), render::hash_file(name)] {
+        for file in [
+            format!("{name}.json"),
+            format!("{name}.png"),
+            render::hash_file(name),
+        ] {
             let (from, to) = (folder.join(&file), boards.join(&file));
             std::fs::copy(&from, &to)
                 .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
         }
     }
     Ok(())
+}
+
+/// The first of <folders>, the drawing program's folders, that holds the
+/// drawing of <name>'s board, and the element list of that drawing. Fails for
+/// a board that no folder holds.
+pub(crate) fn drawn<'a>(
+    folders: &'a [PathBuf],
+    name: &Name,
+) -> Result<(&'a Path, ElementList), String> {
+    let list_file = format!("{name}.json");
+    let Some(folder) = folders
+        .iter()
+        .find(|folder| folder.join(&list_file).is_file())
+    else {
+        return Err(format!(
+            "no drawing of the board of {name} was given: the folders of the drawn boards are {}",
+            folders
+                .iter()
+                .map(|folder| folder.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    };
+    let list = ElementList::load(&folder.join(&list_file)).map_err(|e| e.to_string())?;
+    Ok((folder, list))
 }
 
 /// Where <pair>, whose shot is <shot>, stands against the run <before>.
