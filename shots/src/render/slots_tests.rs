@@ -216,6 +216,34 @@ async fn a_page_takes_the_first_slot_that_any_holder_gives_back() {
 }
 
 #[tokio::test]
+async fn the_same_slot_serves_two_pages_that_wait_while_it_is_held() {
+    let folder = tempfile::tempdir().unwrap();
+    let (waits, started_waiting) = mpsc::channel();
+    let slots = Slots::new(folder.path(), NonZeroUsize::MIN).telling_waits(waits);
+    let held = slots.take("the first page").await.unwrap();
+    let second = tokio::spawn({
+        let slots = slots.clone();
+        async move { drop(slots.take("the second page").await.unwrap()) }
+    });
+    let third = tokio::spawn(async move {
+        drop(slots.take("the third page").await.unwrap());
+    });
+    tokio::task::spawn_blocking(move || {
+        started_waiting
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap();
+        started_waiting
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    drop(held);
+    second.await.unwrap();
+    third.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_page_that_finds_no_slot_free_within_the_limit_fails_naming_it() {
     let folder = tempfile::tempdir().unwrap();
     let slots =

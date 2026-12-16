@@ -5,23 +5,23 @@
 //!
 //! A slot is an exclusive flock on one of `count` files in a folder on the
 //! host. The kernel gives the lock back when the process ends, however it ends,
-//! so a process that dies frees its slots. A page that waits for a slot tries
-//! each slot again until one is free, so it takes the first slot that any
-//! holder, a page of its own process included, gives back, and it fails when
-//! none came free within the limit.
+//! so a process that dies frees its slots. When the slots are full, blocking
+//! locks wait on their release and pass each slot that frees to a waiting page.
 
-use std::fs::File;
+use std::collections::VecDeque;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::oneshot;
 
 /// How long a page waits for a slot before it fails: longer than a shots run
 /// holds the slots on a loaded host, short enough that a test that holds its
 /// slots for good fails the run instead of stalling it.
 const WAIT_LIMIT: Duration = Duration::from_secs(10 * 60);
-
-/// How long a waiting page sleeps between two tries of the slots.
-const RETRY_EVERY: Duration = Duration::from_millis(50);
 
 /// The slots a host of <cores> cores offers: half of them, and at least one. A
 /// page draws on several threads (the compositor, the renderer and the browser
@@ -37,6 +37,7 @@ pub(crate) struct Slots {
     folder: PathBuf,
     count: usize,
     wait_limit: Duration,
+    waits: Arc<Mutex<Waits>>,
     /// Told once each time a page starts waiting, so a test knows it waits.
     #[cfg(test)]
     waiting: Option<std::sync::mpsc::Sender<()>>,
@@ -46,6 +47,22 @@ pub(crate) struct Slots {
 #[derive(Debug)]
 pub(crate) struct Slot {
     _lock: File,
+}
+
+type SlotAnswer = Result<Slot, String>;
+
+/// The pages and the blocking lock calls they share. A call on a slot can
+/// stay blocked after the last page leaves the queue. The next page reuses
+/// that call, so a busy slot does not accumulate threads.
+#[derive(Debug)]
+struct Waits {
+    pages: VecDeque<oneshot::Sender<SlotAnswer>>,
+    locking: Vec<bool>,
+}
+
+enum Take {
+    Ready(Slot),
+    Waiting(oneshot::Receiver<SlotAnswer>),
 }
 
 impl Slots {
@@ -67,6 +84,10 @@ impl Slots {
             folder: folder.to_path_buf(),
             count: count.get(),
             wait_limit: WAIT_LIMIT,
+            waits: Arc::new(Mutex::new(Waits {
+                pages: VecDeque::new(),
+                locking: vec![false; count.get()],
+            })),
             #[cfg(test)]
             waiting: None,
         }
@@ -89,82 +110,123 @@ impl Slots {
     /// Takes a slot, waiting while every slot is held, and fails once none
     /// came free within the limit. Notes once on stderr that it waits, naming
     /// <what> it waits to draw.
-    pub(crate) async fn take(&self, what: &str) -> Result<Slot, String> {
+    pub(crate) async fn take(&self, what: &str) -> SlotAnswer {
         let slots = self.clone();
-        let what = what.to_string();
-        tokio::task::spawn_blocking(move || slots.take_waiting(&what))
+        let description = what.to_string();
+        match tokio::task::spawn_blocking(move || slots.try_take(&description))
             .await
-            .map_err(|e| format!("taking a Chrome slot failed: {e}"))?
+            .map_err(|e| format!("taking a Chrome slot failed: {e}"))??
+        {
+            Take::Ready(slot) => Ok(slot),
+            Take::Waiting(slot) => match tokio::time::timeout(self.wait_limit, slot).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(error)) => Err(format!("waiting for a Chrome slot failed: {error}")),
+                Err(_) => Err(format!(
+                    "no Chrome slot of the host's {} in {} came free in {} seconds, to draw {what}",
+                    self.count,
+                    self.folder.display(),
+                    self.wait_limit.as_secs()
+                )),
+            },
+        }
     }
 
-    fn take_waiting(&self, what: &str) -> Result<Slot, String> {
-        let fail = |e: std::io::Error| {
-            format!(
-                "cannot take a Chrome slot in {}: {e}",
-                self.folder.display()
-            )
-        };
+    fn open(&self, index: usize) -> io::Result<File> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.folder.join(format!("slot-{index}")))
+    }
+
+    fn error(&self, error: io::Error) -> String {
+        format!(
+            "cannot take a Chrome slot in {}: {error}",
+            self.folder.display()
+        )
+    }
+
+    fn try_take(&self, what: &str) -> Result<Take, String> {
         // Makes only the slots' folder, never the build volume's, so a volume
         // that is not mounted fails the slot and leaves nothing on the system
         // disk.
         match std::fs::create_dir(&self.folder) {
-            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(fail(e)),
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(self.error(e)),
             _ => {}
         }
-        let files = (0..self.count)
-            .map(|index| {
-                std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .truncate(false)
-                    .open(self.folder.join(format!("slot-{index}")))
-                    .map_err(fail)
-            })
+        let mut files = (0..self.count)
+            .map(|index| self.open(index).map_err(|error| self.error(error)))
             .collect::<Result<Vec<_>, _>>()?;
-        let try_each = || -> Result<Option<Slot>, String> {
-            for file in &files {
-                match file.try_lock() {
-                    Ok(()) => {
-                        return Ok(Some(Slot {
-                            _lock: file.try_clone().map_err(fail)?,
-                        }));
-                    }
-                    Err(std::fs::TryLockError::WouldBlock) => {}
-                    Err(std::fs::TryLockError::Error(e)) => return Err(fail(e)),
+        for (index, file) in files.iter().enumerate() {
+            match file.try_lock() {
+                Ok(()) => {
+                    return Ok(Take::Ready(Slot {
+                        _lock: files.swap_remove(index),
+                    }));
                 }
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => return Err(self.error(error)),
             }
-            Ok(None)
-        };
-        if let Some(slot) = try_each()? {
-            return Ok(slot);
         }
         crate::log::note(format_args!(
             "waiting for one of the host's {} Chrome slots, to draw {what}",
             self.count
         ));
-        // A blocking lock on one slot would wait for that slot's holder, which
-        // can be a page of this process that waits for this one, while another
-        // slot is free. Each try covers every slot, so the first one given back
-        // is taken.
+        let (page, slot) = oneshot::channel();
+        let mut waits = self.waits.lock().expect("Chrome slot wait queue");
+        for (index, file) in files.into_iter().enumerate() {
+            if !waits.locking[index] {
+                let slots = self.clone();
+                std::thread::Builder::new()
+                    .spawn(move || slots.wait_on(index, file))
+                    .map_err(|error| self.error(error))?;
+                waits.locking[index] = true;
+            }
+        }
+        waits.pages.retain(|page| !page.is_closed());
+        waits.pages.push_back(page);
         #[cfg(test)]
         if let Some(waiting) = &self.waiting {
             let _ = waiting.send(());
         }
-        let started = Instant::now();
+        Ok(Take::Waiting(slot))
+    }
+
+    fn wait_on(&self, index: usize, first: File) {
+        let mut file = Ok(first);
         loop {
-            std::thread::sleep(RETRY_EVERY);
-            if let Some(slot) = try_each()? {
-                return Ok(slot);
+            let result = file.and_then(|file| {
+                file.lock()?;
+                Ok(Slot { _lock: file })
+            });
+            let mut waits = self.waits.lock().expect("Chrome slot wait queue");
+            match result {
+                Ok(slot) => {
+                    let mut answer = Ok(slot);
+                    while let Some(page) = waits.pages.pop_front() {
+                        match page.send(answer) {
+                            Ok(()) => break,
+                            Err(returned) => answer = returned,
+                        }
+                    }
+                }
+                Err(error) => {
+                    let error = self.error(error);
+                    for page in waits.pages.drain(..) {
+                        let _ = page.send(Err(error.clone()));
+                    }
+                }
             }
-            if started.elapsed() >= self.wait_limit {
-                return Err(format!(
-                    "no Chrome slot of the host's {} in {} came free in {} seconds, to draw {what}",
-                    self.count,
-                    self.folder.display(),
-                    self.wait_limit.as_secs()
-                ));
+            // A page can time out or be cancelled while the kernel waits.
+            // Give back the lock if none of the pages still wants it.
+            waits.pages.retain(|page| !page.is_closed());
+            if waits.pages.is_empty() {
+                waits.locking[index] = false;
+                return;
             }
+            drop(waits);
+            file = self.open(index);
         }
     }
 }
