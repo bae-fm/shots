@@ -27,7 +27,8 @@ struct ShotRequest {
         guard let out = value(Self.outputsVariable) else {
             throw ShotError.unset(Self.outputsVariable)
         }
-        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES_IOS"] else {
+        guard let boardSizes = environment["BUILDS_SHOTS_BOARD_SIZES_IOS"]
+        else {
             throw ShotError.unset("BUILDS_SHOTS_BOARD_SIZES_IOS")
         }
         self.out = URL(fileURLWithPath: out, isDirectory: true)
