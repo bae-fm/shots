@@ -133,7 +133,10 @@ fn the_renderer_waits_for_a_browsers_address_longer_than_chromiumoxides_default(
     // server for 20 to 45 seconds on a busy host before Chrome prints the
     // address of its debugging socket. chromiumoxide gives up after 20; the
     // test below shows that `launch` passes its deadline on to chromiumoxide.
-    assert!(LAUNCH_DEADLINE > Duration::from_secs(45), "{LAUNCH_DEADLINE:?}");
+    assert!(
+        LAUNCH_DEADLINE > Duration::from_secs(45),
+        "{LAUNCH_DEADLINE:?}"
+    );
 }
 
 #[test]
