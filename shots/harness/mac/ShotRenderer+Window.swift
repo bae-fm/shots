@@ -224,12 +224,12 @@ extension ShotRenderer {
         shown: [NSWindow],
         dressing: any ShotDressing,
         active: Bool,
-        scene: ShotScene
+        scene: ShotScene,
+        by end: ContinuousClock.Instant
     ) async throws {
         guard let view = window.contentView else {
             throw ShotError.noContentView(scene.id)
         }
-        let end = HangGuard.end(by: nil)
         while true {
             if active {
                 try await becomeKey(
@@ -239,7 +239,7 @@ extension ShotRenderer {
                     by: end
                 )
             }
-            try await hideCarets(in: shown, scene: scene)
+            try await hideCarets(in: shown, scene: scene, by: end)
             // The window server shows what AppKit drew at the display's next
             // frame, which the second frame follows.
             try await Wait.frames(2, of: view, by: end)
@@ -278,7 +278,8 @@ extension ShotRenderer {
     static func shownOnScreen(
         _ windows: [NSWindow],
         over: [ObjectIdentifier: [NSWindow]],
-        scene: ShotScene
+        scene: ShotScene,
+        by deadline: ContinuousClock.Instant
     ) async throws {
         let changes = windows.map {
             Wait.Notice(NSWindow.didChangeOcclusionStateNotification, of: $0)
@@ -292,7 +293,7 @@ extension ShotRenderer {
                     }
         }
         do {
-            try await Wait.until(notices: changes) {
+            try await Wait.until(notices: changes, by: deadline) {
                 windows.allSatisfy(shown)
             }
         }
@@ -312,12 +313,12 @@ extension ShotRenderer {
     /// only when two frames left every caret hidden where it was.
     static func hideCarets(
         in windows: [NSWindow],
-        scene: ShotScene
+        scene: ShotScene,
+        by end: ContinuousClock.Instant
     ) async throws {
         guard let view = windows.first?.contentView else {
             throw ShotError.noContentView(scene.id)
         }
-        let end = HangGuard.end(by: nil)
         var last = ShotCaret.hide(in: windows)
         while !last.frames.isEmpty {
             try await Wait.frames(2, of: view, by: end)
@@ -354,6 +355,7 @@ extension ShotRenderer {
         let sheets = hung.map(\.sheet)
         let shown = [window] + sheets + overlays
         let drawn = sheets.flatMap(\.drawnWindows)
+        let end = HangGuard.end(by: nil)
         func id(_ window: NSWindow) -> CGWindowID {
             CGWindowID(window.windowNumber)
         }
@@ -370,36 +372,45 @@ extension ShotRenderer {
                     fatalError("a window is drawn under two sheets")
                 }
             )
-            try await shownOnScreen(
-                [window] + drawn + overlays,
-                over: over,
-                scene: scene
-            )
-            try await drawFocus(
-                of: window,
-                shown: shown,
-                dressing: dressing,
-                active: active,
-                scene: scene
-            )
-            logFocus(of: window, scene: scene)
-            return try await windowPNG(
-                id(window),
-                sheets: drawn.map(id),
-                shadows:
-                    hung.filter {
-                        $0.sheet.hasShadow && $0.sheet.glassWindows.isEmpty
-                    }
-                    .map {
-                        SheetShadow(
-                            sheet: id($0.sheet),
-                            under: $0.under.map(id)
-                        )
-                    },
-                overlays: panels.map(id),
-                on: display.id,
-                sceneId: scene.id
-            )
+            let shadows =
+                hung.filter {
+                    $0.sheet.hasShadow && $0.sheet.glassWindows.isEmpty
+                }
+                .map {
+                    SheetShadow(sheet: id($0.sheet), under: $0.under.map(id))
+                }
+            while true {
+                try await shownOnScreen(
+                    [window] + drawn + overlays,
+                    over: over,
+                    scene: scene,
+                    by: end
+                )
+                try await drawFocus(
+                    of: window,
+                    shown: shown,
+                    dressing: dressing,
+                    active: active,
+                    scene: scene,
+                    by: end
+                )
+                logFocus(of: window, scene: scene)
+                do {
+                    return try await windowPNG(
+                        id(window),
+                        sheets: drawn.map(id),
+                        shadows: shadows,
+                        overlays: panels.map(id),
+                        on: display.id,
+                        sceneId: scene.id
+                    )
+                }
+                catch let moved as WindowCapturePlacementChanged
+                where ContinuousClock.now < end {
+                    logger.info(moved.description)
+                    try place(window, on: display, scene: scene)
+                }
+            }
         }
         catch let missing as WindowNotDrawn {
             throw ShotError.windowNotDrawn(
@@ -451,15 +462,6 @@ extension ShotRenderer {
         on displayID: CGDirectDisplayID,
         sceneId: String
     ) async throws -> Data {
-        // For a moment after the renderer moves the window, ScreenCaptureKit
-        // can list it at its frame from before, and a capture sized from that
-        // frame lies off the display, so the capture takes the frame the
-        // window server shows the window at. The window server lists the
-        // window, which `shownOnScreen` waited for, so a missing frame is a
-        // failure.
-        guard let shownAt = serverFrame(of: windowID) else {
-            throw ShotError.windowNotListed(sceneId)
-        }
         let content = try await SCShareableContent.currentProcess
         let over = sheets + overlays
         let held = ([windowID] + over)
@@ -480,21 +482,60 @@ extension ShotRenderer {
                 $0.displayID == displayID
             })
         else { throw ShotError.noScreen(sceneId) }
+        // Adding or removing another display can move the window after
+        // AppKit places it. Read the window server after the asynchronous
+        // ScreenCaptureKit listing, which can still show the earlier frame.
+        func placement() throws -> WindowCapturePlacement {
+            guard let frame = serverFrame(of: windowID) else {
+                throw ShotError.windowNotListed(sceneId)
+            }
+            guard !frame.isEmpty else {
+                throw WindowNotDrawn(sceneId: sceneId, frame: frame)
+            }
+            return WindowCapturePlacement(
+                window: frame,
+                display: CGDisplayBounds(displayID)
+            )
+        }
+        let placed = try placement()
+        guard
+            placed.display == display.frame,
+            placed.display.contains(placed.window)
+        else {
+            throw WindowCapturePlacementChanged(
+                sceneId: sceneId,
+                placement: placed
+            )
+        }
         let filter = SCContentFilter(display: display, including: held)
         let configuration = SCStreamConfiguration()
-        configuration.sourceRect = CGRect(
-            x: shownAt.minX - display.frame.minX,
-            y: shownAt.minY - display.frame.minY,
-            width: shownAt.width,
-            height: shownAt.height
+        configuration.sourceRect = placed.window.offsetBy(
+            dx: -placed.display.minX,
+            dy: -placed.display.minY
         )
-        configuration.width = Int(shownAt.width) * scale
-        configuration.height = Int(shownAt.height) * scale
+        configuration.width = Int(placed.window.width) * scale
+        configuration.height = Int(placed.window.height) * scale
         configuration.showsCursor = false
-        let image = try await SCScreenshotManager.captureImage(
-            contentFilter: filter,
-            configuration: configuration
-        )
+        func checkPlacement() throws {
+            let now = try placement()
+            guard now == placed else {
+                throw WindowCapturePlacementChanged(
+                    sceneId: sceneId,
+                    placement: now
+                )
+            }
+        }
+        let image: CGImage
+        do {
+            image = try await SCScreenshotManager.captureImage(
+                contentFilter: filter,
+                configuration: configuration
+            )
+        }
+        catch {
+            try checkPlacement()
+            throw error
+        }
         let scaled = try ShotImage.scaled(
             image,
             width: configuration.width,
@@ -515,12 +556,28 @@ extension ShotRenderer {
             )
         }
         let rep = NSBitmapImageRep(cgImage: shaded)
-        rep.size = parent.frame.size
+        rep.size = placed.window.size
         guard let data = rep.representation(using: .png, properties: [:])
         else {
             throw ShotError.pngEncodingFailed(sceneId)
         }
+        try checkPlacement()
         return data
+    }
+}
+
+private struct WindowCapturePlacement: Equatable {
+    let window: CGRect
+    let display: CGRect
+}
+
+private struct WindowCapturePlacementChanged: Error, CustomStringConvertible {
+    let sceneId: String
+    let placement: WindowCapturePlacement
+
+    var description: String {
+        "The window server changed the capture placement for scene \(sceneId). "
+            + "The window frame is \(placement.window) and the shot display frame is \(placement.display)."
     }
 }
 
