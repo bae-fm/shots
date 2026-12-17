@@ -329,6 +329,34 @@ async fn a_watchdog_accepts_a_successful_kill_and_reports_a_failed_one() {
 }
 
 #[tokio::test]
+async fn a_successful_signal_does_not_cover_a_surviving_helper() {
+    let profile = tempfile::tempdir().unwrap();
+    let mut watchdog = Watchdog::over(profile.path()).unwrap();
+    // The test controls the exit status without sending the kill. Keep
+    // the real watchdog alive to reap the stand-in after the check.
+    let signal = tokio::process::Command::new("true").spawn().unwrap();
+    let cleanup = Watchdog {
+        child: std::mem::replace(&mut watchdog.child, signal),
+        pattern: watchdog.pattern.clone(),
+    };
+    let mut helper = tokio::process::Command::new("sh")
+        .args(["-c", "cat; true", "--", &watchdog.pattern])
+        .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let result = watchdog.fire(CLOSE_DEADLINE).await;
+    cleanup.fire(CLOSE_DEADLINE).await.unwrap();
+    helper.wait().await.unwrap();
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("still use the profile")
+    );
+}
+
+#[tokio::test]
 async fn a_stalled_watchdog_fails_cleanup() {
     let profile = tempfile::tempdir().unwrap();
     let mut watchdog = Watchdog::over(profile.path()).unwrap();

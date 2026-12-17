@@ -180,6 +180,8 @@ pub(crate) enum ChromeError {
     NoAddress(String),
     #[error("Chrome did not answer Browser.getVersion in {} seconds", .0.as_secs_f64())]
     VersionTimeout(Duration),
+    #[error("Chrome cleanup failed: {0}")]
+    Cleanup(std::io::Error),
     #[error("Chrome failed: {0}")]
     Protocol(String),
 }
@@ -586,6 +588,7 @@ pub(crate) async fn with_chrome_slots<T>(
 /// program's own way calls `fire`, which does the same for what the browser
 /// left behind.
 struct Watchdog {
+    pattern: String,
     child: tokio::process::Child,
 }
 
@@ -605,14 +608,11 @@ impl Watchdog {
             .stdout(std::process::Stdio::null())
             .spawn()
             .map_err(|e| ChromeError::Launch(format!("cannot start the Chrome watchdog: {e}")))?;
-        Ok(Self { child })
+        Ok(Self { child, pattern })
     }
 
-    /// pkill exits 1 when Chrome closed its helpers, 0 when it killed
-    /// helpers. A failed or stuck watchdog cannot confirm cleanup.
-    async fn fire(mut self, deadline: Duration) -> std::io::Result<()> {
-        drop(self.child.stdin.take());
-        let status = tokio::time::timeout(deadline, self.child.wait())
+    async fn fire(self, deadline: Duration) -> std::io::Result<()> {
+        tokio::time::timeout(deadline, self.finish())
             .await
             .map_err(|_| {
                 std::io::Error::new(
@@ -622,14 +622,32 @@ impl Watchdog {
                         deadline.as_secs_f64()
                     ),
                 )
-            })??;
-        match status.code() {
+            })?
+    }
+
+    /// pkill reports whether it sent a signal. A surviving helper can
+    /// still use the profile when the signal failed for that process.
+    async fn finish(mut self) -> std::io::Result<()> {
+        drop(self.child.stdin.take());
+        let status = self.child.wait().await?;
+        if !matches!(status.code(), Some(0 | 1)) {
+            return Err(std::io::Error::other(format!("pkill failed: {status}")));
+        }
+        let check = tokio::process::Command::new("pgrep")
+            .args(["-f", "--", &self.pattern])
+            .kill_on_drop(true)
+            .output()
+            .await?;
+        match check.status.code() {
             Some(1) => Ok(()),
-            Some(0) => {
-                crate::log::note("The watchdog stopped processes Chrome left running.");
-                Ok(())
-            }
-            _ => Err(std::io::Error::other(format!("pkill failed: {status}"))),
+            Some(0) => Err(std::io::Error::other(format!(
+                "Chrome processes still use the profile: {}",
+                one_line(&String::from_utf8_lossy(&check.stdout))
+            ))),
+            _ => Err(std::io::Error::other(format!(
+                "pgrep failed: {}",
+                check.status
+            ))),
         }
     }
 }
@@ -730,10 +748,15 @@ async fn connect(
 impl Launched {
     /// Reap the browser and end the helpers before a replacement starts.
     async fn stop(mut self) -> std::io::Result<()> {
-        let killed = self.browser.kill().await;
-        self.watchdog.fire(CLOSE_DEADLINE).await?;
-        killed.transpose()?;
-        Ok(())
+        let browser = self.browser.kill().await.transpose();
+        let helpers = self.watchdog.fire(CLOSE_DEADLINE).await;
+        match (browser, helpers) {
+            (Err(browser), Err(helpers)) => Err(std::io::Error::other(format!(
+                "Chrome failed to stop: {browser}. Helper cleanup failed: {helpers}"
+            ))),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+            (Ok(_), Ok(())) => Ok(()),
+        }
     }
 
     async fn check_version(&mut self) -> Result<(), ChromeError> {
@@ -782,9 +805,10 @@ async fn with_executable<T>(
         let out = work(&chrome).await;
         note_unless_done("closing Chrome", chrome.browser.close()).await;
         note_unless_done("waiting for Chrome", chrome.browser.wait()).await;
-        if let Err(error) = watchdog.fire(CLOSE_DEADLINE).await {
-            crate::log::note(format_args!("Chrome cleanup failed: {error}"));
-        }
+        watchdog
+            .fire(CLOSE_DEADLINE)
+            .await
+            .map_err(ChromeError::Cleanup)?;
         Ok(out)
     };
     // The events end when the browser closes, which `running` does last; a
