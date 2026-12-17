@@ -28,9 +28,8 @@ fn volume() -> Result<PathBuf, String> {
 /// Runs the checker's command that <args> name, as `builds shots <args>` does.
 /// Returns whether it passed, after it printed why not.
 pub fn main(args: &[String]) -> bool {
-    let setup = volume().and_then(|volume| {
-        Ok((own_versions()?, crate::draw_program::folders(&volume)))
-    });
+    let setup =
+        volume().and_then(|volume| Ok((own_versions()?, crate::draw_program::folders(&volume))));
     match setup {
         Ok((versions, folders)) => command(
             "shots-checker",
