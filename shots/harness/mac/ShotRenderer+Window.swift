@@ -14,13 +14,6 @@ struct WindowNotDrawn: Error {
     let frame: CGRect?
 }
 
-/// A sheet whose shadow the capture lays, and the windows above the sheet,
-/// which cover its shadow.
-struct SheetShadow: Sendable {
-    let sheet: CGWindowID
-    let under: [CGWindowID]
-}
-
 extension ShotRenderer {
     static func sizeWindow(_ window: NSWindow, for scene: ShotScene) {
         if case .window(_, .hidden, _) = scene.frame {
@@ -431,21 +424,19 @@ extension ShotRenderer {
         by deadline: ContinuousClock.Instant
     ) async throws -> Data {
         try placement.check()
-        let overlays = dressing.overlays.map(\.panel)
-        // Each sheet lies under the sheets hung from it and the overlays above
-        // the window or overlay it hangs from: the window's sheets under every
-        // overlay, an overlay's under the overlays above that one.
+        // Sheets on the main window can be covered by any panel. Sheets
+        // on a panel can be covered by panels above it.
         let hung =
-            sheets(hungFrom: window, under: overlays)
-            + overlays.enumerated()
+            sheets(hungFrom: window, under: panels)
+            + panels.enumerated()
             .flatMap { index, panel in
                 sheets(
                     hungFrom: panel,
-                    under: Array(overlays.dropFirst(index + 1))
+                    under: Array(panels.dropFirst(index + 1))
                 )
             }
         let sheets = hung.map(\.sheet)
-        let shown = [window] + sheets + overlays
+        let shown = [window] + sheets + panels
         let drawn = sheets.flatMap(\.drawnWindows)
         let end = HangGuard.end(by: deadline)
         func id(_ window: NSWindow) -> CGWindowID {
@@ -464,15 +455,8 @@ extension ShotRenderer {
                     fatalError("a window is drawn under two sheets")
                 }
             )
-            let shadows =
-                hung.filter {
-                    $0.sheet.hasShadow && $0.sheet.glassWindows.isEmpty
-                }
-                .map {
-                    SheetShadow(sheet: id($0.sheet), under: $0.under.map(id))
-                }
             try await shownOnScreen(
-                [window] + drawn + overlays,
+                [window] + drawn + panels,
                 over: over,
                 scene: scene,
                 requiring: placement,
@@ -490,8 +474,7 @@ extension ShotRenderer {
             logFocus(of: window, scene: scene)
             try placement.check()
             let windowID = id(window)
-            let sheetIDs = drawn.map(id)
-            let overlayIDs = panels.map(id)
+            let above = (drawn + panels).map(id)
             let displayID = display.id
             let sceneID = scene.id
             return try await captureWhilePlaced(
@@ -503,9 +486,7 @@ extension ShotRenderer {
                     try await windowPNG(
                         windowID,
                         size: size,
-                        sheets: sheetIDs,
-                        shadows: shadows,
-                        overlays: overlayIDs,
+                        above: above,
                         on: displayID,
                         sceneId: sceneID
                     )
@@ -592,12 +573,9 @@ extension ShotRenderer {
             }
     }
 
-    /// The window, its sheets, its overlays and theirs as the window server
-    /// composes them on the screen, with the shadows of the sheets that cast
-    /// one (`shadows`, laid by `ShotSheetShadow`), as PNG bytes: a window's
-    /// toolbar draws its controls on glass,
-    /// and sheets and alerts are windows of their own. The capture takes what
-    /// the screen shows over the parent window's frame.
+    /// Capture the window, its sheets and its overlays with their native
+    /// shadows and rims. The crop covers the parent window's frame,
+    /// including the toolbar and title bar.
     /// The window server must already show every one of the windows
     /// on the screen, so it lists each with its frame. A process may capture
     /// its own windows without the screen recording permission.
@@ -607,28 +585,24 @@ extension ShotRenderer {
     nonisolated static func windowPNG(
         _ windowID: CGWindowID,
         size: CGSize,
-        sheets: [CGWindowID],
-        shadows: [SheetShadow],
-        overlays: [CGWindowID],
+        above: [CGWindowID],
         on displayID: CGDirectDisplayID,
         sceneId: String
     ) async throws -> Data {
         let content = try await SCShareableContent.currentProcess
         try Task.checkCancellation()
-        let over = sheets + overlays
-        let held = ([windowID] + over)
-            .compactMap { id in
-                content.windows.first { $0.windowID == id }
+        let windows = try ([windowID] + above)
+            .map { id in
+                guard
+                    let window = content.windows.first(where: {
+                        $0.windowID == id
+                    })
+                else { throw ShotError.windowNotShared(sceneId) }
+                guard !window.frame.isEmpty, window.isOnScreen else {
+                    throw WindowNotDrawn(sceneId: sceneId, frame: window.frame)
+                }
+                return window
             }
-        guard
-            let parent = held.first(where: { $0.windowID == windowID }),
-            held.count == over.count + 1
-        else {
-            throw ShotError.windowNotShared(sceneId)
-        }
-        guard held.allSatisfy({ !$0.frame.isEmpty && $0.isOnScreen }) else {
-            throw WindowNotDrawn(sceneId: sceneId, frame: parent.frame)
-        }
         guard
             let display = content.displays.first(where: {
                 $0.displayID == displayID
@@ -665,7 +639,7 @@ extension ShotRenderer {
                 placement: placed
             )
         }
-        let filter = SCContentFilter(display: display, including: held)
+        let filter = SCContentFilter(display: display, including: windows)
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = placed.window.offsetBy(
             dx: -placed.display.minX,
@@ -674,6 +648,9 @@ extension ShotRenderer {
         configuration.width = Int(placed.window.width) * scale
         configuration.height = Int(placed.window.height) * scale
         configuration.showsCursor = false
+        // ScreenCaptureKit uses the single-window setting for a display
+        // filtered to specific windows, including their sheets.
+        configuration.ignoreShadowsSingleWindow = false
         let image: CGImage
         do {
             image = try await SCScreenshotManager.captureImage(
@@ -694,21 +671,7 @@ extension ShotRenderer {
             height: configuration.height,
             sceneId: sceneId
         )
-        var shaded = scaled
-        for shadow in shadows {
-            guard
-                let sheet = held.first(where: { $0.windowID == shadow.sheet })
-            else { throw ShotError.windowNotShared(sceneId) }
-            shaded = try await ShotSheetShadow.cast(
-                by: sheet,
-                under: held.filter { shadow.under.contains($0.windowID) },
-                on: shaded,
-                of: parent,
-                sceneId: sceneId
-            )
-            try Task.checkCancellation()
-        }
-        let rep = NSBitmapImageRep(cgImage: shaded)
+        let rep = NSBitmapImageRep(cgImage: scaled)
         rep.size = placed.window.size
         guard let data = rep.representation(using: .png, properties: [:])
         else {
@@ -755,17 +718,11 @@ extension NSWindow {
     /// alert's sheet only through its glass windows, which draw its face and
     /// its shadow, and any other window itself.
     fileprivate var drawnWindows: [NSWindow] {
-        glassWindows.isEmpty ? [self] : glassWindows
-    }
-
-    /// The glass windows AppKit draws a system alert's sheet in. The window
-    /// server lists the alert's own window as off the screen, and these as
-    /// on it. Other windows have none.
-    fileprivate var glassWindows: [NSWindow] {
-        (childWindows ?? [])
+        let glass = (childWindows ?? [])
             .filter {
                 $0.className.contains("GlassEffectWindow")
             }
+        return glass.isEmpty ? [self] : glass
     }
 
     /// SwiftUI's window for a sheet it presents.

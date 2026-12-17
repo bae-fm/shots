@@ -24,9 +24,6 @@ enum ShotError: Error, CustomStringConvertible {
     /// The scene never reached the state its shot is taken in; `waitingFor`
     /// is the wait that ran out.
     case sceneNeverSettled(String, waitingFor: String)
-    /// The sheet's captures with and without its shadow show its window at
-    /// two sizes, so the shadow cannot be placed.
-    case sheetShadowUnplaced(String)
     case noContentView(String)
     case noFrameView(String)
     case windowTooLarge(
@@ -81,10 +78,6 @@ enum ShotError: Error, CustomStringConvertible {
             "scene \(id) left these windows up: "
                 + windows.joined(separator: "; ")
                 + (failure.map { ". The scene had failed first: \($0)" } ?? "")
-        case .sheetShadowUnplaced(let id):
-            "scene \(id)'s sheet has no one wholly opaque box in its "
-                + "captures with and without its shadow, so its shadow cannot "
-                + "be placed"
         case .sceneNeverSettled(let id, let waitingFor):
             "scene \(id) was still waiting for \(waitingFor) when its "
                 + "time ran out (\(HangGuard.duration) for a wait, "
