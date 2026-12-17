@@ -74,7 +74,7 @@ async fn start(folders: boards::Folders, scale: f64) -> &'static Chrome {
         mut events,
         watchdog,
         profile,
-    } = launch(executable, LAUNCH_DEADLINE, scale)
+    } = launch(executable, LAUNCH_DEADLINE, scale, Launched::check_version)
         .await
         .expect("the pinned Chrome starts");
     tokio::spawn(async move { while events.next().await.is_some() {} });

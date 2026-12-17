@@ -174,47 +174,55 @@ async fn the_pinned_chrome_starts_from_the_cache() {
 
 #[tokio::test]
 async fn a_stalled_version_request_gets_a_fresh_browser() {
-    let mut starts = 0;
-    replace_stalled_browser(|| {
-        starts += 1;
-        let first = starts == 1;
-        async move {
-            if first {
-                verify_version(Duration::ZERO, std::future::pending()).await
-            } else {
-                verify_version(VERSION_DEADLINE, async { Ok(format!("Chrome/{PINNED}")) }).await
-            }
+    let executable = installed(&crate::render::fixture::cache()).unwrap();
+    let mut first = None;
+    let replacement = launch(executable, LAUNCH_DEADLINE, 1.0, async |chrome| {
+        if first.is_none() {
+            let child = chrome.browser.get_mut_child().unwrap().as_mut_inner();
+            first = Some((child.id().unwrap(), chrome.profile.path().to_owned()));
+            return verify_version(Duration::ZERO, std::future::pending()).await;
         }
+        chrome.check_version().await
     })
     .await
     .unwrap();
-    assert_eq!(starts, 2);
+    let (pid, profile) = first.unwrap();
+    let distinct = replacement.profile.path() != profile;
+    let reaped = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "pid="])
+        .output()
+        .unwrap();
+    replacement.stop().await.unwrap();
+    assert!(distinct);
+    assert!(!profile.try_exists().unwrap());
+    assert_eq!(reaped.status.code(), Some(1), "{reaped:?}");
 }
 
 #[tokio::test]
 async fn a_second_stalled_version_request_fails_the_draw() {
+    let executable = installed(&crate::render::fixture::cache()).unwrap();
     let mut starts = 0;
-    let error = replace_stalled_browser(|| {
+    let result = launch(executable, LAUNCH_DEADLINE, 1.0, async |_| {
         starts += 1;
-        verify_version(Duration::ZERO, std::future::pending())
+        assert!(starts <= 2);
+        verify_version(Duration::ZERO, std::future::pending()).await
     })
-    .await
-    .unwrap_err();
+    .await;
     assert_eq!(starts, 2);
-    assert!(error.to_string().contains("Browser.getVersion"));
+    assert!(matches!(result, Err(ChromeError::VersionTimeout(_))));
 }
 
 #[tokio::test]
 async fn a_different_version_fails_without_restarting() {
+    let executable = installed(&crate::render::fixture::cache()).unwrap();
     let mut starts = 0;
-    let error = replace_stalled_browser(|| {
+    let result = launch(executable, LAUNCH_DEADLINE, 1.0, async |_| {
         starts += 1;
-        verify_version(VERSION_DEADLINE, async { Ok(format!("Chrome/{PINNED}0")) })
+        verify_version(VERSION_DEADLINE, async { Ok(format!("Chrome/{PINNED}0")) }).await
     })
-    .await
-    .unwrap_err();
+    .await;
     assert_eq!(starts, 1);
-    assert!(matches!(error, ChromeError::Version { .. }));
+    assert!(matches!(result, Err(ChromeError::Version { .. })));
 }
 
 #[tokio::test]
