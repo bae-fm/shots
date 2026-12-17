@@ -113,6 +113,20 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
 }
 
 #[test]
+fn a_standalone_recheck_reads_pairs_without_the_dashboard_catalog_or_sizes() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let path = report.join(FILE);
+    let original = std::fs::read_to_string(&path).unwrap();
+    let mut file: Value = serde_json::from_str(&original).unwrap();
+    let fields = file.as_object_mut().unwrap();
+    fields.remove("sizes").unwrap();
+    fields.remove("components").unwrap();
+    std::fs::write(path, file.to_string()).unwrap();
+    assert_eq!(records(&text(&report, "new").unwrap()), records(&original));
+}
+
+#[test]
 fn a_report_without_element_lists_is_refused_naming_the_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());

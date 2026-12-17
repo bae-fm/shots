@@ -19,17 +19,15 @@ use std::path::Path;
 
 /// The parts of the report's findings.json that name what to compare.
 #[derive(Deserialize, Serialize)]
-pub struct ReportInputs {
+struct Pairs {
     /// The capture version of the checker that made the report's pictures,
     /// which a comparison again leaves as it is.
     capture_version: String,
     commit: String,
-    pub scenes: Vec<String>,
+    scenes: Vec<String>,
     /// The board hash of each scene's pair, which a comparison again leaves
     /// as it is.
-    pub boards: BTreeMap<String, String>,
-    sizes: BTreeMap<String, Sizes>,
-    components: Vec<Component>,
+    boards: BTreeMap<String, String>,
     /// The scenes the capture wrote no usable shot of, which fail the run.
     failed: Vec<FailedScene>,
     /// How many problems the run found, each of which fails it.
@@ -38,10 +36,21 @@ pub struct ReportInputs {
     failing: Vec<String>,
 }
 
+/// CI also publishes sizes and component previews for the dashboard.
+/// A standalone recheck needs neither to compare the saved pairs.
 #[derive(Deserialize, Serialize)]
-struct RecheckReport {
+pub struct ReportInputs {
     #[serde(flatten)]
-    inputs: ReportInputs,
+    pairs: Pairs,
+    sizes: BTreeMap<String, Sizes>,
+    components: Vec<Component>,
+    // The pinned checker recomputes these fields for the selected pairs.
+    #[serde(skip_serializing, rename = "version")]
+    _version: Option<serde::de::IgnoredAny>,
+    #[serde(skip_serializing, rename = "seen")]
+    _seen: Option<serde::de::IgnoredAny>,
+    #[serde(skip_serializing, rename = "findings")]
+    _findings: Option<serde::de::IgnoredAny>,
     // Forward fields the pinned checker will read or reject.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -58,19 +67,15 @@ pub fn stage_reference(
     let source = from.join(FILE);
     let bytes =
         std::fs::read(&source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    let mut report: RecheckReport = serde_json::from_slice(&bytes)
+    let mut report: ReportInputs = serde_json::from_slice(&bytes)
         .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    let inputs = &mut report.inputs;
+    let inputs = &mut report.pairs;
     inputs.scenes.retain(|scene| selected.contains(scene));
     let paired: BTreeSet<_> = inputs.scenes.iter().collect();
     inputs.boards.retain(|scene, _| paired.contains(scene));
     inputs.failing.retain(|scene| selected.contains(scene));
-    // CI reference selection excludes reports with failed captures.
-    for key in ["version", "seen", "findings"] {
-        report.other.remove(key);
-    }
-    inputs.sizes.retain(|scene, _| paired.contains(scene));
-    inputs.components.retain_mut(|component| {
+    report.sizes.retain(|scene, _| paired.contains(scene));
+    report.components.retain_mut(|component| {
         component.rows.retain(|row| paired.contains(row));
         !component.rows.is_empty()
     });
@@ -101,14 +106,31 @@ pub fn stage_reference(
 }
 
 impl ReportInputs {
-    /// Does the report give the board and capture dimensions for this pair?
-    pub fn has_sizes(&self, scene: &str) -> bool {
-        self.sizes.contains_key(scene)
+    pub fn scenes(&self) -> &[String] {
+        &self.pairs.scenes
     }
 
-    /// Whether the checker reported a capture failure or comparison problem.
-    pub fn has_problems(&self) -> bool {
-        self.problems != 0 || !self.failed.is_empty()
+    /// CI needs a board hash and positive dimensions for the compared pairs.
+    /// A preview can name further scenes, but sizes promise actual pictures.
+    pub fn problem(&self, compared: &BTreeSet<&str>) -> Option<String> {
+        if self.pairs.problems != 0 || !self.pairs.failed.is_empty() {
+            return Some("the checker reported capture or comparison errors".to_string());
+        }
+        for &scene in compared {
+            if !self.pairs.boards.contains_key(scene) {
+                return Some(format!("the checker recorded no board hash for {scene}"));
+            }
+            let Some(sizes) = self.sizes.get(scene) else {
+                return Some(format!("the checker recorded no sizes for {scene}"));
+            };
+            if let Some(problem) = sizes.problem(scene) {
+                return Some(problem);
+            }
+        }
+        self.sizes
+            .keys()
+            .find(|name| !compared.contains(name.as_str()))
+            .map(|scene| format!("the checker recorded sizes for {scene} without comparing it"))
     }
 
     /// The pictures and element lists recheck reads for a scene.
@@ -126,7 +148,7 @@ impl ReportInputs {
 /// the report in <report> holds.
 pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
     let file = report.join(FILE);
-    let named: ReportInputs = serde_json::from_str(
+    let named: Pairs = serde_json::from_str(
         &std::fs::read_to_string(&file)
             .map_err(|e| format!("cannot read {}: {e}", file.display()))?,
     )

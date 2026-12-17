@@ -86,6 +86,21 @@ pub(crate) struct Sizes {
     shot: Size,
 }
 
+impl Sizes {
+    pub(crate) fn problem(&self, scene: &str) -> Option<String> {
+        for (side, size) in [("board", self.board), ("shot", self.shot)] {
+            for (axis, length) in [("width", size.width), ("height", size.height)] {
+                if length <= 0.0 || !length.is_finite() {
+                    return Some(format!(
+                        "the checker recorded {side} {axis} {length} for {scene}, expected a positive length"
+                    ));
+                }
+            }
+        }
+        None
+    }
+}
+
 /// A component of one app, and the shot of each row of its preview.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
