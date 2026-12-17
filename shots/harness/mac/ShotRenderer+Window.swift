@@ -21,15 +21,27 @@ struct SheetShadow: Sendable {
 }
 
 extension ShotRenderer {
+    static func sizeWindow(_ window: NSWindow, for scene: ShotScene) {
+        if case .window(_, .hidden, _) = scene.frame {
+            // The content reaches under the title bar. Sizing the content
+            // would add the title bar's height below it.
+            window.setFrame(
+                NSRect(origin: window.frame.origin, size: scene.size),
+                display: false
+            )
+        }
+        else {
+            window.setContentSize(scene.size)
+        }
+    }
+
     /// Put `window` wholly on `display`, at the top left of its free area:
     /// the screen capture takes only what is on a display, and would cut off
     /// or refuse a window past a display's edge, or a title bar under the
     /// menu bar.
     ///
-    /// AppKit can shrink a titled window that is larger than its display
-    /// as it sizes it, so a window whose content is no longer the
-    /// scene's size did not fit either, and its capture would draw the scene
-    /// at a size its board never has.
+    /// AppKit can shrink the window against another display during a
+    /// display change. Restore the scene's size before checking the fit.
     static func place(
         _ window: NSWindow,
         on display: ShotDisplay,
@@ -37,6 +49,10 @@ extension ShotRenderer {
     ) throws {
         let screen = try display.screen()
         let room = screen.visibleFrame
+        if window.contentView?.frame.size != scene.size {
+            window.setFrameOrigin(room.origin)
+            sizeWindow(window, for: scene)
+        }
         logger.info(
             "The renderer is placing scene \(scene.id), window \(window.windowNumber) with frame \(window.frame), "
                 + "on display \(display.id) with frame \(screen.frame) at \(screen.backingScaleFactor)x "
@@ -58,9 +74,31 @@ extension ShotRenderer {
                 room: room.size
             )
         }
-        window.setFrameOrigin(
-            NSPoint(x: room.minX, y: room.maxY - window.frame.height)
-        )
+        let origin = NSPoint(x: room.minX, y: room.maxY - window.frame.height)
+        if window.frame.origin != origin { window.setFrameOrigin(origin) }
+    }
+
+    /// A window can move between layout, the focus wait and the read of
+    /// the accessibility tree. The pixels and the tree need the same frame.
+    static func checkPlacement(
+        _ window: NSWindow,
+        on display: ShotDisplay,
+        scene: ShotScene,
+        capturedSize: CGSize? = nil
+    ) throws {
+        let room = try display.visibleFrame()
+        let frame = window.frame
+        guard
+            window.contentView?.frame.size == scene.size,
+            capturedSize == nil || frame.size == capturedSize,
+            frame.minX == room.minX, frame.maxY == room.maxY,
+            room.contains(frame)
+        else {
+            throw WindowCapturePlacementChanged(
+                sceneId: scene.id,
+                placement: WindowCapturePlacement(window: frame, display: room)
+            )
+        }
     }
 
     /// Orders `window` in. The window is a non-activating panel, key and
@@ -250,14 +288,15 @@ extension ShotRenderer {
     /// The panels the app puts over the window, once each is shown, as the
     /// app puts an alert up: a clear panel of its own over the window, which
     /// the window server holds apart from the window it sits on.
-    static func shownPanels(of dressing: any ShotDressing) async throws
-        -> [NSPanel]
-    {
+    static func shownPanels(
+        of dressing: any ShotDressing,
+        by end: ContinuousClock.Instant
+    ) async throws -> [NSPanel] {
         // The app shows an alert when the alert's view appears, a few run
         // loop passes after AppKit orders the window in.
         // An alert is a panel, which hides while its app is not active, as
         // this app never is, so each is kept up.
-        try await Wait.until {
+        try await Wait.until(by: end) {
             let panels = dressing.overlays.map(\.panel)
             for panel in panels {
                 panel.hidesOnDeactivate = false
@@ -337,12 +376,10 @@ extension ShotRenderer {
         dressing: any ShotDressing,
         active: Bool,
         on display: ShotDisplay,
-        scene: ShotScene
+        scene: ShotScene,
+        by deadline: ContinuousClock.Instant
     ) async throws -> Data {
-        // Staging opens the scene on the shot display, then awaits the
-        // scene's content and panels. A display change during that wait can
-        // move the window. Place it before waiting for the frames we capture.
-        try place(window, on: display, scene: scene)
+        try checkPlacement(window, on: display, scene: scene)
         let overlays = dressing.overlays.map(\.panel)
         // Each sheet lies under the sheets hung from it and the overlays above
         // the window or overlay it hangs from: the window's sheets under every
@@ -359,7 +396,7 @@ extension ShotRenderer {
         let sheets = hung.map(\.sheet)
         let shown = [window] + sheets + overlays
         let drawn = sheets.flatMap(\.drawnWindows)
-        let end = HangGuard.end(by: nil)
+        let end = HangGuard.end(by: deadline)
         func id(_ window: NSWindow) -> CGWindowID {
             CGWindowID(window.windowNumber)
         }
@@ -398,14 +435,30 @@ extension ShotRenderer {
                 by: end
             )
             logFocus(of: window, scene: scene)
-            return try await windowPNG(
+            try checkPlacement(window, on: display, scene: scene)
+            let size = window.frame.size
+            let data = try await windowPNG(
                 id(window),
+                size: size,
                 sheets: drawn.map(id),
                 shadows: shadows,
                 overlays: panels.map(id),
                 on: display.id,
                 sceneId: scene.id
             )
+            try checkPlacement(
+                window,
+                on: display,
+                scene: scene,
+                capturedSize: size
+            )
+            guard ContinuousClock.now < deadline else {
+                throw ShotError.sceneNeverSettled(
+                    scene.id,
+                    waitingFor: "the window server to capture the scene"
+                )
+            }
+            return data
         }
         catch let missing as WindowNotDrawn {
             throw ShotError.windowNotDrawn(
@@ -451,6 +504,7 @@ extension ShotRenderer {
     @concurrent
     nonisolated static func windowPNG(
         _ windowID: CGWindowID,
+        size: CGSize,
         sheets: [CGWindowID],
         shadows: [SheetShadow],
         overlays: [CGWindowID],
@@ -492,7 +546,8 @@ extension ShotRenderer {
             )
         }
         let placed = try placement()
-        guard placed.display.contains(placed.window) else {
+        guard placed.window.size == size, placed.display.contains(placed.window)
+        else {
             throw WindowCapturePlacementChanged(
                 sceneId: sceneId,
                 placement: placed
@@ -507,10 +562,25 @@ extension ShotRenderer {
         configuration.width = Int(placed.window.width) * scale
         configuration.height = Int(placed.window.height) * scale
         configuration.showsCursor = false
-        let image = try await SCScreenshotManager.captureImage(
-            contentFilter: filter,
-            configuration: configuration
-        )
+        let image: CGImage
+        do {
+            image = try await SCScreenshotManager.captureImage(
+                contentFilter: filter,
+                configuration: configuration
+            )
+        }
+        catch let error as SCStreamError where error.code == .invalidParameter {
+            // A move while ScreenCaptureKit reads the crop can invalidate
+            // its source rectangle. A capture error at a stable frame stands.
+            let current = try placement()
+            guard current == placed else {
+                throw WindowCapturePlacementChanged(
+                    sceneId: sceneId,
+                    placement: current
+                )
+            }
+            throw error
+        }
         let scaled = try ShotImage.scaled(
             image,
             width: configuration.width,
@@ -552,13 +622,13 @@ private struct WindowCapturePlacement: Equatable {
     let display: CGRect
 }
 
-private struct WindowCapturePlacementChanged: Error, CustomStringConvertible {
+struct WindowCapturePlacementChanged: Error, CustomStringConvertible {
     let sceneId: String
-    let placement: WindowCapturePlacement
+    fileprivate let placement: WindowCapturePlacement
 
     var description: String {
-        "The window server changed the capture placement for scene \(sceneId). "
-            + "The window frame is \(placement.window) and the shot display frame is \(placement.display)."
+        "The window or display changed during capture of scene \(sceneId). "
+            + "The window frame is \(placement.window) and the display area is \(placement.display)."
     }
 }
 

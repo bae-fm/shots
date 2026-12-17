@@ -94,20 +94,49 @@ enum ShotRenderer {
             window.orderFront(nil)
         }
 
-        try await settle(
-            scene: scene,
-            host: captured,
-            until: stage.isReady,
-            drawn: stage.isDrawn
-        )
-
-        return try await capture(
-            window,
-            host: captured,
-            scene: scene,
-            windowScene: windowScene,
-            dressing: dressing
-        )
+        let end = ContinuousClock.now.advanced(by: HangGuard.sceneDuration)
+        while true {
+            do {
+                try await settle(
+                    scene: scene,
+                    host: captured,
+                    by: end,
+                    until: stage.isReady
+                ) { host in
+                    let drawn = stage.isDrawn(host)
+                    if let windowScene {
+                        try checkPlacement(
+                            window,
+                            on: windowScene.display,
+                            scene: scene
+                        )
+                    }
+                    return drawn
+                }
+                return try await capture(
+                    window,
+                    host: captured,
+                    scene: scene,
+                    windowScene: windowScene,
+                    dressing: dressing,
+                    by: end
+                )
+            }
+            catch let change as WindowCapturePlacementChanged {
+                guard let windowScene, ContinuousClock.now < end else {
+                    throw change
+                }
+                // A change of displays moved or resized the window. Keep
+                // the scene's state and settle its layout at the new place.
+                try Task.checkCancellation()
+                try place(window, on: windowScene.display, scene: scene)
+                try await Wait.nextIdle(
+                    before: end,
+                    file: #filePath,
+                    line: #line
+                )
+            }
+        }
     }
 
     /// Takes down `window`, the sheets over it and the sheets of the
@@ -144,21 +173,23 @@ enum ShotRenderer {
         host: NSView,
         scene: ShotScene,
         windowScene: WindowScene?,
-        dressing: any ShotDressing
+        dressing: any ShotDressing,
+        by end: ContinuousClock.Instant
     ) async throws -> Capture {
         let pixels: Data
         if let windowScene {
             // The app shows the alerts a few run loop passes after AppKit
             // orders the window in, so the renderer waits for them before it
             // makes the top one key.
-            let panels = try await shownPanels(of: dressing)
+            let panels = try await shownPanels(of: dressing, by: end)
             pixels = try await windowPNG(
                 of: window,
                 panels: panels,
                 dressing: dressing,
                 active: !windowScene.inactive,
                 on: windowScene.display,
-                scene: scene
+                scene: scene,
+                by: end
             )
         }
         else {
@@ -218,18 +249,7 @@ enum ShotRenderer {
             // server's capture can catch partway.
             window.animationBehavior = .none
             window.contentViewController = hosting
-            if windowScene.titleBar == .hidden {
-                // The content reaches under the title bar, so the frame is
-                // the scene's size; sizing the content would add the title
-                // bar's height below it, an empty strip in the capture.
-                window.setFrame(
-                    NSRect(origin: window.frame.origin, size: scene.size),
-                    display: false
-                )
-            }
-            else {
-                window.setContentSize(scene.size)
-            }
+            sizeWindow(window, for: scene)
             window.title = windowScene.title
             guard let frame = window.contentView?.superview else {
                 window.close()
@@ -340,16 +360,15 @@ enum ShotRenderer {
     /// builds from a read it makes itself, which no store publishes, is
     /// named in `isDrawn`, read from the laid-out tree.
     ///
-    /// The whole settle has `HangGuard.sceneDuration`: each wait ends at the
-    /// settle's end when that comes before its own, and the failure names the
-    /// scene and the wait that ran out.
+    /// Layout and capture share the scene's end, including a new layout
+    /// when the Mac's displays change.
     private static func settle(
         scene: ShotScene,
         host: NSView,
+        by end: ContinuousClock.Instant,
         until isReady: @MainActor () -> Bool,
-        drawn isDrawn: @MainActor (NSView) -> Bool
+        drawn isDrawn: @MainActor (NSView) throws -> Bool
     ) async throws {
-        let end = ContinuousClock.now.advanced(by: HangGuard.sceneDuration)
         var waitingFor = ""
         do {
             while true {
@@ -357,13 +376,13 @@ enum ShotRenderer {
                 try await Wait.until(by: end) { isReady() }
                 waitingFor =
                     "the scene's view to draw what it builds from a read"
-                try await Wait.untilLaidOut(host, by: end) { isDrawn(host) }
+                try await Wait.untilLaidOut(host, by: end) { try isDrawn(host) }
                 waitingFor = "the frames of the scene's view to stop moving"
                 try await Wait.untilSteady(by: end) {
                     host.layoutSubtreeIfNeeded()
                     return settledFrames(of: host)
                 }
-                if isReady(), isDrawn(host) { return }
+                if isReady(), try isDrawn(host) { return }
                 if ContinuousClock.now >= end {
                     throw Wait.TimedOut(file: #filePath, line: #line)
                 }
