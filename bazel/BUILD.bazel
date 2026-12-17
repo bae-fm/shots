@@ -31,6 +31,9 @@ sh_binary(
 
 native_binary(
     name = "shellcheck",
-    src = "@shellcheck//:shellcheck",
+    src = select({
+        "@platforms//os:linux": "@shellcheck_linux_x86_64//:shellcheck",
+        "@platforms//os:macos": "@shellcheck//:shellcheck",
+    }),
     out = "shellcheck",
 )
