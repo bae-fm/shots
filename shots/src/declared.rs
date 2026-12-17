@@ -64,7 +64,7 @@ pub struct Marks {
 /// The folder under a declare folder that holds each design-system
 /// component's capture file (component_files.rs). Its files declare shots as
 /// the declare folder's own do.
-pub(crate) const COMPONENTS: &str = "Components";
+pub const COMPONENTS: &str = "Components";
 
 /// The name of the file at <path> without its extension.
 fn stem(path: &Path) -> Result<&str, DeclaredError> {
@@ -94,9 +94,15 @@ pub(crate) fn capture_files(
     declare_folder: &Path,
     platform: Platform,
 ) -> Result<Vec<HarnessFile>, DeclaredError> {
-    match files(&declare_folder.join(COMPONENTS)) {
+    let path = declare_folder.join(COMPONENTS);
+    match files(&path) {
+        // A dangling link means a folder is missing, not that the app has no components.
         Err(DeclaredError::Read(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            Ok(Vec::new())
+            match path.symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+                Err(error) => Err(DeclaredError::Read(path, error)),
+                Ok(_) => Err(DeclaredError::Read(path, e)),
+            }
         }
         paths => harness_among(paths?, platform),
     }
