@@ -54,6 +54,40 @@ rust_library(
 )
 
 rust_binary(
+    name = "shots-checker",
+    crate_name = "shots_checker",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/bin/shots-checker.rs",
+    edition = "2024",
+    version = "0.1.0",
+    compile_data = glob(["**"], exclude = ["BUILD.bazel", "**/*.rs"]),
+    rustc_env = {"CARGO_PKG_NAME": "shots"},
+    rustc_flags = [],
+    crate_features = [],
+    deps = [
+        "//boards:boards",
+        ":shots",
+        "@shots_crates//:base64-0.22.1",
+        "@shots_crates//:chromiumoxide-0.9.1",
+        "@shots_crates//:clap-4.6.7",
+        "@shots_crates//:futures-0.3.32",
+        "@shots_crates//:image-0.25.10",
+        "@shots_crates//:regex-1.13.1",
+        "@shots_crates//:serde-1.0.229",
+        "@shots_crates//:serde_json-1.0.154",
+        "@shots_crates//:sha2-0.10.9",
+        "@shots_crates//:tempfile-3.27.0",
+        "@shots_crates//:thiserror-2.0.21",
+        "@shots_crates//:tokio-1.54.1",
+        "@shots_crates//:toml-1.1.8+spec-1.1.0",
+        "@shots_crates//:unicode-normalization-0.1.26",
+    ],
+    proc_macro_deps = [],
+    aliases = {},
+    lint_config = ":lints",
+)
+
+rust_binary(
     name = "shots-compare",
     crate_name = "shots_compare",
     srcs = glob(["src/**/*.rs"]),
@@ -175,6 +209,21 @@ rust_doc_test(
     crate = ":shots",
     deps = [],
     size = "medium",
+)
+
+rust_test(
+    name = "shots-checker_unit_tests",
+    crate = ":shots-checker",
+    crate_features = [],
+    deps = [],
+    proc_macro_deps = [],
+    aliases = {},
+    data = [
+        "//boards:files",
+        ":files",
+    ],
+    lint_config = ":lints",
+    size = "large",
 )
 
 rust_test(

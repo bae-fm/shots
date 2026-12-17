@@ -23,6 +23,7 @@ mod lists;
 mod log;
 mod names;
 mod pairs;
+pub mod program;
 mod recheck;
 mod render;
 mod report;
@@ -710,8 +711,13 @@ pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
 /// passed, after it printed why not. Prints clap's usage and exits the
 /// process when <args> name no command.
 pub fn main(checker: &Checker, args: &[String]) -> bool {
-    let cli =
-        Cli::parse_from(std::iter::once("builds shots").chain(args.iter().map(String::as_str)));
+    command("builds shots", checker, args)
+}
+
+/// Runs the command <args> name, as `main` does, with usage that names the
+/// program <program>.
+fn command(program: &str, checker: &Checker, args: &[String]) -> bool {
+    let cli = Cli::parse_from(std::iter::once(program).chain(args.iter().map(String::as_str)));
     let outcome = match cli.action {
         Action::Version => {
             println!("boards {}", checker.versions.boards);

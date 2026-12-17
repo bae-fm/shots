@@ -5,6 +5,12 @@ edition = "2024"
 publish = false
 description = "Checks an app's screenshots against its design boards; builds runs it as `builds shots`."
 
+# The checker's commands, for an app repo's release workflow, which installs it
+# where builds is not installed (program.rs).
+[[bin]]
+name = "shots-checker"
+path = "src/bin/shots-checker.rs"
+
 # The drawing and comparing programs that an app repo's Bazel runs as actions
 # (rules.bzl).
 [[bin]]
