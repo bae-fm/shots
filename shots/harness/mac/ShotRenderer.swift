@@ -128,7 +128,7 @@ enum ShotRenderer {
                 guard windowScene == nil || clock.now < end else {
                     throw ShotError.sceneNeverSettled(
                         scene.id,
-                        waitingFor: "the window server to capture the scene"
+                        waitingFor: "the scene's picture and accessibility data"
                     )
                 }
                 return result

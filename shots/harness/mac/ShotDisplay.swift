@@ -49,7 +49,7 @@ final class ShotDisplay {
         NSScreen.screens.first { $0.shotDisplayNumber == id }
     }
 
-    private static let screenChanges = Wait.Notice(
+    static let screenChanges = Wait.Notice(
         NSApplication.didChangeScreenParametersNotification,
         of: nil
     )

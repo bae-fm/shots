@@ -1,5 +1,6 @@
 import AppKit
 import ScreenCaptureKit
+import os
 
 private let logger = ShotLog("ShotRenderer")
 
@@ -84,6 +85,14 @@ extension ShotRenderer {
         if window.frame.origin != target { window.setFrameOrigin(target) }
     }
 
+    private static func windowChanges(_ window: NSWindow) -> [Wait.Notice] {
+        [
+            Wait.Notice(NSWindow.didMoveNotification, of: window),
+            Wait.Notice(NSWindow.didResizeNotification, of: window),
+            Wait.Notice(NSWindow.didChangeScreenNotification, of: window),
+        ]
+    }
+
     /// Offscreen windows can lose their display link. A move must wake
     /// the wait independently of the frames the link would send.
     static func placementRequirement(
@@ -91,15 +100,9 @@ extension ShotRenderer {
         on display: ShotDisplay,
         scene: ShotScene
     ) -> Wait.Requirement {
-        Wait.Requirement(notices: [
-            Wait.Notice(NSWindow.didMoveNotification, of: window),
-            Wait.Notice(NSWindow.didResizeNotification, of: window),
-            Wait.Notice(NSWindow.didChangeScreenNotification, of: window),
-            Wait.Notice(
-                NSApplication.didChangeScreenParametersNotification,
-                of: nil
-            ),
-        ]) {
+        Wait.Requirement(
+            notices: windowChanges(window) + [ShotDisplay.screenChanges]
+        ) {
             try checkPlacement(window, on: display, scene: scene)
         }
     }
@@ -110,11 +113,13 @@ extension ShotRenderer {
         _ window: NSWindow,
         on display: ShotDisplay,
         scene: ShotScene,
-        capturedSize: CGSize? = nil
+        capturedSize: CGSize? = nil,
+        changedDuringCapture: Bool = false
     ) throws {
         let room = try display.visibleFrame()
         let frame = window.frame
         guard
+            !changedDuringCapture,
             window.contentView?.frame.size == scene.size,
             capturedSize == nil || frame.size == capturedSize,
             frame.origin == origin(in: room, height: frame.height),
@@ -484,15 +489,17 @@ extension ShotRenderer {
             )
             logFocus(of: window, scene: scene)
             try placement.check()
-            let size = window.frame.size
             let windowID = id(window)
             let sheetIDs = drawn.map(id)
             let overlayIDs = panels.map(id)
             let displayID = display.id
             let sceneID = scene.id
-            let data: Data
-            do {
-                data = try await Wait.result(by: deadline) {
+            return try await captureWhilePlaced(
+                window,
+                on: display,
+                scene: scene
+            ) { size in
+                try await Wait.result(by: deadline) {
                     try await windowPNG(
                         windowID,
                         size: size,
@@ -504,19 +511,6 @@ extension ShotRenderer {
                     )
                 }
             }
-            catch is Wait.TimedOut {
-                throw ShotError.sceneNeverSettled(
-                    scene.id,
-                    waitingFor: "the window server to capture the scene"
-                )
-            }
-            try checkPlacement(
-                window,
-                on: display,
-                scene: scene,
-                capturedSize: size
-            )
-            return data
         }
         catch let missing as WindowNotDrawn {
             throw ShotError.windowNotDrawn(
@@ -528,6 +522,45 @@ extension ShotRenderer {
                 )
             )
         }
+    }
+
+    /// The crop stays fixed while the server draws. Keep a move even if
+    /// the window comes back before the server returns a picture or tells
+    /// us that it could not see the window.
+    static func captureWhilePlaced(
+        _ window: NSWindow,
+        on display: ShotDisplay,
+        scene: ShotScene,
+        capture: @MainActor (CGSize) async throws -> Data
+    ) async throws -> Data {
+        let size = window.frame.size
+        let moved = OSAllocatedUnfairLock(initialState: false)
+        let listeners = windowChanges(window)
+            .map { notice in
+                notice.listen { moved.withLock { $0 = true } }
+            }
+        defer { for listener in listeners { listener.stop() } }
+        let result: Result<Data, WindowNotDrawn>
+        do {
+            result = .success(try await capture(size))
+        }
+        catch let missing as WindowNotDrawn {
+            result = .failure(missing)
+        }
+        catch is Wait.TimedOut {
+            throw ShotError.sceneNeverSettled(
+                scene.id,
+                waitingFor: "the window server to capture the scene"
+            )
+        }
+        try checkPlacement(
+            window,
+            on: display,
+            scene: scene,
+            capturedSize: size,
+            changedDuringCapture: moved.withLock { $0 }
+        )
+        return try result.get()
     }
 
     /// The sheets hung from `parent`, each sheet hung from the one before it,
