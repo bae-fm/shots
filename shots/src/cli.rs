@@ -65,7 +65,9 @@ pub(crate) enum Action {
     },
     /// Print, as JSON, each scene a run of the same selection takes: its
     /// name, whether it is a component's, and, with --taken, the pixels per
-    /// point of its shot, which its board is drawn at.
+    /// point of its shot, which its board is drawn at. With --taken the
+    /// command lists usable scenes, explains failed captures and exits with
+    /// a failure status if a capture failed.
     Scenes {
         #[command(flatten)]
         selection: Selection,

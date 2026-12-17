@@ -337,6 +337,33 @@ fn the_completeness_check_reports_a_window_shot_missing_when_windows_were_given(
 }
 
 #[test]
+fn listing_captures_reports_the_missing_scene_and_keeps_the_valid_scale() {
+    let from = tempfile::tempdir().unwrap();
+    write_shot(from.path(), "mac.welcome.a");
+    let listing = crate::scenes(
+        from.path(),
+        &crate::render::fixture::folders(),
+        &crate::Settings::default(),
+        &declared(&[("mac.welcome.a", false), ("mac.welcome.b", false)]),
+        &crate::Selection {
+            apps: vec!["mac".into()],
+            prefixes: Vec::new(),
+            windows: true,
+            base: false,
+        },
+        Some(from.path()),
+    )
+    .unwrap();
+    assert!(!listing.print());
+    assert_eq!(listing.scenes.len(), 1);
+    assert_eq!(listing.scenes[0].name.to_string(), "mac.welcome.a");
+    assert_eq!(listing.scenes[0].scale, Some(2.0));
+    assert_eq!(listing.failed.len(), 1);
+    assert_eq!(listing.failed[0].name.to_string(), "mac.welcome.b");
+    assert!(listing.failed[0].why.contains("mac.welcome.b@macos.png"));
+}
+
+#[test]
 fn collecting_copies_the_selected_shots_and_names_each_the_test_wrote_none_of() {
     let from = tempfile::tempdir().unwrap();
     write_shot(from.path(), "mac.welcome.a");

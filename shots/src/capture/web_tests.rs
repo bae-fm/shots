@@ -329,6 +329,35 @@ fn a_step_whose_selector_matches_nothing_fails_the_shot() {
 }
 
 #[test]
+fn listing_captures_reports_the_web_stage_error() {
+    let (root, declared) = repo(r##"{"ready":"#ready"}"##);
+    let settings = Settings::parse("shots-stage web sh -c false\n").unwrap();
+    let listing = crate::scenes(
+        root.path(),
+        &fixture::folders(),
+        &settings,
+        &[declared],
+        &crate::Selection {
+            apps: vec!["web".into()],
+            prefixes: Vec::new(),
+            windows: false,
+            base: false,
+        },
+        Some(root.path()),
+    )
+    .unwrap();
+    assert!(!listing.print());
+    assert!(listing.scenes.is_empty());
+    assert_eq!(listing.failed.len(), 1);
+    assert_eq!(listing.failed[0].name, name());
+    assert!(
+        listing.failed[0].why.contains("printed no URL"),
+        "{:?}",
+        listing.failed
+    );
+}
+
+#[test]
 fn a_capture_of_an_app_with_no_stage_line_is_refused() {
     let out = tempfile::tempdir().unwrap();
     let declared = Declared {

@@ -174,7 +174,7 @@ impl Selection {
 
 fn capture_web(
     root: &Path,
-    checker: &Checker,
+    folders: &boards::Folders,
     settings: &Settings,
     declared: &[Declared],
     selection: &Selection,
@@ -192,7 +192,7 @@ fn capture_web(
         base: selection.base,
         out,
         settings,
-        folders: checker.folders,
+        folders,
         deadline: render::chrome::DRAW_DEADLINE,
     })
 }
@@ -236,7 +236,7 @@ fn capture(
                 &out,
             )
         } else {
-            capture_web(root, checker, settings, declared, selection, app, &out)
+            capture_web(root, checker.folders, settings, declared, selection, app, &out)
         }
         .map_err(|e| e.to_string())?;
         all.names.extend(one.names);
@@ -305,12 +305,15 @@ impl NativeTake {
     ) -> Result<Vec<Scene>, String> {
         scenes(
             root,
-            checker,
+            checker.folders,
             &self.settings,
             &self.declared,
             &self.selection,
             taken,
         )
+        // The take plans drawings here. Its report diagnoses the captures
+        // it could not draw from the original files.
+        .map(|listing| listing.scenes)
     }
 
     pub fn sizes(
@@ -334,16 +337,33 @@ impl NativeTake {
     }
 }
 
+/// The command lists usable scenes on stdout and diagnoses the rest on stderr.
+struct SceneList {
+    scenes: Vec<Scene>,
+    failed: Vec<capture::Failed>,
+}
+
+impl SceneList {
+    fn print(&self) -> bool {
+        println!(
+            "{}",
+            serde_json::to_string(&self.scenes).expect("the scenes are plain data")
+        );
+        capture::print_failed(&self.failed);
+        self.failed.is_empty()
+    }
+}
+
 /// The scenes that <selection> takes, each with the scale of its shot in
 /// <taken>, the folder the app's shots test wrote, when given one.
 fn scenes(
     root: &Path,
-    checker: &Checker,
+    folders: &boards::Folders,
     settings: &Settings,
     declared: &[Declared],
     selection: &Selection,
     taken: Option<&Path>,
-) -> Result<Vec<Scene>, String> {
+) -> Result<SceneList, String> {
     let previews = names::Previews::of(root)?;
     let scene = |name: Name, scale| Scene {
         component: matches!(name, Name::Component(_)),
@@ -352,25 +372,21 @@ fn scenes(
         scale,
     };
     let mut scenes = Vec::new();
+    let mut failed = Vec::new();
     for app in &selection.apps(settings)? {
         if taken.is_some() && !backend::of(app.platform).holds_capture_code() {
-            let folder =
-                tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-            let web = capture_web(
-                root,
-                checker,
-                settings,
-                declared,
-                selection,
-                app,
-                folder.path(),
-            )
-            .map_err(|e| e.to_string())?;
-            for name in web.names {
-                let list = shots::ElementList::load(&folder.path().join(name.file_name("json")))
-                    .map_err(|e| e.to_string())?;
-                scenes.push(scene(name, Some(list.scale)));
-            }
+            let web = boards::in_scratch(&folders.cache, |out| {
+                capture_web(root, folders, settings, declared, selection, app, out)
+                    .map_err(|e| boards::Error::new(e.to_string()))
+            })
+            .map_err(|e| e.text())?;
+            // Chrome takes the validated pages at its configured scale.
+            scenes.extend(
+                web.names
+                    .into_iter()
+                    .map(|name| scene(name, Some(render::pages::SCALE))),
+            );
+            failed.extend(web.failed);
             continue;
         }
         let chosen = capture::taken(
@@ -385,9 +401,7 @@ fn scenes(
             scenes.extend(chosen.names.into_iter().map(|name| scene(name, None)));
             continue;
         };
-        // Use the scale from validation. A failed capture has no drawing,
-        // and the report records its errors from the original files.
-        capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
+        let taken = capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
             match capture::read_scene(from, name) {
                 Ok(shot) => {
                     scenes.push(scene(name.clone(), Some(shot.list.scale)));
@@ -397,8 +411,9 @@ fn scenes(
             }
         })
         .map_err(|e| e.to_string())?;
+        failed.extend(taken.failed);
     }
-    Ok(scenes)
+    Ok(SceneList { scenes, failed })
 }
 
 /// The commit at the checkout's head.
@@ -587,19 +602,15 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
         }
         Action::Scenes { selection, taken } => {
             let declared = read_declared()?;
-            let scenes = scenes(
+            let listing = scenes(
                 &root,
-                checker,
+                checker.folders,
                 &settings,
                 &declared,
                 &selection,
                 taken.as_deref(),
             )?;
-            println!(
-                "{}",
-                serde_json::to_string(&scenes).expect("the scenes are plain data")
-            );
-            Ok(true)
+            Ok(listing.print())
         }
         Action::Check { shots, out, sha } => {
             let declared = read_declared()?;
