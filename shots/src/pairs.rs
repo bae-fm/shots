@@ -50,8 +50,7 @@ impl Matches {
     pub(crate) fn read(groups: &[PathBuf]) -> Result<Self, String> {
         let mut scenes = BTreeMap::new();
         // Each --matched argument names the folder followed by the results file.
-        for group in groups.chunks_exact(2) {
-            let (folder, file) = (&group[0], &group[1]);
+        for [folder, file] in groups.as_chunks::<2>().0 {
             let data =
                 std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
             let results: Results = serde_json::from_slice(&data)

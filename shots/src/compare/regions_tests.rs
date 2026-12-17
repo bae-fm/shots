@@ -37,7 +37,7 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, scale: f64) -> Side<'
 /// Like `picture`, with the given grey in place of the usual one.
 fn picture_on(grey: [u8; 3], width: u32, height: u32, squares: &[(u32, u32, u32)]) -> Picture {
     let mut picture = picture(width, height, squares);
-    for pixel in picture.pixels.chunks_exact_mut(4) {
+    for pixel in picture.pixels.as_chunks_mut::<4>().0 {
         if pixel[..3] == GREY {
             pixel[..3].copy_from_slice(&grey);
         }
@@ -188,7 +188,7 @@ fn another_word_in_the_same_box_marks_its_region() {
 fn the_same_shape_in_another_colour_marks_its_region() {
     let board = picture(128, 128, &[(40, 40, 16)]);
     let mut shot = picture(128, 128, &[(40, 40, 16)]);
-    for pixel in shot.pixels.chunks_exact_mut(4) {
+    for pixel in shot.pixels.as_chunks_mut::<4>().0 {
         if pixel[..3] == WHITE {
             pixel[..3].copy_from_slice(&[240, 120, 120]);
         }
