@@ -692,8 +692,9 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
 }
 
 /// Writes the harness of the platform <platform> names into <into>
-/// (harness.rs).
-fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
+/// (harness.rs). `builds shots harness` and the `shots-harness` program call
+/// it.
+pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
     let harness = names::Platform::parse(platform)
         .and_then(|platform| backend::of(platform).harness())
         .ok_or_else(|| {
