@@ -79,20 +79,22 @@ pub(crate) struct FailedScene {
 }
 
 /// A pair's board and shot sizes, in points.
-#[derive(Serialize)]
-struct Sizes {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sizes {
     board: Size,
     shot: Size,
 }
 
 /// A component of one app, and the shot of each row of its preview.
-#[derive(Serialize)]
-struct Component {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Component {
     name: String,
     /// The app's name, which builds reads as the name of the lane that took
     /// the shots (daemon/component_shots.rs).
     platform: String,
-    rows: Vec<String>,
+    pub(crate) rows: Vec<String>,
 }
 
 /// Whether a record is a finding or a warning, written as its `level` field.

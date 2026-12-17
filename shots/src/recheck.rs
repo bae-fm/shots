@@ -7,14 +7,14 @@
 //! the run's failed captures or component listing, which it does not read.
 
 use crate::capture::Failed;
-use crate::findings_file::{self, FILE, FailedScene};
+use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};
 use crate::names::{App, Name, NameError, Platform};
 use crate::report::{board_list, board_picture, load_shot, shot_picture};
 use crate::shots::{ElementList, Picture};
 use crate::verify::{self, Drawn, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The parts of the report's findings.json that name what to compare.
@@ -27,7 +27,9 @@ pub struct ReportInputs {
     pub scenes: Vec<String>,
     /// The board hash of each scene's pair, which a comparison again leaves
     /// as it is.
-    pub boards: std::collections::BTreeMap<String, String>,
+    pub boards: BTreeMap<String, String>,
+    sizes: BTreeMap<String, Sizes>,
+    components: Vec<Component>,
     /// The scenes the capture wrote no usable shot of, which fail the run.
     failed: Vec<FailedScene>,
     /// How many problems the run found, each of which fails it.
@@ -67,22 +69,11 @@ pub fn stage_reference(
     for key in ["version", "seen", "findings"] {
         report.other.remove(key);
     }
-    if let Some(sizes) = report.other.get_mut("sizes").and_then(Value::as_object_mut) {
-        sizes.retain(|scene, _| paired.contains(scene));
-    }
-    if let Some(components) = report
-        .other
-        .get_mut("components")
-        .and_then(Value::as_array_mut)
-    {
-        components.retain_mut(|component| {
-            let Some(rows) = component.get_mut("rows").and_then(Value::as_array_mut) else {
-                return true;
-            };
-            rows.retain(|row| row.as_str().is_none_or(|scene| selected.contains(scene)));
-            !rows.is_empty()
-        });
-    }
+    inputs.sizes.retain(|scene, _| paired.contains(scene));
+    inputs.components.retain_mut(|component| {
+        component.rows.retain(|row| paired.contains(row));
+        !component.rows.is_empty()
+    });
 
     std::fs::create_dir_all(into).map_err(|e| format!("cannot create {}: {e}", into.display()))?;
     if !inputs.scenes.is_empty() {
@@ -110,6 +101,11 @@ pub fn stage_reference(
 }
 
 impl ReportInputs {
+    /// Does the report give the board and capture dimensions for this pair?
+    pub fn has_sizes(&self, scene: &str) -> bool {
+        self.sizes.contains_key(scene)
+    }
+
     /// Whether the checker reported a capture failure or comparison problem.
     pub fn has_problems(&self) -> bool {
         self.problems != 0 || !self.failed.is_empty()
