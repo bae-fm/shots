@@ -303,17 +303,21 @@ impl NativeTake {
         checker: &Checker,
         taken: Option<&Path>,
     ) -> Result<Vec<Scene>, String> {
-        scenes(
+        let listing = scenes(
             root,
             checker.folders,
             &self.settings,
             &self.declared,
             &self.selection,
             taken,
-        )
-        // The take plans drawings here. Its report diagnoses the captures
-        // it could not draw from the original files.
-        .map(|listing| listing.scenes)
+        )?;
+        // The report reads the captures again. Preserve the diagnosis from
+        // this read even if a transient error clears before the report.
+        capture::print_failed(&listing.failed);
+        if !listing.errors.is_empty() {
+            return Err(listing.errors.join("\n"));
+        }
+        Ok(listing.scenes)
     }
 
     pub fn sizes(
@@ -341,6 +345,8 @@ impl NativeTake {
 struct SceneList {
     scenes: Vec<Scene>,
     failed: Vec<capture::Failed>,
+    /// An error for the app as a whole, such as a missing stage command.
+    errors: Vec<String>,
 }
 
 impl SceneList {
@@ -350,7 +356,10 @@ impl SceneList {
             serde_json::to_string(&self.scenes).expect("the scenes are plain data")
         );
         capture::print_failed(&self.failed);
-        self.failed.is_empty()
+        for error in &self.errors {
+            log::outcome(error);
+        }
+        self.failed.is_empty() && self.errors.is_empty()
     }
 }
 
@@ -372,8 +381,7 @@ fn scenes(
         scale,
     };
     let mut scenes = Vec::new();
-    let mut failed = Vec::new();
-    for app in &selection.apps(settings)? {
+    let mut list_app = |app: &App| -> Result<Vec<capture::Failed>, String> {
         if taken.is_some() && !backend::of(app.platform).holds_capture_code() {
             let web = boards::in_scratch(&folders.cache, |out| {
                 capture_web(root, folders, settings, declared, selection, app, out)
@@ -386,8 +394,7 @@ fn scenes(
                     .into_iter()
                     .map(|name| scene(name, Some(render::pages::SCALE))),
             );
-            failed.extend(web.failed);
-            continue;
+            return Ok(web.failed);
         }
         let chosen = capture::taken(
             declared,
@@ -399,7 +406,7 @@ fn scenes(
         .map_err(|e| e.to_string())?;
         let Some(from) = taken else {
             scenes.extend(chosen.names.into_iter().map(|name| scene(name, None)));
-            continue;
+            return Ok(Vec::new());
         };
         let taken = capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
             match capture::read_scene(from, name) {
@@ -411,9 +418,21 @@ fn scenes(
             }
         })
         .map_err(|e| e.to_string())?;
-        failed.extend(taken.failed);
+        Ok(taken.failed)
+    };
+    let mut failed = Vec::new();
+    let mut errors = Vec::new();
+    for app in &selection.apps(settings)? {
+        match list_app(app) {
+            Ok(problems) => failed.extend(problems),
+            Err(why) => errors.push(format!("{}: {why}", app.name)),
+        }
     }
-    Ok(SceneList { scenes, failed })
+    Ok(SceneList {
+        scenes,
+        failed,
+        errors,
+    })
 }
 
 /// The commit at the checkout's head.

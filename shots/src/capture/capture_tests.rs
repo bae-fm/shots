@@ -337,16 +337,20 @@ fn the_completeness_check_reports_a_window_shot_missing_when_windows_were_given(
 }
 
 #[test]
-fn listing_captures_reports_the_missing_scene_and_keeps_the_valid_scale() {
+fn listing_captures_keeps_valid_scales_and_reports_scene_and_app_failures_together() {
     let from = tempfile::tempdir().unwrap();
     write_shot(from.path(), "mac.welcome.a");
     let listing = crate::scenes(
         from.path(),
         &crate::render::fixture::folders(),
         &crate::Settings::default(),
-        &declared(&[("mac.welcome.a", false), ("mac.welcome.b", false)]),
+        &declared(&[
+            ("mac.welcome.a", false),
+            ("mac.welcome.b", false),
+            ("web.page.main", false),
+        ]),
         &crate::Selection {
-            apps: vec!["mac".into()],
+            apps: vec!["mac".into(), "web".into()],
             prefixes: Vec::new(),
             windows: true,
             base: false,
@@ -361,6 +365,13 @@ fn listing_captures_reports_the_missing_scene_and_keeps_the_valid_scale() {
     assert_eq!(listing.failed.len(), 1);
     assert_eq!(listing.failed[0].name.to_string(), "mac.welcome.b");
     assert!(listing.failed[0].why.contains("mac.welcome.b@macos.png"));
+    let [unconfigured] = &listing.errors[..] else {
+        panic!("expected one web app failure, got {:?}", listing.errors);
+    };
+    assert!(
+        unconfigured.contains("no shots-stage line for the app web"),
+        "{unconfigured}"
+    );
 }
 
 #[test]
