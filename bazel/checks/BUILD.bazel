@@ -1,0 +1,21 @@
+# Written by hand: the format check loads aspect_rules_lint, a dev dependency
+# that an app repo's root module cannot see, so no package that an app repo
+# loads through @shots// may load it. This package is the only one that does.
+
+load("@aspect_rules_lint//format:defs.bzl", "format_test")
+load("//bazel:check_srcs.bzl", "check_srcs")
+
+check_srcs()
+
+# The check of Rust formatting.
+format_test(
+    name = "format_rust",
+    srcs = [
+        "//:rustfmt.toml",
+        "//:srcs_rs",
+    ],
+    disable_git_attribute_checks = True,
+    rust = "@rules_rust//tools/upstream_wrapper:rustfmt",
+    size = "small",
+    tags = ["check"],
+)

@@ -4,6 +4,7 @@
 PACKAGES = [
     "",
     "bazel",
+    "bazel/checks",
     "bazel/config",
     "bazel/patches",
     "bazel/platforms",

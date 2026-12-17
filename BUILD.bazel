@@ -1,4 +1,3 @@
-load("@aspect_rules_lint//format:defs.bzl", "format_test")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_library.bzl", "sh_library")
 load("//bazel:check_srcs.bzl", "check_srcs", "source_aggregates")
@@ -31,19 +30,6 @@ format_binary(
 sh_library(
     name = "shell",
     srcs = [":srcs_sh"],
-)
-
-# The checks of formatting.
-format_test(
-    name = "format_rust",
-    srcs = [
-        "rustfmt.toml",
-        ":srcs_rs",
-    ],
-    disable_git_attribute_checks = True,
-    rust = "@rules_rust//tools/upstream_wrapper:rustfmt",
-    size = "small",
-    tags = ["check"],
 )
 
 # swift-format and ktlint check their formatting and lint in one run, with the
