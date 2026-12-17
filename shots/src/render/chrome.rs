@@ -608,20 +608,27 @@ impl Watchdog {
         Ok(Self { child })
     }
 
-    /// Ends what is left of Chrome and waits for the watchdog to finish.
-    async fn fire(self) {
-        note_unless_done("ending what Chrome left running", self.end()).await;
-    }
-
-    /// `pkill` exits 1 when no process matched, the normal end after Chrome
-    /// closed itself; 0 means it killed processes Chrome left behind, and any
-    /// other status means the kill failed (its own message goes to stderr).
-    async fn end(mut self) -> std::io::Result<()> {
+    /// pkill exits 1 when Chrome closed its helpers, 0 when it killed
+    /// helpers. A failed or stuck watchdog cannot confirm cleanup.
+    async fn fire(mut self, deadline: Duration) -> std::io::Result<()> {
         drop(self.child.stdin.take());
-        let status = self.child.wait().await?;
+        let status = tokio::time::timeout(deadline, self.child.wait())
+            .await
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "Chrome watchdog exceeded {} seconds",
+                        deadline.as_secs_f64()
+                    ),
+                )
+            })??;
         match status.code() {
             Some(1) => Ok(()),
-            Some(0) => Err(std::io::Error::other("Chrome left processes running")),
+            Some(0) => {
+                crate::log::note("The watchdog stopped processes Chrome left running.");
+                Ok(())
+            }
             _ => Err(std::io::Error::other(format!("pkill failed: {status}"))),
         }
     }
@@ -724,7 +731,7 @@ impl Launched {
     /// Reap the browser and end the helpers before a replacement starts.
     async fn stop(mut self) -> std::io::Result<()> {
         let killed = self.browser.kill().await;
-        self.watchdog.fire().await;
+        self.watchdog.fire(CLOSE_DEADLINE).await?;
         killed.transpose()?;
         Ok(())
     }
@@ -775,7 +782,9 @@ async fn with_executable<T>(
         let out = work(&chrome).await;
         note_unless_done("closing Chrome", chrome.browser.close()).await;
         note_unless_done("waiting for Chrome", chrome.browser.wait()).await;
-        watchdog.fire().await;
+        if let Err(error) = watchdog.fire(CLOSE_DEADLINE).await {
+            crate::log::note(format_args!("Chrome cleanup failed: {error}"));
+        }
         Ok(out)
     };
     // The events end when the browser closes, which `running` does last; a

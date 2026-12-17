@@ -199,6 +199,31 @@ async fn a_stalled_version_request_gets_a_fresh_browser() {
 }
 
 #[tokio::test]
+async fn a_failed_watchdog_stops_browser_replacement() {
+    let executable = installed(&crate::render::fixture::cache()).unwrap();
+    let mut original = None;
+    let result = launch(executable, LAUNCH_DEADLINE, 1.0, async |chrome| {
+        assert!(
+            original.is_none(),
+            "Chrome restarted after its watchdog failed"
+        );
+        // Give pkill an invalid pattern. Keep the real watchdog for cleanup.
+        original = Some(std::mem::replace(
+            &mut chrome.watchdog,
+            Watchdog::over(Path::new("/x[")).unwrap(),
+        ));
+        verify_version(Duration::ZERO, std::future::pending()).await
+    })
+    .await;
+    original.unwrap().fire(CLOSE_DEADLINE).await.unwrap();
+    let Err(ChromeError::Launch(message)) = result else {
+        panic!("the failed cleanup must stop startup");
+    };
+    assert!(message.contains("pkill failed"), "{message}");
+    assert!(message.contains("Browser.getVersion"), "{message}");
+}
+
+#[tokio::test]
 async fn a_second_stalled_version_request_fails_the_draw() {
     let executable = installed(&crate::render::fixture::cache()).unwrap();
     let mut starts = 0;
@@ -244,7 +269,7 @@ async fn processes_of_a_chrome_end_when_the_program_that_started_it_ends() {
         .expect("the watchdog ended the browser")
         .unwrap();
     assert!(!status.success(), "{status}");
-    watchdog.fire().await;
+    watchdog.fire(CLOSE_DEADLINE).await.unwrap();
 }
 
 #[tokio::test]
@@ -261,16 +286,23 @@ async fn firing_the_watchdog_leaves_other_browsers_alone() {
             .unwrap()
     };
     let (mut mine_browser, mut other_browser) = (start(mine.path()), start(other.path()));
-    Watchdog::over(mine.path()).unwrap().fire().await;
+    Watchdog::over(mine.path())
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await
+        .unwrap();
     mine_browser.wait().await.unwrap();
     assert!(other_browser.try_wait().unwrap().is_none());
     other_browser.kill().await.unwrap();
 }
 
 #[tokio::test]
-async fn a_watchdog_says_when_chrome_left_processes_and_when_its_kill_failed() {
+async fn a_watchdog_accepts_a_successful_kill_and_reports_a_failed_one() {
     let profile = tempfile::tempdir().unwrap();
-    let nothing = Watchdog::over(profile.path()).unwrap().end().await;
+    let nothing = Watchdog::over(profile.path())
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await;
     assert!(nothing.is_ok(), "{nothing:?}");
     let mut left = tokio::process::Command::new("sh")
         .args(["-c", "sleep 300; true", "--"])
@@ -279,18 +311,32 @@ async fn a_watchdog_says_when_chrome_left_processes_and_when_its_kill_failed() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let killed = Watchdog::over(profile.path()).unwrap().end().await;
+    let killed = Watchdog::over(profile.path())
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await;
     left.wait().await.unwrap();
-    assert!(
-        killed.unwrap_err().to_string().contains("left processes"),
-        "named"
-    );
+    killed.unwrap();
     // A pattern that is no valid expression makes pkill exit 2.
-    let failed = Watchdog::over(Path::new("/x[")).unwrap().end().await;
+    let failed = Watchdog::over(Path::new("/x["))
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await;
     assert!(
         failed.unwrap_err().to_string().contains("pkill failed"),
         "named"
     );
+}
+
+#[tokio::test]
+async fn a_stalled_watchdog_fails_cleanup() {
+    let profile = tempfile::tempdir().unwrap();
+    let mut watchdog = Watchdog::over(profile.path()).unwrap();
+    // Keep the pipe open so the watchdog cannot receive EOF.
+    let input = watchdog.child.stdin.take().unwrap();
+    let error = watchdog.fire(Duration::ZERO).await.unwrap_err();
+    drop(input);
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
 }
 
 #[test]
