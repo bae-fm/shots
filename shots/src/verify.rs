@@ -300,6 +300,11 @@ impl Analysis {
                 entry("board", board, b)?;
             }
             if let Warning::Region { cells, .. } = warning {
+                if cells.is_empty() {
+                    return Err(format!(
+                        "The comparison for {name} describes a region with no cells."
+                    ));
+                }
                 let outside = |cell: usize, points: f64| {
                     cell as f64 * compare::REGION_CELL >= points + 1.0 / board.scale
                 };
