@@ -178,6 +178,8 @@ pub(crate) enum ChromeError {
     /// Chrome ran and printed no debugging address in its deadline.
     #[error("cannot start Chrome: {0}")]
     NoAddress(String),
+    #[error("Chrome did not answer Browser.getVersion in {} seconds", .0.as_secs_f64())]
+    VersionTimeout(Duration),
     #[error("Chrome failed: {0}")]
     Protocol(String),
 }
@@ -197,8 +199,6 @@ pub(crate) struct Chrome {
     scale: f64,
     /// The host's slots, one of which each open page holds.
     slots: Slots,
-    /// What the browser reports as its product, e.g. `Chrome/157.0.8103.78`.
-    version: String,
     /// Where a shared browser takes the contexts of its tests' dropped pages.
     #[cfg(test)]
     closing: Option<tokio::sync::mpsc::UnboundedSender<BrowserContextId>>,
@@ -627,8 +627,30 @@ impl Watchdog {
     }
 }
 
-/// A Chrome that was just launched: its browser, the events that drive it, the
-/// watchdog that ends its processes and its profile folder.
+/// Chrome has connected to its local socket. This first request needs no page.
+const VERSION_DEADLINE: Duration = Duration::from_secs(10);
+
+async fn verify_version(
+    deadline: Duration,
+    reply: impl Future<Output = Result<String, ChromeError>>,
+) -> Result<(), ChromeError> {
+    let product = tokio::time::timeout(deadline, reply)
+        .await
+        .map_err(|_| ChromeError::VersionTimeout(deadline))??;
+    if product
+        .rsplit_once('/')
+        .is_some_and(|(_, version)| version == PINNED)
+    {
+        Ok(())
+    } else {
+        Err(ChromeError::Version {
+            expected: PINNED.to_string(),
+            actual: product,
+        })
+    }
+}
+
+/// Chrome after its version check, with its event stream, watchdog and profile.
 struct Launched {
     browser: Browser,
     events: chromiumoxide::handler::Handler,
@@ -640,6 +662,28 @@ struct Launched {
 /// has <launch_deadline> to print its debugging address.
 async fn launch(
     executable: PathBuf,
+    launch_deadline: Duration,
+    scale: f64,
+) -> Result<Launched, ChromeError> {
+    replace_stalled_browser(|| launch_once(&executable, launch_deadline, scale)).await
+}
+
+/// A silent first request can cost a whole batch its verdict. Replace the
+/// browser before handing it to the caller so a retry cannot repeat a draw.
+async fn replace_stalled_browser<T, F: Future<Output = Result<T, ChromeError>>>(
+    mut start: impl FnMut() -> F,
+) -> Result<T, ChromeError> {
+    match start().await {
+        Err(error @ ChromeError::VersionTimeout(_)) => {
+            crate::log::note(format_args!("{error}. Starting a fresh browser."));
+            start().await
+        }
+        result => result,
+    }
+}
+
+async fn launch_once(
+    executable: &Path,
     launch_deadline: Duration,
     scale: f64,
 ) -> Result<Launched, ChromeError> {
@@ -656,7 +700,7 @@ async fn launch(
         .request_timeout(DRAW_DEADLINE)
         .build()
         .map_err(ChromeError::Launch)?;
-    let (browser, events) = Browser::launch(config).await.map_err(|e| {
+    let (mut browser, mut events) = Browser::launch(config).await.map_err(|e| {
         let text = e.to_string();
         if matches!(e, chromiumoxide::error::CdpError::LaunchTimeout(_)) {
             ChromeError::NoAddress(format!(
@@ -667,6 +711,32 @@ async fn launch(
             ChromeError::Launch(text)
         }
     })?;
+    let checked = verify_version(VERSION_DEADLINE, async {
+        let protocol = |e| ChromeError::Protocol(format!("Browser.getVersion: {e}"));
+        let drive = async {
+            while let Some(event) = events.next().await {
+                event.map_err(protocol)?;
+            }
+            Err(ChromeError::Protocol(
+                "Chrome closed before answering Browser.getVersion".into(),
+            ))
+        };
+        tokio::select! {
+            version = browser.version() => Ok(version.map_err(protocol)?.product),
+            closed = drive => closed,
+        }
+    })
+    .await;
+    if let Err(error) = checked {
+        let killed = browser.kill().await;
+        watchdog.fire().await;
+        if let Some(Err(cause)) = killed {
+            return Err(ChromeError::Launch(format!(
+                "{error}. Could not stop Chrome: {cause}"
+            )));
+        }
+        return Err(error);
+    }
     Ok(Launched {
         browser,
         events,
@@ -691,31 +761,18 @@ async fn with_executable<T>(
         profile: _profile,
     } = launch(executable, launch_deadline, scale).await?;
     let running = async move {
-        let version = browser
-            .version()
-            .await
-            .map_err(|e| ChromeError::Protocol(e.to_string()))?
-            .product;
         let mut chrome = Chrome {
             browser,
             scale,
             slots,
-            version,
             #[cfg(test)]
             closing: None,
         };
-        let out = if chrome.version.contains(PINNED) {
-            Ok(work(&chrome).await)
-        } else {
-            Err(ChromeError::Version {
-                expected: PINNED.to_string(),
-                actual: chrome.version.clone(),
-            })
-        };
+        let out = work(&chrome).await;
         note_unless_done("closing Chrome", chrome.browser.close()).await;
         note_unless_done("waiting for Chrome", chrome.browser.wait()).await;
         watchdog.fire().await;
-        out
+        Ok(out)
     };
     // The events end when the browser closes, which `running` does last; a
     // browser that dies before that fails the work's requests.

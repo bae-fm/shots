@@ -4,9 +4,7 @@
 //! its own, so no test reads what another left. A shared browser closes with
 //! the test process: its watchdog then ends it.
 
-use super::{
-    Chrome, LAUNCH_DEADLINE, Launched, PINNED, Slots, installed, launch, note_unless_done,
-};
+use super::{Chrome, LAUNCH_DEADLINE, Launched, Slots, installed, launch, note_unless_done};
 use chromiumoxide::cdp::browser_protocol::browser::BrowserContextId;
 use futures::StreamExt;
 use std::collections::BTreeMap;
@@ -80,12 +78,6 @@ async fn start(folders: boards::Folders, scale: f64) -> &'static Chrome {
         .await
         .expect("the pinned Chrome starts");
     tokio::spawn(async move { while events.next().await.is_some() {} });
-    let version = browser
-        .version()
-        .await
-        .expect("Chrome says its version")
-        .product;
-    assert!(version.contains(PINNED), "the shared Chrome is {version}");
     // Both stay as long as the process: the watchdog ends Chrome when the
     // process closes its input.
     std::mem::forget((watchdog, profile));
@@ -94,7 +86,6 @@ async fn start(folders: boards::Folders, scale: f64) -> &'static Chrome {
         browser,
         scale,
         slots,
-        version,
         closing: Some(closing),
     }));
     tokio::spawn(async move {
