@@ -252,7 +252,7 @@ pub struct Scene {
 /// same selection to measure the boards and to check the combined outputs.
 pub struct NativeTake {
     settings: Settings,
-    declared: Vec<Declared>,
+    declared: std::rc::Rc<[Declared]>,
     selection: Selection,
 }
 
@@ -260,11 +260,11 @@ impl NativeTake {
     pub fn read(
         root: &Path,
         app: &App,
+        declared: std::rc::Rc<[Declared]>,
         prefixes: Vec<Prefix>,
         windows: bool,
     ) -> Result<Self, String> {
         let settings = Settings::load(root).map_err(|e| e.to_string())?;
-        let declared = declared_scenes(root, &settings.declared)?;
         let selection = Selection {
             apps: vec![app.name.clone()],
             prefixes,
