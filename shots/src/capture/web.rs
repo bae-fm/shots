@@ -83,13 +83,7 @@ pub(crate) fn capture(job: &Job) -> Result<Taken, CaptureError> {
         .enable_all()
         .build()
         .map_err(|e| CaptureError::Chrome(e.to_string()))?
-        .block_on(chrome::with_chrome(job.folders, SCALE, async |chrome| {
-            let mut results = Vec::new();
-            for name in &taken.names {
-                results.push(shot(chrome, job, command, name).await);
-            }
-            results
-        }))
+        .block_on(pages(job, command, &taken.names))
         .map_err(|e| CaptureError::Chrome(e.to_string()))?;
     let declared_here: Vec<Name> = job
         .declared
@@ -127,14 +121,53 @@ struct Fixture {
     capture: Capture,
 }
 
-/// Takes the shot <name>: stages its page with the stage <command>, draws it
-/// and writes its files.
-async fn shot(
-    chrome: &chrome::Chrome,
+/// Start a browser when a stage supplies a page. Keep one stage running at
+/// a time and one result per name, including preparation failures.
+async fn pages(
     job: &Job<'_>,
     command: &[String],
-    name: &Name,
-) -> Result<(), String> {
+    names: &[Name],
+) -> Result<Vec<Result<(), String>>, chrome::ChromeError> {
+    let mut results = Vec::with_capacity(names.len());
+    let mut names = names.iter();
+    let mut next = async |results: &mut Vec<Result<(), String>>| {
+        for name in names.by_ref() {
+            match prepare(job, command, name).await {
+                Ok(page) => return Some(page),
+                Err(why) => results.push(Err(why)),
+            }
+        }
+        None
+    };
+    let Some(first) = next(&mut results).await else {
+        return Ok(results);
+    };
+    let draw = async move |chrome: &chrome::Chrome| {
+        let mut page = Some(first);
+        while let Some(ready) = page {
+            results.push(shot(chrome, job, ready).await);
+            page = next(&mut results).await;
+        }
+        results
+    };
+    #[cfg(test)]
+    return Ok(draw(chrome::shared::chrome(job.folders.clone(), SCALE).await).await);
+    #[cfg(not(test))]
+    chrome::with_chrome(job.folders, SCALE, draw).await
+}
+
+struct Staged<'a> {
+    name: &'a Name,
+    fixture: Fixture,
+    frame: design::Frame,
+    stage: Stage,
+}
+
+async fn prepare<'a>(
+    job: &Job<'_>,
+    command: &[String],
+    name: &'a Name,
+) -> Result<Staged<'a>, String> {
     let declared = job
         .declared
         .iter()
@@ -146,6 +179,21 @@ async fn shot(
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", declared.file.display()))?;
     let frame = design::frame(job.root, &name.to_string()).map_err(|e| e.to_string())?;
     let stage = Stage::start(job.root, command, name, job.deadline).await?;
+    Ok(Staged {
+        name,
+        fixture,
+        frame,
+        stage,
+    })
+}
+
+async fn shot(chrome: &chrome::Chrome, job: &Job<'_>, ready: Staged<'_>) -> Result<(), String> {
+    let Staged {
+        name,
+        fixture,
+        frame,
+        stage,
+    } = ready;
     let taken = chrome
         .with_page_within(&format!("shot {name}"), job.deadline, async |page| {
             live::load(
