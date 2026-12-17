@@ -183,3 +183,45 @@ filegroup(
         ".swift-format",
     ],
 )
+
+filegroup(
+    name = "android_harness",
+    srcs = glob(["harness/android/*.kt"]),
+)
+
+filegroup(
+    name = "mac_harness",
+    srcs = glob([
+        "harness/mac/*.swift",
+        "harness/swift/*.swift",
+    ]),
+)
+
+filegroup(
+    name = "mac_display",
+    srcs = [
+        "harness/mac/HangGuard.swift",
+        "harness/mac/NSScreen+ShotDisplayNumber.swift",
+        "harness/mac/ShotDisplay.swift",
+        "harness/mac/ShotDisplaySerial.swift",
+        "harness/mac/Wait.swift",
+    ],
+)
+
+filegroup(
+    name = "ios_host",
+    srcs = glob(["harness/ios/host/*.swift"]),
+)
+
+filegroup(
+    name = "ios_shared",
+    srcs = glob([
+        "harness/ios/shared/*.swift",
+        "harness/swift/*.swift",
+    ]),
+)
+
+filegroup(
+    name = "ios_tests",
+    srcs = glob(["harness/ios/tests/*.swift"]),
+)
