@@ -30,7 +30,7 @@ build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
 test --test_output=errors
 
 # Every action runs on the NativeLink service, which is also the one cache
-# that every checkout on either Mac shares (/Volumes/Builds/nativelink/CLIENT.md;
+# that every checkout on either Mac shares (`builds help NATIVELINK`; builds'
 # scripts/builds/nativelink installs it). No local disk cache: it would keep a
 # second copy of every output.
 common --config=remote
