@@ -187,53 +187,61 @@ pub fn declared(text: &str) -> Result<Vec<(App, String)>, LineError> {
 
 /// `declared`, for a caller that has read the apps of <text> already.
 pub fn declared_in(text: &str, apps: &Apps) -> Result<Vec<(App, String)>, LineError> {
-    read_declarations(text, apps, None)
+    Harnesses::read(text, apps)?.folders()
 }
 
-/// The declare folder for the app called <app>, if the file names one. Every
-/// declaration must name a known app. Only the selected app's folders are
-/// read and checked.
-pub fn declared_folder(text: &str, app: &str) -> Result<Option<String>, LineError> {
-    Ok(read_declarations(text, &Apps::read(text)?, Some(app))?
-        .into_iter()
-        .next()
-        .map(|(_, folder)| folder))
+/// An old reference can use a readable harness even when a different app
+/// has an invalid folder. An unknown app makes the entire mapping ambiguous.
+#[derive(Default)]
+pub struct Harnesses {
+    entries: Vec<(App, Result<String, LineError>)>,
 }
 
-fn read_declarations(
-    text: &str,
-    apps: &Apps,
-    only: Option<&str>,
-) -> Result<Vec<(App, String)>, LineError> {
-    let mut declared: Vec<(App, String)> = Vec::new();
-    for line in text.lines().map(str::trim) {
-        let mut words = line.split_whitespace();
-        if words.next() != Some("shots-declared") {
-            continue;
+impl Harnesses {
+    pub fn read(text: &str, apps: &Apps) -> Result<Self, LineError> {
+        let mut harnesses = Self::default();
+        for line in text.lines().map(str::trim) {
+            let mut words = line.split_whitespace();
+            if words.next() != Some("shots-declared") {
+                continue;
+            }
+            let app = line_app(&mut words, apps, line)?;
+            let bad = |why| LineError {
+                line: line.to_string(),
+                why,
+            };
+            if let Some((_, value)) = harnesses.entries.iter_mut().find(|(a, _)| *a == app) {
+                if value.is_ok() {
+                    *value = Err(bad("gives an app a second declare folder"));
+                }
+                continue;
+            }
+            let folder = match (words.next(), words.next()) {
+                (None, _) => Err(bad("names its app and nothing else")),
+                (Some(folder), None) => {
+                    repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo"))
+                }
+                _ => Err(bad("gives more than one declare folder")),
+            };
+            harnesses.entries.push((app, folder));
         }
-        let bad = |why| LineError {
-            line: line.to_string(),
-            why,
-        };
-        let app = line_app(&mut words, apps, line)?;
-        if let Some(only) = only
-            && app.name != only
-        {
-            continue;
-        }
-        let value: Vec<&str> = words.collect();
-        let folder = match value.as_slice() {
-            [] => return Err(bad("names its app and nothing else")),
-            [folder] => *folder,
-            _ => return Err(bad("gives more than one declare folder")),
-        };
-        let folder = repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo"))?;
-        if declared.iter().any(|(a, _)| *a == app) {
-            return Err(bad("gives an app a second declare folder"));
-        }
-        declared.push((app, folder));
+        Ok(harnesses)
     }
-    Ok(declared)
+
+    pub fn folders(&self) -> Result<Vec<(App, String)>, LineError> {
+        self.entries
+            .iter()
+            .map(|(app, folder)| Ok((app.clone(), folder.clone()?)))
+            .collect()
+    }
+
+    pub fn folder(&self, app: &str) -> Result<Option<String>, LineError> {
+        self.entries
+            .iter()
+            .find(|(a, _)| a.name == app)
+            .map(|(_, folder)| folder.clone())
+            .transpose()
+    }
 }
 
 /// The app that the next word of the `.shots` line <line> names, read from

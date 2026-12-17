@@ -112,11 +112,19 @@ impl ReportInputs {
 
     /// CI needs a board hash and positive dimensions for the compared pairs.
     /// A preview can name further scenes, but sizes promise actual pictures.
-    pub fn problem(&self, compared: &BTreeSet<&str>) -> Option<String> {
+    pub fn problem(
+        &self,
+        compared: &BTreeSet<&str>,
+        apps: &boards::app_build::Apps,
+    ) -> Option<String> {
         if self.pairs.problems != 0 || !self.pairs.failed.is_empty() {
             return Some("the checker reported capture or comparison errors".to_string());
         }
-        if let Some(problem) = self.components.iter().find_map(Component::problem) {
+        if let Some(problem) = self
+            .components
+            .iter()
+            .find_map(|component| component.problem(apps))
+        {
             return Some(problem);
         }
         for &scene in compared {

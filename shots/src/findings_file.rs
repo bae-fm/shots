@@ -37,7 +37,7 @@ use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
 use crate::shots::{Role, Size};
 use crate::verify::{Checked, Outcome};
-use boards::app_build::{Platform, is_app_name};
+use boards::app_build::Apps;
 use boards::component_key::ComponentKey;
 use boards::segment::is_segment;
 use serde::{Deserialize, Serialize};
@@ -117,7 +117,7 @@ pub(crate) struct Component {
 
 impl Component {
     /// A preview may list other states than the ones the run compared.
-    pub(crate) fn problem(&self) -> Option<String> {
+    pub(crate) fn problem(&self, apps: &Apps) -> Option<String> {
         let Some(key) = ComponentKey::of(&self.name) else {
             return Some(format!(
                 "the checker listed an invalid component name {:?}",
@@ -125,19 +125,17 @@ impl Component {
             ));
         };
         let app = &self.platform;
-        if !is_app_name(app) {
+        let Some(target) = apps.get(app) else {
             return Some(format!(
-                "the checker listed an invalid app {app:?} for {}",
+                "the checker listed an unknown app {app:?} for {}",
                 self.name
             ));
-        }
-        // A custom app name need not be the word for its platform.
-        if let (Some(owner), Some(platform)) = (key.platform, Platform::parse(app))
-            && owner != platform.word()
-        {
+        };
+        if !key.applies_to(target.platform) {
             return Some(format!(
-                "the checker listed {} for {app} instead of {owner}",
-                self.name
+                "the checker listed {} for {app}, which runs on {}",
+                self.name,
+                target.platform.word()
             ));
         }
         let prefix = key.prefix(app);

@@ -146,7 +146,7 @@ pub(crate) fn list(
         let states = preview_rows(root, name, settings)?;
         let preview = root.join(boards::preview::preview_path(name));
         for (app, extension, folder) in &apps {
-            if key.platform.is_some_and(|p| p != app.platform.word()) {
+            if !key.applies_to(app.platform) {
                 continue;
             }
             let marked = |row: Option<&str>| {
@@ -194,7 +194,7 @@ pub(crate) fn list(
             let stem = file.stem;
             let why = match previews.components.iter().find(|(name, _)| *name == stem) {
                 Some((_, key)) => match key.platform {
-                    Some(owner) if owner != app.platform.word() => format!(
+                    Some(owner) if !key.applies_to(app.platform) => format!(
                         "{stem} is a component of {owner}, not of {}",
                         app.platform.word()
                     ),
@@ -237,9 +237,10 @@ pub(crate) fn design_only_problems(
     let mut problems = Vec::new();
     for (app, spec) in &settings.design_only {
         let (name, row) = split_design_only(spec);
-        let drawn = previews.components.iter().find(|(known, key)| {
-            known == name && key.platform.is_none_or(|p| p == app.platform.word())
-        });
+        let drawn = previews
+            .components
+            .iter()
+            .find(|(known, key)| known == name && key.applies_to(app.platform));
         let Some((name, _)) = drawn else {
             problems.push(format!(
                 "shots-design-only names {name} on {}, which has no preview there",

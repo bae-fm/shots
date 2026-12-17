@@ -41,6 +41,11 @@ impl ComponentKey {
         })
     }
 
+    /// Whether the app's platform draws this component.
+    pub fn applies_to(&self, platform: Platform) -> bool {
+        self.platform.is_none_or(|word| word == platform.word())
+    }
+
     /// The start of the names of this component's shots on the platform
     /// whose word is <platform>: `mac.component.row.` for `MacRow` on mac.
     pub fn prefix(&self, platform: &str) -> String {

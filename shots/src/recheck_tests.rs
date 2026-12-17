@@ -150,7 +150,15 @@ fn a_staged_reference_keeps_the_compared_row_of_a_component() {
         {"name":"Artwork","platform":"phone","rows":["phone.component.artwork.resting"]},
     ]);
     let report_inputs: ReportInputs = serde_json::from_value(file.clone()).unwrap();
-    assert_eq!(report_inputs.problem(&BTreeSet::from([SCENE])), None);
+    let compared = BTreeSet::from([SCENE]);
+    let apps = Apps::read("app phone ios").unwrap();
+    assert_eq!(report_inputs.problem(&compared, &apps), None);
+    assert!(
+        report_inputs
+            .problem(&compared, &Apps::default())
+            .unwrap()
+            .contains("unknown app")
+    );
     std::fs::write(path, file.to_string()).unwrap();
     let into = dir.path().join("subset");
     stage_reference(&report, &into, &BTreeSet::from([SCENE.to_owned()])).unwrap();

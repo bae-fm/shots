@@ -14,6 +14,10 @@ fn the_platforms_and_folders_are_those_of_the_shots_declared_lines() {
     assert!(declared("shots-capture mac run\n").unwrap().is_empty());
 }
 
+fn declared_folder(text: &str, name: &str) -> Result<Option<String>, LineError> {
+    Harnesses::read(text, &Apps::read(text)?)?.folder(name)
+}
+
 #[test]
 fn an_app_lookup_validates_only_its_declarations() {
     let text = "  shots-declared  mac app/Shots/\n\
