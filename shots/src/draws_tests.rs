@@ -40,7 +40,7 @@ fn history() -> tempfile::TempDir {
 /// under that name in each commit when it is another name.
 fn history_of(name: &str) -> tempfile::TempDir {
     let here = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("the test run sets it"))
-        .join("../../design");
+        .join("tests/design");
     let repo = tempfile::tempdir().unwrap();
     copy_tree(&here, &repo.path().join("design"));
     // The design system the boards load, which the repo's own canvas.json

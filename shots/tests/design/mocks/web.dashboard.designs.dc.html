@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard: a project's designs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/builds/tokens.css">
+<link rel="stylesheet" href="ds/builds/components/bundle.css">
+<script src="ds/builds/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><style>body{margin:0;background:var(--bg)}
+.dz{display:flex;flex-direction:column;gap:16px;padding:16px 24px 48px;font:400 14px/1.45 var(--font-sans);color:var(--text)}
+.dz-bar{display:flex;flex-direction:column;gap:12px}
+.dz-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.dz-head h1{margin:0;font:600 20px var(--font-sans)}
+.dz-sub{color:var(--muted);font-size:13px}
+.dz-sub code{font:500 12px var(--font-mono);color:var(--text-2)}
+.dz-tools{margin-left:auto;display:flex;gap:8px;align-items:center}
+.dz-row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.dz-pages{flex:1 1 0;min-width:0;display:flex;gap:4px;flex-wrap:wrap}
+.dz-filter{font:inherit;flex:none;width:240px;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.dz-pages button{font:inherit;font-size:13px;color:var(--text-2);background:none;border:1px solid transparent;border-radius:6px;padding:3px 10px;cursor:pointer}
+.dz-pages button[aria-selected="true"]{color:var(--text);border-color:var(--line);background:var(--surface)}
+.dz-pages .n{color:var(--muted);margin-left:6px;font-size:12px}
+.dz-sep{width:1px;align-self:stretch;background:var(--line);margin:2px 6px}
+.dz-view{position:relative;overflow:hidden;height:830px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.dz-world{position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(471.84px,40px) scale(0.04675)}
+.dz-board{position:absolute}
+.dz-frame{width:100%;height:100%;background:var(--surface)}
+.dz-title{position:absolute;left:0;top:100%;margin-top:128.34px;max-width:100%;font-size:48px;line-height:1.45;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12px}
+.dz-body{display:flex;gap:24px;align-items:flex-start}
+.dz-main{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:24px}
+.dz-rail{flex:none;width:240px;display:flex;flex-direction:column;font-size:13px}
+.dz-rail .k{margin:0 0 6px 12px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.dz-rail a{padding:3px 10px;border-left:2px solid var(--line);color:var(--muted);line-height:1.35;text-decoration:none}
+.dz-rail a.sub{padding-left:22px;font-size:12px}
+.dz-rail a.cur{color:var(--text);border-left-color:var(--accent)}
+</style></helmet>
+<div class="dz">
+<div class="dz-bar">
+<div class="dz-head">
+  <h1>bae designs</h1>
+  <span class="dz-sub">main at <code>43b9c69</code></span>
+  <div class="dz-tools"><button type="button" class="qbtn">Publish to claude.ai…</button></div>
+</div>
+<div class="dz-row">
+<div class="dz-pages" role="tablist" aria-label="Pages">
+  <button type="button" role="tab" aria-selected="false">Design system</button>
+  <button type="button" role="tab" aria-selected="false" id="scratch-tab">Scratch<span class="n">2</span></button>
+  <span class="dz-sep" aria-hidden="true"></span>
+  <button type="button" role="tab" aria-selected="true">Welcome<span class="n">71</span></button>
+  <button type="button" role="tab" aria-selected="false">Home<span class="n">91</span></button>
+  <button type="button" role="tab" aria-selected="false">Loading<span class="n">37</span></button>
+  <button type="button" role="tab" aria-selected="false">Search<span class="n">7</span></button>
+  <button type="button" role="tab" aria-selected="false">Import<span class="n">17</span></button>
+  <button type="button" role="tab" aria-selected="false">Storage<span class="n">33</span></button>
+  <button type="button" role="tab" aria-selected="false">Settings<span class="n">60</span></button>
+  <button type="button" role="tab" aria-selected="false">Library<span class="n">178</span></button>
+  <button type="button" role="tab" aria-selected="false">Logo<span class="n">13</span></button>
+  <button type="button" role="tab" aria-selected="false">Explore<span class="n">34</span></button>
+  <button type="button" role="tab" aria-selected="false">Shared<span class="n">16</span></button>
+</div>
+<input class="dz-filter" type="search" placeholder="Filter" aria-label="Filter">
+</div>
+</div>
+<div class="dz-body"><div class="dz-main">
+<div class="dz-view" aria-label="Boards on the canvas">
+<div class="dz-world">
+  <div class="dz-board" style="left:0px;top:0px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: the libraries on this Mac</span></div>
+  <div class="dz-board" style="left:1000px;top:0px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: no library yet</span></div>
+  <div class="dz-board" style="left:2000px;top:0px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: add a library</span></div>
+  <div class="dz-board" style="left:3000px;top:0px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: name a new library</span></div>
+  <div class="dz-board" style="left:0px;top:900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: opening a library</span></div>
+  <div class="dz-board" style="left:1000px;top:900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">macOS: reset from cloud</span></div>
+  <div class="dz-board" style="left:2000px;top:900px;width:390px;height:760px"><div class="dz-frame"></div><span class="dz-title">The libraries on this phone</span></div>
+  <div class="dz-board" style="left:3000px;top:900px;width:390px;height:760px"><div class="dz-frame"></div><span class="dz-title">The library&#x27;s data is damaged</span></div>
+  <div class="dz-board" style="left:0px;top:1800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-9</span></div>
+  <div class="dz-board" style="left:1000px;top:1800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-10</span></div>
+  <div class="dz-board" style="left:2000px;top:1800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-11</span></div>
+  <div class="dz-board" style="left:3000px;top:1800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-12</span></div>
+  <div class="dz-board" style="left:0px;top:2700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-13</span></div>
+  <div class="dz-board" style="left:1000px;top:2700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-14</span></div>
+  <div class="dz-board" style="left:2000px;top:2700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-15</span></div>
+  <div class="dz-board" style="left:3000px;top:2700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-16</span></div>
+  <div class="dz-board" style="left:0px;top:3600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-17</span></div>
+  <div class="dz-board" style="left:1000px;top:3600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-18</span></div>
+  <div class="dz-board" style="left:2000px;top:3600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-19</span></div>
+  <div class="dz-board" style="left:3000px;top:3600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-20</span></div>
+  <div class="dz-board" style="left:0px;top:4500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-21</span></div>
+  <div class="dz-board" style="left:1000px;top:4500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-22</span></div>
+  <div class="dz-board" style="left:2000px;top:4500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-23</span></div>
+  <div class="dz-board" style="left:3000px;top:4500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-24</span></div>
+  <div class="dz-board" style="left:0px;top:5400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-25</span></div>
+  <div class="dz-board" style="left:1000px;top:5400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-26</span></div>
+  <div class="dz-board" style="left:2000px;top:5400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-27</span></div>
+  <div class="dz-board" style="left:3000px;top:5400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-28</span></div>
+  <div class="dz-board" style="left:0px;top:6300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-29</span></div>
+  <div class="dz-board" style="left:1000px;top:6300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-30</span></div>
+  <div class="dz-board" style="left:2000px;top:6300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-31</span></div>
+  <div class="dz-board" style="left:3000px;top:6300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-32</span></div>
+  <div class="dz-board" style="left:0px;top:7200px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-33</span></div>
+  <div class="dz-board" style="left:1000px;top:7200px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-34</span></div>
+  <div class="dz-board" style="left:2000px;top:7200px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-35</span></div>
+  <div class="dz-board" style="left:3000px;top:7200px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-36</span></div>
+  <div class="dz-board" style="left:0px;top:8100px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-37</span></div>
+  <div class="dz-board" style="left:1000px;top:8100px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-38</span></div>
+  <div class="dz-board" style="left:2000px;top:8100px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-39</span></div>
+  <div class="dz-board" style="left:3000px;top:8100px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-40</span></div>
+  <div class="dz-board" style="left:0px;top:9000px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-41</span></div>
+  <div class="dz-board" style="left:1000px;top:9000px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-42</span></div>
+  <div class="dz-board" style="left:2000px;top:9000px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-43</span></div>
+  <div class="dz-board" style="left:3000px;top:9000px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-44</span></div>
+  <div class="dz-board" style="left:0px;top:9900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-45</span></div>
+  <div class="dz-board" style="left:1000px;top:9900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-46</span></div>
+  <div class="dz-board" style="left:2000px;top:9900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-47</span></div>
+  <div class="dz-board" style="left:3000px;top:9900px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-48</span></div>
+  <div class="dz-board" style="left:0px;top:10800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-49</span></div>
+  <div class="dz-board" style="left:1000px;top:10800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-50</span></div>
+  <div class="dz-board" style="left:2000px;top:10800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-51</span></div>
+  <div class="dz-board" style="left:3000px;top:10800px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-52</span></div>
+  <div class="dz-board" style="left:0px;top:11700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-53</span></div>
+  <div class="dz-board" style="left:1000px;top:11700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-54</span></div>
+  <div class="dz-board" style="left:2000px;top:11700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-55</span></div>
+  <div class="dz-board" style="left:3000px;top:11700px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-56</span></div>
+  <div class="dz-board" style="left:0px;top:12600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-57</span></div>
+  <div class="dz-board" style="left:1000px;top:12600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-58</span></div>
+  <div class="dz-board" style="left:2000px;top:12600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-59</span></div>
+  <div class="dz-board" style="left:3000px;top:12600px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-60</span></div>
+  <div class="dz-board" style="left:0px;top:13500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-61</span></div>
+  <div class="dz-board" style="left:1000px;top:13500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-62</span></div>
+  <div class="dz-board" style="left:2000px;top:13500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-63</span></div>
+  <div class="dz-board" style="left:3000px;top:13500px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-64</span></div>
+  <div class="dz-board" style="left:0px;top:14400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-65</span></div>
+  <div class="dz-board" style="left:1000px;top:14400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-66</span></div>
+  <div class="dz-board" style="left:2000px;top:14400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-67</span></div>
+  <div class="dz-board" style="left:3000px;top:14400px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-68</span></div>
+  <div class="dz-board" style="left:0px;top:15300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-69</span></div>
+  <div class="dz-board" style="left:1000px;top:15300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-70</span></div>
+  <div class="dz-board" style="left:2000px;top:15300px;width:900px;height:700px"><div class="dz-frame"></div><span class="dz-title">mac.welcome.board-71</span></div>
+</div>
+<div class="dz-zoom"><span>5%</span><button type="button" class="qbtn">Fit</button></div>
+</div>
+</div>
+<nav class="dz-rail" aria-label="On this page">
+<div class="k">On this page</div>
+<a href="#">A new device</a>
+<a href="#">Your libraries and removing one</a>
+<a href="#">Joining from an invite</a>
+<a href="#">Adding this device from another of yours</a>
+<a href="#" class="cur" aria-current="location">Opening</a>
+<a href="#" class="sub">Android</a>
+<a href="#" class="sub cur" aria-current="location">macOS</a>
+<a href="#">Entering a code</a>
+<a href="#">Resetting this device</a>
+<a href="#">Creating a library</a>
+<a href="#">Saved restore codes</a>
+</nav></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+web.dashboard.page
+web.dashboard.lists-queue
+web.dashboard.lists-blocked-on-you
+web.dashboard.designs
+web.dashboard.designs-publish
+web.dashboard.designs-publish-waiting
+web.dashboard.designs-publish-taken
+web.dashboard.designs-publish-done
+web.dashboard.designs-publish-failed
+web.dashboard.designs-system
+web.dashboard.designs-scratch
+web.dashboard.ci

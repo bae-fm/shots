@@ -10,7 +10,7 @@ const PAGE: &str = "<html><head></head><body><p>a row</p></body></html>";
 /// A copy of the repo's own design files, with a one-row preview of `MacRow`.
 fn repo() -> tempfile::TempDir {
     let here = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("the test run sets it"))
-        .join("../../design");
+        .join("tests/design");
     let repo = tempfile::tempdir().unwrap();
     copy_tree(&here, &repo.path().join("design"));
     let canvas = repo.path().join("design/mocks/canvas.json");

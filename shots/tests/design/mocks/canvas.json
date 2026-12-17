@@ -1,0 +1,118 @@
+{
+ "v": 3,
+ "title": "Boards for the builds dashboard",
+ "attachments": {},
+ "designSystems": [
+  {
+   "namespace": "builds"
+  }
+ ],
+ "pages": [
+  {
+   "id": "dashboard",
+   "name": "Dashboard"
+  }
+ ],
+ "launch": {
+  "page": "dashboard",
+  "view": "canvas"
+ },
+ "boards": {
+  "web.dashboard.page.dc.html": {
+   "page": "dashboard",
+   "title": "Dashboard",
+   "x": 0,
+   "y": 0,
+   "w": 1800,
+   "h": 3600
+  },
+  "web.dashboard.ci.dc.html": {
+    "page": "dashboard",
+    "title": "A run of CI on main",
+    "x": 2900,
+    "y": 0,
+    "w": 1440,
+    "h": 1000
+  },
+  "web.dashboard.lists-queue.dc.html": {
+   "page": "dashboard",
+   "title": "Queue tab",
+   "x": 2000,
+   "y": 0,
+   "w": 760,
+   "h": 1000
+  },
+  "web.dashboard.lists-blocked-on-you.dc.html": {
+   "page": "dashboard",
+   "title": "Blocked on you tab",
+   "x": 2000,
+   "y": 1200,
+   "w": 760,
+   "h": 1000
+  },
+  "web.dashboard.designs.dc.html": {
+   "page": "dashboard",
+   "title": "A project's designs",
+   "x": 0,
+   "y": 3300,
+   "w": 1440,
+   "h": 1000
+  },
+  "web.dashboard.designs-publish.dc.html": {
+   "page": "dashboard",
+   "title": "The publish form",
+   "x": 1640,
+   "y": 3300,
+   "w": 760,
+   "h": 216
+  },
+  "web.dashboard.designs-publish-waiting.dc.html": {
+   "page": "dashboard",
+   "title": "A publish that waits for the design session",
+   "x": 1640,
+   "y": 3716,
+   "w": 760,
+   "h": 215
+  },
+  "web.dashboard.designs-publish-taken.dc.html": {
+   "page": "dashboard",
+   "title": "A publish the design session took",
+   "x": 1640,
+   "y": 4131,
+   "w": 760,
+   "h": 215
+  },
+  "web.dashboard.designs-publish-done.dc.html": {
+   "page": "dashboard",
+   "title": "A publish that ended",
+   "x": 1640,
+   "y": 4546,
+   "w": 760,
+   "h": 290
+  },
+  "web.dashboard.designs-publish-failed.dc.html": {
+   "page": "dashboard",
+   "title": "A publish that failed",
+   "x": 1640,
+   "y": 5036,
+   "w": 760,
+   "h": 217
+  },
+  "web.dashboard.designs-system.dc.html": {
+   "page": "dashboard",
+   "title": "A project's design system",
+   "x": 0,
+   "y": 4500,
+   "w": 1440,
+   "h": 1000
+  },
+  "web.dashboard.designs-scratch.dc.html": {
+   "page": "dashboard",
+   "title": "A project's scratch boards",
+   "x": 0,
+   "y": 5700,
+   "w": 1440,
+   "h": 480
+  }
+ }
+}
