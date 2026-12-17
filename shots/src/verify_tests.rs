@@ -798,6 +798,22 @@ fn a_region_is_new(pair: &mut Checked, against: Against) -> bool {
 }
 
 #[test]
+fn a_cached_region_at_the_board_edge_has_no_pixels() {
+    let dir = tempfile::tempdir().unwrap();
+    let marked: Screen = (blocks_picture(&[(3, 3)]), &[]);
+    let (mut pair, _) = blocks_pair(dir.path(), blank(), "board", marked);
+    let Warning::Region { cells, .. } = &mut pair.analysis.warnings[0] else {
+        panic!("expected a marked region");
+    };
+    cells[0] = (4, 3);
+    let error = pair
+        .analysis
+        .validate(&pair.name, &pair.board, &pair.board_png, &pair.shot)
+        .unwrap_err();
+    assert!(error.contains("outside its board"), "{error}");
+}
+
+#[test]
 fn a_region_whose_outline_grows_over_pixels_that_did_not_change_is_held() {
     // The base's text leaves the second block out of its region, so the
     // region of a branch without the text reaches farther.

@@ -254,7 +254,13 @@ pub(crate) struct Analysis {
 impl Analysis {
     /// A cached comparison names elements by index. Check those references
     /// against the two lists before the report or the base comparison uses them.
-    fn validate(&self, name: &Name, board: &ElementList, shot: &ElementList) -> Result<(), String> {
+    fn validate(
+        &self,
+        name: &Name,
+        board: &ElementList,
+        board_png: &Path,
+        shot: &ElementList,
+    ) -> Result<(), String> {
         let index = |side: &str, list: &ElementList, at: usize| {
             if at >= list.elements.len() {
                 Err(format!(
@@ -295,6 +301,12 @@ impl Analysis {
                 ));
             }
         }
+        // Read the PNG header once when the result includes regions. The
+        // element list allows a one-pixel rounding difference at the edge.
+        let grid = std::cell::LazyCell::new(|| {
+            image::image_dimensions(board_png)
+                .map(|pixels| compare::regions::grid(pixels, board.scale))
+        });
         for warning in &self.warnings {
             if let Some(b) = warning.entry() {
                 entry("board", board, b)?;
@@ -305,13 +317,13 @@ impl Analysis {
                         "The comparison for {name} describes a region with no cells."
                     ));
                 }
-                let outside = |cell: usize, points: f64| {
-                    cell as f64 * compare::REGION_CELL >= points + 1.0 / board.scale
-                };
-                if cells
-                    .iter()
-                    .any(|&(x, y)| outside(x, board.size.width) || outside(y, board.size.height))
-                {
+                let &(columns, rows) = grid.as_ref().map_err(|e| {
+                    format!(
+                        "The checker could not read {} for {name}: {e}",
+                        board_png.display()
+                    )
+                })?;
+                if cells.iter().any(|&(x, y)| x >= columns || y >= rows) {
                     return Err(format!(
                         "The comparison for {name} refers to a region outside its board."
                     ));
@@ -452,7 +464,7 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
         let board_png = folder.join(format!("{name}.png"));
         let analysis = match analysis {
             Some(result) => {
-                result.validate(name, &board, &shot)?;
+                result.validate(name, &board, &board_png, &shot)?;
                 result
             }
             None => analyze(

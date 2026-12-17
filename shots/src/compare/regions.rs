@@ -468,6 +468,12 @@ fn differs_more_in_place(
     count > 0 && added / f64::from(count) > RESIDUAL_LEVELS
 }
 
+/// The grid covers the board's pixels, including a partial cell at an edge.
+pub(crate) fn grid((width, height): (u32, u32), scale: f64) -> (usize, usize) {
+    let cells = |pixels| (f64::from(pixels) / scale / REGION_CELL).ceil() as usize;
+    (cells(width), cells(height))
+}
+
 /// The regions where the pictures differ outside the compared texts and the
 /// areas one side's picture alone draws.
 pub(super) fn regions(
@@ -486,10 +492,7 @@ pub(super) fn regions(
             ..*b
         }))
         .collect();
-    let width = f64::from(board.picture.width) / board.scale;
-    let height = f64::from(board.picture.height) / board.scale;
-    let columns = (width / REGION_CELL).ceil() as usize;
-    let rows = (height / REGION_CELL).ceil() as usize;
+    let (columns, rows) = grid((board.picture.width, board.picture.height), board.scale);
     let mut marked: Vec<Vec<Option<f64>>> = vec![vec![None; columns]; rows];
     for (row, cells) in marked.iter_mut().enumerate() {
         for (column, cell) in cells.iter_mut().enumerate() {
