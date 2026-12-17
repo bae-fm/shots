@@ -1,6 +1,6 @@
-This folder holds the builds dashboard's design system: the colors and fonts of
-the page the builds daemon serves (scripts/builds/src/daemon/page.html), and its
-stylesheet. The boards in `../mocks` use this stylesheet and these tokens.
+This folder is a test fixture of the shots repo: a copy of the design system of
+the builds dashboard's boards, which the tests of `shots` draw. The boards in
+`../mocks` use this stylesheet and these tokens.
 
 ## Using this system
 
