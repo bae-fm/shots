@@ -125,7 +125,7 @@ fn design_system(root: &Path, volume: &Path, into: &Path) -> Result<(), String> 
 }
 
 /// The scenes <names> of the repo at <root>, by its settings.
-fn parse_names(root: &Path, names: &[String]) -> Result<(Settings, Vec<Name>), String> {
+pub(crate) fn parse_names(root: &Path, names: &[String]) -> Result<(Settings, Vec<Name>), String> {
     let settings = Settings::load(root).map_err(|e| e.to_string())?;
     let parsed = names
         .iter()

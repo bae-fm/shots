@@ -77,7 +77,7 @@ impl Aspect {
 }
 
 /// A reason the run fails.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Finding {
     /// The board has it, the shot does not.
     Missing(Entry),
@@ -455,7 +455,7 @@ pub(crate) enum PictureSide {
 }
 
 /// A difference that fails a run only when the before run lacks it (before.rs).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Warning {
     /// The shot's frame sits this far right and down of the board's.
     FrameOffset {

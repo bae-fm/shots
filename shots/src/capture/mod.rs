@@ -182,10 +182,33 @@ pub(crate) fn collect(
     out: &Path,
 ) -> Result<Taken, CaptureError> {
     let taken = taken(declared, app, prefixes, windows, base)?;
+    let captured = inspect(from, declared, app, apps, taken, |name| {
+        scene_problems(from, name)
+    })?;
+    clear(out, app, apps)?;
+    for name in &captured.names {
+        for extension in EXTENSIONS {
+            let file = name.file_name(extension);
+            std::fs::copy(from.join(&file), out.join(&file))
+                .map_err(|e| CaptureError::Directory(from.join(&file), e))?;
+        }
+    }
+    Ok(captured)
+}
+
+/// Reject stray files and count a failed capture against its scene. A Bazel
+/// match checks the captured files when it decodes them for comparison.
+pub(crate) fn inspect(
+    from: &Path,
+    declared: &[Declared],
+    app: &App,
+    apps: &Apps,
+    taken: Taken,
+    problems: impl Fn(&Name) -> Vec<String>,
+) -> Result<Taken, CaptureError> {
     for name in &taken.not_taken {
         crate::log::note(format_args!("{name}: {TAKES_FOCUS}"));
     }
-    clear(out, app, apps)?;
     let declared_here: Vec<Name> = declared
         .iter()
         .map(|d| d.name.clone())
@@ -198,16 +221,11 @@ pub(crate) fn collect(
     let mut failed = Vec::new();
     let mut names = Vec::new();
     for name in taken.names {
-        let problems = scene_problems(from, &name);
+        let problems = problems(&name);
         if !problems.is_empty() {
             let why = problems.join("; ");
             failed.push(Failed { name, why });
             continue;
-        }
-        for extension in EXTENSIONS {
-            let file = name.file_name(extension);
-            std::fs::copy(from.join(&file), out.join(&file))
-                .map_err(|e| CaptureError::Directory(from.join(&file), e))?;
         }
         names.push(name);
     }
@@ -244,7 +262,15 @@ pub(crate) fn check_complete(
 
 /// What is wrong with the files `name`'s shot wrote into `out`: a file
 /// missing, or files that do not read back or disagree.
-fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
+pub(crate) fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
+    match read_scene(out, name) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems,
+    }
+}
+
+/// Load a captured pair once for validation and comparison.
+pub(crate) fn read_scene(out: &Path, name: &Name) -> Result<Shot, Vec<String>> {
     let mut problems = Vec::new();
     for extension in EXTENSIONS {
         let file = name.file_name(extension);
@@ -253,17 +279,22 @@ fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
         }
     }
     if !problems.is_empty() {
-        return problems;
+        return Err(problems);
     }
     match Shot::load(out, name) {
-        Ok(shot) => problems.extend(
-            shot.problems(name)
-                .into_iter()
-                .map(|problem| format!("inconsistent: {name}: {problem}")),
-        ),
+        Ok(shot) => {
+            problems.extend(
+                shot.problems(name)
+                    .into_iter()
+                    .map(|problem| format!("inconsistent: {name}: {problem}")),
+            );
+            if problems.is_empty() {
+                return Ok(shot);
+            }
+        }
         Err(e) => problems.push(format!("unreadable: {name}: {e}")),
     }
-    problems
+    Err(problems)
 }
 
 /// The shot files of `app` in `out` that no harness declares.

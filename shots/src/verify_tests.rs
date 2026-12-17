@@ -770,7 +770,8 @@ fn judged(
 ) -> Checked {
     let before = Before::load(&report.join(crate::findings_file::FILE), "v1").unwrap();
     let (mut pair, shot) = blocks_pair(&dir.join("branch"), board, hash, now);
-    pair.against = Some(against(&before, &pair, &shot).unwrap());
+    write_png(&pair.shot_png, &shot.picture);
+    pair.against = Some(against(&before, &pair).unwrap());
     pair
 }
 

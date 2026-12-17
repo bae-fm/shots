@@ -7,7 +7,7 @@
 use crate::shots::{Bounds, Element, Role, words};
 
 /// An element as the comparison sees it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Entry {
     /// The element's index in the list it came from.
     pub(crate) index: usize,

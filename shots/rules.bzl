@@ -56,6 +56,11 @@ def _names(names):
         flags += ["--name", name]
     return flags
 
+_Drawings = provider(fields = {
+    "folder": "The pictures, element lists and hashes at one scale.",
+    "names": "The scenes the folder contains.",
+})
+
 def _draw_impl(ctx):
     design_system = ctx.file.design_system
     prepared = ctx.actions.declare_directory(ctx.label.name + ".inputs")
@@ -80,7 +85,7 @@ def _draw_impl(ctx):
         mnemonic = "ShotsDraw",
         progress_message = "Drawing the boards of %{label}",
     )
-    return [DefaultInfo(files = depset([out]))]
+    return [DefaultInfo(files = depset([out])), _Drawings(folder = out, names = ctx.attr.names)]
 
 shots_draw = rule(
     implementation = _draw_impl,
@@ -126,6 +131,29 @@ shots_recheck = rule(
 def _repo_path(ctx, folder):
     return ctx.label.workspace_root + "/" + folder if ctx.label.workspace_root else folder
 
+def _match(ctx, drawing, settings, taken):
+    # Keep the commit, reference and capture logs out of the pixel comparison.
+    # A change in another screen's pictures leaves this action cached.
+    out = ctx.actions.declare_file(ctx.label.name + ".pairs/" + drawing.folder.basename + ".json")
+    ctx.actions.run(
+        executable = ctx.executable._compare,
+        arguments = [
+            "match",
+            "--taken",
+            _repo_path(ctx, ctx.attr.taken_folder),
+            "--boards",
+            drawing.folder.path,
+            "--into",
+            out.path,
+        ] + _names(drawing.names),
+        inputs = [drawing.folder] + settings + [f for name in drawing.names for f in taken.get(name, [])],
+        outputs = [out],
+        exec_group = _MAC,
+        mnemonic = "ShotsMatch",
+        progress_message = "Comparing pictures and elements for " + drawing.folder.basename,
+    )
+    return out
+
 def _compare_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     output = ctx.actions.declare_file(ctx.label.name + ".txt")
@@ -146,11 +174,16 @@ def _compare_impl(ctx):
     ]
     if ctx.attr.windows:
         args.append("--windows")
-    boards = []
+    settings = [f for f in ctx.files.inputs if f.path == ".shots"]
+    taken = {}
+    for f in ctx.files.taken:
+        taken.setdefault(f.basename.partition("@")[0], []).append(f)
+    matched = []
     for drawn in ctx.attr.boards:
-        for folder in drawn[DefaultInfo].files.to_list():
-            boards.append(folder)
-            args += ["--boards", folder.path]
+        drawing = drawn[_Drawings]
+        result = _match(ctx, drawing, settings, taken)
+        matched += [drawing.folder, result]
+        args += ["--matched", drawing.folder.path, result.path]
     before = []
     if ctx.file.before_findings:
         before = [ctx.file.before_findings] + ctx.files.before_report
@@ -173,11 +206,11 @@ def _compare_impl(ctx):
     ctx.actions.run_shell(
         command = command,
         tools = [ctx.executable._compare],
-        inputs = ctx.files.inputs + ctx.files.taken + boards + before,
+        inputs = ctx.files.inputs + ctx.files.taken + matched + before,
         outputs = [out, output],
         exec_group = _MAC,
         mnemonic = "ShotsCompare",
-        progress_message = "Comparing the shots of %{label} with their boards",
+        progress_message = "Checking regressions and writing the report for %{label}",
     )
     return [DefaultInfo(files = depset([out, output]))]
 
@@ -191,7 +224,7 @@ comparison printed.""",
         "before_findings": attr.label(allow_single_file = True, doc = "The base's findings, as shots_recheck makes them."),
         "before_report": attr.label_list(allow_files = True, doc = "The base's report, which holds its pictures."),
         "before_report_folder": attr.string(doc = "The base's report folder, in the repo of this target."),
-        "boards": attr.label_list(doc = "The shots_draw targets of the prefix's scenes."),
+        "boards": attr.label_list(providers = [_Drawings], doc = "The shots_draw targets of the prefix's scenes."),
         "commit": attr.string(mandatory = True, doc = "The commit the shots were taken of."),
         "empty_before": attr.string(doc = "The base commit, when it declares none of the prefix's scenes."),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files, .shots and declared shots."),

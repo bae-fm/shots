@@ -6,9 +6,10 @@
 //! - `recheck` compares the pairs of the base's report again with this
 //!   program, so that a take compares with findings of its own version
 //!   whatever program made the base's run (recheck.rs `findings_file`).
-//! - `compare` compares the shots of one prefix, which the app's shots test
-//!   took, with the boards the drawing program drew (draw_program.rs), and
-//!   with the base's findings and pictures. It writes the report, what it
+//! - `match` checks a drawing group's shots against the drawings, without
+//!   reference to a commit or a base.
+//! - `compare` judges one prefix's matches against the base's findings and
+//!   pictures. It writes the report, what it
 //!   printed and its verdict into a folder, and exits 0 whenever it compared,
 //!   so that Bazel keeps a run whose pairs fail as it keeps one whose pairs
 //!   pass.
@@ -17,10 +18,9 @@
 //! itself (`own_versions`).
 
 use crate::before::Before;
-use crate::cli::Selection;
 use crate::names::Prefix;
 use crate::settings::Settings;
-use crate::{Checker, CheckerVersions, verify};
+use crate::{Checker, CheckerVersions, capture, pairs, verify};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,17 @@ enum Step {
         #[arg(long)]
         into: PathBuf,
     },
+    /// Check an app's shots against one group of drawings.
+    Match {
+        #[arg(long)]
+        taken: PathBuf,
+        #[arg(long)]
+        boards: PathBuf,
+        #[arg(long = "name", required = true)]
+        names: Vec<String>,
+        #[arg(long)]
+        into: PathBuf,
+    },
     /// Compare the shots of one prefix of an app, in the repo of the working
     /// directory, with their boards, and write the report into --into.
     Compare {
@@ -56,9 +67,9 @@ enum Step {
         /// The folder of the shots the app's shots test took.
         #[arg(long)]
         taken: PathBuf,
-        /// A folder of boards the drawing program drew; repeat for several.
-        #[arg(long = "boards")]
-        boards: Vec<PathBuf>,
+        /// A drawing folder and its match results. Repeat for each group.
+        #[arg(long, num_args = 2, value_names = ["BOARDS", "RESULTS"])]
+        matched: Vec<PathBuf>,
         /// The findings.json of the base's run, compared again by this
         /// program (`recheck`).
         #[arg(long, requires = "before_report")]
@@ -106,12 +117,21 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
         Cli::parse_from(std::iter::once("shots-compare").chain(args.iter().map(String::as_str)));
     match cli.step {
         Step::Recheck { report, into } => recheck(&report, &into, &versions.comparison),
+        Step::Match {
+            taken,
+            boards,
+            names,
+            into,
+        } => {
+            let (_, names) = crate::draw_program::parse_names(root, &names)?;
+            pairs::check(&names, &taken, &boards, &into)
+        }
         Step::Compare {
             app,
             prefix,
             windows,
             taken,
-            boards,
+            matched,
             before_findings,
             before_report,
             empty_before,
@@ -122,14 +142,11 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
             root,
             versions,
             &Comparing {
-                selection: Selection {
-                    apps: vec![app],
-                    prefixes: vec![prefix],
-                    windows,
-                    base: false,
-                },
+                app,
+                prefix,
+                windows,
                 taken: &taken,
-                boards: &boards,
+                matched: &matched,
                 before: match (before_findings, before_report, empty_before) {
                     (Some(findings), Some(report), None) => Base::Run { findings, report },
                     (None, None, Some(commit)) => Base::Empty(commit),
@@ -161,9 +178,11 @@ enum Base {
 
 /// What `compare` reads and where it writes.
 struct Comparing<'a> {
-    selection: Selection,
+    app: String,
+    prefix: Prefix,
+    windows: bool,
     taken: &'a Path,
-    boards: &'a [PathBuf],
+    matched: &'a [PathBuf],
     before: Base,
     commit: String,
     volume: &'a Path,
@@ -187,34 +206,40 @@ fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(
         Base::Empty(commit) => Some(Before::empty(commit)),
         Base::Nothing => None,
     };
-    // The shots and boards the run collects before it writes the report,
-    // which copies the pictures it shows: no output of the step.
-    let scratch = tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-    let shots = scratch.path().join("shots");
-    let taken = crate::capture(
-        root,
-        &checker,
-        &settings,
+    let matches = pairs::Matches::read(job.matched)?;
+    let app = settings
+        .app(&job.app)
+        .ok_or_else(|| format!("The checker does not recognize the app '{}'.", job.app))?;
+    let selected = capture::taken(
         &declared,
-        &job.selection,
-        Some(job.taken),
-        |app| shots.join(&app.name),
-    )?;
-    let outcome = verify::verify(&verify::Verification {
+        &app,
+        std::slice::from_ref(&job.prefix),
+        job.windows,
+        false,
+    )
+    .map_err(|e| e.to_string())?;
+    let taken = capture::inspect(
+        job.taken,
+        &declared,
+        &app,
+        &settings.apps,
+        selected,
+        |name| matches.problems(job.taken, name),
+    )
+    .map_err(|e| e.to_string())?;
+    let outcome = verify::verify(verify::Verification {
         root,
         settings: &settings,
-        checker: &checker,
         names: &taken.names,
         not_taken: &taken.not_taken,
         failed: &taken.failed,
         declared: &declared,
-        shots_for: &|app| shots.join(&app.name),
-        out: &shots,
+        shots_for: &|_| job.taken.to_path_buf(),
+        pairs: verify::Pairs::Matched(matches),
         comparison: match &before {
             Some(before) => verify::Comparison::Before(before),
             None => verify::Comparison::Nothing,
         },
-        boards: verify::Boards::Drawn(job.boards),
     })?;
     let base = before.as_ref().map(|b| b.commit().to_string());
     let header = crate::header(&checker, &taken.names, job.commit.clone(), base, &outcome);

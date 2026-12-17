@@ -18,7 +18,6 @@ use crate::render::{self, runtime};
 use crate::report;
 use crate::settings::Settings;
 use crate::shots::{ElementList, Picture, Shot};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// What a run's pairs are compared with.
@@ -39,9 +38,6 @@ pub(crate) struct Verification<'a> {
     pub(crate) root: &'a Path,
     /// The repo's screenshot settings.
     pub(crate) settings: &'a Settings,
-    /// The checker's versions, whose boards version keys the board pictures it
-    /// draws, and its cache folder, where the design system is built and Chrome is kept.
-    pub(crate) checker: &'a Checker<'a>,
     /// The shots to check.
     pub(crate) names: &'a [Name],
     /// Declared shots this run left out because they need a window.
@@ -53,12 +49,19 @@ pub(crate) struct Verification<'a> {
     pub(crate) declared: &'a [Declared],
     /// Where each app's captured files are.
     pub(crate) shots_for: &'a dyn Fn(&App) -> PathBuf,
-    /// Where the boards are rendered, in `boards/`.
-    pub(crate) out: &'a Path,
     /// What the pairs are compared with.
     pub(crate) comparison: Comparison<'a>,
-    /// Where the board pictures come from.
-    pub(crate) boards: Boards<'a>,
+    pub(crate) pairs: Pairs<'a>,
+}
+
+/// A direct run draws and checks the pictures. A Bazel run reads the results
+/// of the individual drawing groups and judges them against this run's base.
+pub(crate) enum Pairs<'a> {
+    Draw {
+        checker: &'a Checker<'a>,
+        out: &'a Path,
+    },
+    Matched(crate::pairs::Matches),
 }
 
 /// Where a verification's board pictures come from.
@@ -229,19 +232,63 @@ fn left_out_of(list: &ElementList) -> Vec<crate::shots::Bounds> {
 /// Compares the board <board> with the shot <shot> (whose picture is the file
 /// <shot_png>) as the scene <name>. The pair stands against no before run.
 pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: PathBuf) -> Checked {
-    let Drawn {
-        list,
-        picture,
-        png: board_png,
-        hash: board_hash,
-    } = board;
+    let analysis = analyze(name, &board.list, &board.picture, shot);
+    analysis.checked(
+        name,
+        board.list,
+        board.png,
+        board.hash,
+        shot.list.clone(),
+        shot_png,
+    )
+}
+
+/// The part of the comparison that depends on the shot and the drawing,
+/// independent of the commit, report and reference.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Analysis {
+    seen: Seen,
+    pairs: Vec<(usize, usize)>,
+    offset: (f64, f64),
+    findings: Vec<Finding>,
+    warnings: Vec<Warning>,
+}
+
+impl Analysis {
+    fn checked(
+        self,
+        name: &Name,
+        board: ElementList,
+        board_png: PathBuf,
+        board_hash: String,
+        shot: ElementList,
+        shot_png: PathBuf,
+    ) -> Checked {
+        Checked {
+            name: name.clone(),
+            board,
+            board_png,
+            board_hash,
+            shot,
+            shot_png,
+            seen: self.seen,
+            pairs: self.pairs,
+            offset: self.offset,
+            findings: self.findings,
+            warnings: self.warnings,
+            against: None,
+        }
+    }
+}
+
+pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: &Shot) -> Analysis {
     let result = compare::compare(
         name.platform(),
         &list.elements,
         &shot.list.elements,
         Slots::new(&list.slots, list.size),
     );
-    let board_unshot = left_out_of(&list);
+    let board_unshot = left_out_of(list);
     // Only a screen's shot can be a window: a component's picture is cut from
     // inside one, whatever its corners hold.
     let window = match name {
@@ -252,7 +299,7 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
         name.platform(),
         &Side {
             elements: &list.elements,
-            picture: &picture,
+            picture,
             scale: list.scale,
             unshot: &board_unshot,
         },
@@ -266,27 +313,20 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
         &shot.list.materials,
         &result.pairs,
     );
-    Checked {
-        name: name.clone(),
+    Analysis {
         offset: compare::geometry::frame_offset(&list.elements, &shot.list.elements, &result.pairs),
         pairs: result
             .pairs
             .iter()
             .map(|(b, s)| (b.index, s.index))
             .collect(),
-        board: list,
-        shot: shot.list.clone(),
         seen: Seen::of(&result.board, &result.shot),
-        board_png,
-        board_hash,
-        shot_png,
         findings: result.findings,
         warnings,
-        against: None,
     }
 }
 
-pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
+pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
     let root = job.root;
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
     let previews = Previews::of(root)?;
@@ -299,67 +339,72 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
         .cloned()
         .collect();
 
-    let mut shots = BTreeMap::new();
+    let mut shots = Vec::with_capacity(names.len());
     for name in &names {
-        let shot = Shot::load(&(job.shots_for)(name.app()), name).map_err(|e| e.to_string())?;
-        shots.insert(name.clone(), shot);
+        let path = (job.shots_for)(name.app()).join(name.file_name("json"));
+        let list = ElementList::load(&path).map_err(|e| e.to_string())?;
+        shots.push((name, list));
     }
-
-    let boards = job.out.join("boards");
-    let scales: render::Scales = shots
-        .iter()
-        .map(|(name, shot)| (name.clone(), shot.list.scale))
-        .collect();
-    match job.boards {
-        Boards::Draw => {
-            let design = DesignSystem::of(root, job.checker.folders).map_err(|e| e.to_string())?;
-            let hashes = render::hashes(
+    if let Pairs::Draw { checker, out } = &job.pairs {
+        let scales: render::Scales = shots
+            .iter()
+            .map(|(name, list)| ((*name).clone(), list.scale))
+            .collect();
+        let design = DesignSystem::of(root, checker.folders).map_err(|e| e.to_string())?;
+        let hashes = render::hashes(
+            root,
+            &scales,
+            &previews,
+            &design,
+            runtime.copy.sha256,
+            &checker.versions.boards,
+            job.settings,
+        )?;
+        render::Drawer {
+            tree: Tree {
                 root,
-                &scales,
-                &previews,
-                &design,
-                runtime.copy.sha256,
-                &job.checker.versions.boards,
-                job.settings,
-            )?;
-            render::Drawer {
-                tree: Tree {
-                    root,
-                    design: &design,
-                    runtime: runtime.copy.text,
-                },
-                settings: job.settings,
-                previews: &previews,
-                folders: job.checker.folders,
-            }
-            .boards_into(&hashes, &scales, &boards)?;
+                design: &design,
+                runtime: runtime.copy.text,
+            },
+            settings: job.settings,
+            previews: &previews,
+            folders: checker.folders,
         }
-        Boards::Drawn(folders) => take_drawn(folders, &scales, &boards)?,
+        .boards_into(&hashes, &scales, &out.join("boards"))?;
     }
     let mut checked = Vec::new();
-    for name in &names {
-        let list =
-            ElementList::load(&boards.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
-        let hash_path = boards.join(render::hash_file(name));
-        let hash_text = std::fs::read_to_string(&hash_path)
+    for (name, shot) in shots {
+        let shot_png = (job.shots_for)(name.app()).join(name.file_name("png"));
+        let (folder, analysis) = match &mut job.pairs {
+            Pairs::Draw { out, .. } => (out.join("boards"), None),
+            Pairs::Matched(results) => {
+                let (folder, result) = results.take(name)?;
+                (folder, Some(result))
+            }
+        };
+        let board =
+            ElementList::load(&folder.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
+        let hash_path = folder.join(render::hash_file(name));
+        let hash = std::fs::read_to_string(&hash_path)
             .map_err(|e| format!("cannot read {}: {e}", hash_path.display()))?;
-        let picture_file = boards.join(format!("{name}.png"));
-        let picture = Picture::load(&picture_file)?;
-        let mut pair = compare_pair(
-            name,
-            Drawn {
-                list,
-                picture,
-                png: picture_file,
-                hash: hash_text,
-            },
-            &shots[name],
-            (job.shots_for)(name.app()).join(name.file_name("png")),
-        );
+        let board_png = folder.join(format!("{name}.png"));
+        let analysis = match analysis {
+            Some(result) => result,
+            None => analyze(
+                name,
+                &board,
+                &Picture::load(&board_png)?,
+                &Shot {
+                    list: shot.clone(),
+                    picture: Picture::load(&shot_png)?,
+                },
+            ),
+        };
+        let mut pair = analysis.checked(name, board, board_png, hash, shot, shot_png);
         pair.against = match job.comparison {
             Comparison::Nothing => None,
             Comparison::Base => Some(Against::Base),
-            Comparison::Before(before) => Some(against(before, &pair, &shots[name])?),
+            Comparison::Before(before) => Some(against(before, &pair)?),
         };
         checked.push(pair);
     }
@@ -375,35 +420,6 @@ pub(crate) fn verify(job: &Verification) -> Result<Outcome, String> {
         failed: job.failed.to_vec(),
         components,
     })
-}
-
-/// Copies into <boards> the picture, element list and hash of each board of
-/// <scales> from the folder of <folders> that holds it, as the drawing
-/// program wrote them. Fails for a board that no folder holds, or that was
-/// drawn at another scale than its shot's: the run compares only pictures of
-/// one scale.
-fn take_drawn(folders: &[PathBuf], scales: &render::Scales, boards: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(boards)
-        .map_err(|e| format!("cannot prepare {}: {e}", boards.display()))?;
-    for (name, &scale) in scales {
-        let (folder, list) = drawn(folders, name)?;
-        if list.scale != scale {
-            return Err(format!(
-                "the board of {name} was drawn at {} pixels a point and its shot was taken at {scale}",
-                list.scale
-            ));
-        }
-        for file in [
-            format!("{name}.json"),
-            format!("{name}.png"),
-            render::hash_file(name),
-        ] {
-            let (from, to) = (folder.join(&file), boards.join(&file));
-            std::fs::copy(&from, &to)
-                .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))?;
-        }
-    }
-    Ok(())
 }
 
 /// The first of <folders>, the drawing program's folders, that holds the
@@ -431,8 +447,15 @@ pub(crate) fn drawn<'a>(
     Ok((folder, list))
 }
 
-/// Where <pair>, whose shot is <shot>, stands against the run <before>.
-fn against(before: &Before, pair: &Checked, shot: &Shot) -> Result<Against, String> {
+/// Where the pair stands against the reference. Read the shot pixels when a
+/// warning or a board change requires them.
+fn against(before: &Before, pair: &Checked) -> Result<Against, String> {
+    let shot = || {
+        Ok::<_, String>(Shot {
+            list: pair.shot.clone(),
+            picture: Picture::load(&pair.shot_png)?,
+        })
+    };
     let scene = pair.name.to_string();
     let (findings, warnings) = (pair.whats(), pair.warned_whats());
     Ok(match before.drawn(&scene) {
@@ -442,14 +465,14 @@ fn against(before: &Before, pair: &Checked, shot: &Shot) -> Result<Against, Stri
             let since = if pair.warnings.iter().any(Warning::reads_the_base_shot) {
                 let base = report::load_shot(report, &scene)?;
                 let picture = Picture::load(&pair.board_png)?;
-                since_base(&base, &picture, pair, shot)
+                since_base(&base, &picture, pair, &shot()?)
             } else {
                 SinceBase::default()
             };
             before.against(&scene, &findings, &warnings, Some(&since))
         }
         Some((_, report)) if keeps_shot(report, &scene)? => {
-            against_on_this_board(report, pair, shot)?
+            against_on_this_board(report, pair, &shot()?)?
         }
         Some(_) => before
             .against(&scene, &findings, &warnings, None)

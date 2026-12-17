@@ -22,6 +22,7 @@ mod lint;
 mod lists;
 mod log;
 mod names;
+mod pairs;
 mod recheck;
 mod render;
 mod report;
@@ -511,23 +512,24 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 taken.as_deref(),
                 |app| shots.join(&app.name),
             )?;
-            let outcome = verify::verify(&verify::Verification {
+            let outcome = verify::verify(verify::Verification {
                 root: &root,
                 settings: &settings,
-                checker,
                 names: &taken.names,
                 not_taken: &taken.not_taken,
                 failed: &taken.failed,
                 declared: &declared,
                 shots_for: &|app| shots.join(&app.name),
-                out: &shots,
+                pairs: verify::Pairs::Draw {
+                    checker,
+                    out: &shots,
+                },
                 comparison: match (&before, selection.base) {
                     (Some(_), true) => unreachable!("clap refuses --base with --before"),
                     (Some(before), false) => verify::Comparison::Before(before),
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
-                boards: verify::Boards::Draw,
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(checker, &taken.names, commit(&root)?, base, &outcome);
@@ -587,18 +589,16 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 capture::check_complete(&shots, app, &settings.apps, &wanted, &names)
                     .map_err(|e| e.to_string())?;
             }
-            let outcome = verify::verify(&verify::Verification {
+            let outcome = verify::verify(verify::Verification {
                 root: &root,
                 settings: &settings,
-                checker,
                 names: &names,
                 not_taken: &[],
                 failed: &[],
                 declared: &declared,
                 shots_for: &|_| shots.clone(),
-                out: &out,
+                pairs: verify::Pairs::Draw { checker, out: &out },
                 comparison: verify::Comparison::Nothing,
-                boards: verify::Boards::Draw,
             })?;
             let header = header(checker, &names, sha, None, &outcome);
             finish(&outcome, &header, &out)
