@@ -1,2 +1,2 @@
-# The Rust of the crates, which are all of this edition.
-edition = "2024"
+# Clippy takes each crate's edition from its rustc flags, so no setting here
+# names one; .bazelrc passes this file to every clippy run.
