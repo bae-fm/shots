@@ -4,26 +4,35 @@ rustdoc of the platform they run on, and cross-building one fails.
 diff --git a/rust/private/rustdoc_test.bzl b/rust/private/rustdoc_test.bzl
 --- a/rust/private/rustdoc_test.bzl
 +++ b/rust/private/rustdoc_test.bzl
-@@ -21,6 +21,18 @@
+@@ -21,6 +21,27 @@
  load("//rust/private:rustdoc.bzl", "rustdoc_compile_action")
  load("//rust/private:utils.bzl", "dedent", "find_toolchain", "transform_deps")
  
 +def _on_the_mac_impl(_settings, _attr):
-+    return {"@@//bazel/config:rust_exec": "macos"}
++    return {
++        "//command_line_option:extra_execution_platforms": [],
++        "@@//bazel/config:rust_exec": "macos",
++    }
 +
 +# A doc test compiles and runs its tests with the rustdoc of the platform it
 +# runs on, so it is built where rust_exec compiles on the Mac whatever the
-+# build's setting, and never cross-builds.
++# build's setting, and never cross-builds. It also drops the extra execution
++# platforms (the boxes' Linux): its tools, such as rules_rust's Cargo helpers,
++# run on the platform that the doc test does, and the Rust toolchains that
++# rust_exec=macos selects have none for Linux.
 +_on_the_mac = transition(
 +    implementation = _on_the_mac_impl,
 +    inputs = [],
-+    outputs = ["@@//bazel/config:rust_exec"],
++    outputs = [
++        "//command_line_option:extra_execution_platforms",
++        "@@//bazel/config:rust_exec",
++    ],
 +)
 +
  def _construct_writer_arguments(ctx, test_runner, opt_test_params, action):
      """Construct arguments and environment variables specific to `rustdoc_test_writer`.
  
-@@ -376,6 +388,7 @@
+@@ -376,6 +397,7 @@
              executable = True,
          ),
      },
