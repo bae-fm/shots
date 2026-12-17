@@ -20,7 +20,7 @@ use crate::before::Before;
 use crate::cli::Selection;
 use crate::names::Prefix;
 use crate::settings::Settings;
-use crate::{Checker, verify};
+use crate::{Checker, CheckerVersions, verify};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
@@ -88,10 +88,24 @@ pub const EXIT_CODE: &str = "exit-code";
 /// Runs `shots-compare <args>`; true when the step did its work, whatever the
 /// comparison found, after it printed why not.
 pub fn main(args: &[String]) -> bool {
+    let done = (|| {
+        let root = std::env::current_dir()
+            .map_err(|e| format!("cannot read the working directory: {e}"))?;
+        run(&root, &crate::own_versions()?, args)
+    })();
+    done.map(|()| true).unwrap_or_else(|message| {
+        crate::log::note(message);
+        false
+    })
+}
+
+/// Runs the comparison step with the checkout and checker versions supplied
+/// by the caller.
+pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(), String> {
     let cli =
         Cli::parse_from(std::iter::once("shots-compare").chain(args.iter().map(String::as_str)));
-    let done = match cli.step {
-        Step::Recheck { report, into } => recheck(&report, &into),
+    match cli.step {
+        Step::Recheck { report, into } => recheck(&report, &into, &versions.comparison),
         Step::Compare {
             app,
             prefix,
@@ -104,35 +118,34 @@ pub fn main(args: &[String]) -> bool {
             commit,
             volume,
             into,
-        } => compare(&Comparing {
-            selection: Selection {
-                apps: vec![app],
-                prefixes: vec![prefix],
-                windows,
-                base: false,
+        } => compare(
+            root,
+            versions,
+            &Comparing {
+                selection: Selection {
+                    apps: vec![app],
+                    prefixes: vec![prefix],
+                    windows,
+                    base: false,
+                },
+                taken: &taken,
+                boards: &boards,
+                before: match (before_findings, before_report, empty_before) {
+                    (Some(findings), Some(report), None) => Base::Run { findings, report },
+                    (None, None, Some(commit)) => Base::Empty(commit),
+                    (None, None, None) => Base::Nothing,
+                    _ => unreachable!("clap refuses any other set of the base's flags"),
+                },
+                commit,
+                volume: &volume,
+                into: &into,
             },
-            taken: &taken,
-            boards: &boards,
-            before: match (before_findings, before_report, empty_before) {
-                (Some(findings), Some(report), None) => Base::Run { findings, report },
-                (None, None, Some(commit)) => Base::Empty(commit),
-                (None, None, None) => Base::Nothing,
-                _ => unreachable!("clap refuses any other set of the base's flags"),
-            },
-            commit,
-            volume: &volume,
-            into: &into,
-        }),
-    };
-    done.map(|()| true).unwrap_or_else(|message| {
-        crate::log::note(message);
-        false
-    })
+        ),
+    }
 }
 
-fn recheck(report: &Path, into: &Path) -> Result<(), String> {
-    let versions = crate::own_versions()?;
-    let text = crate::recheck::findings_file(report, &versions.comparison)?;
+fn recheck(report: &Path, into: &Path, version: &str) -> Result<(), String> {
+    let text = crate::recheck::findings_file(report, version)?;
     std::fs::write(into, text).map_err(|e| format!("cannot write {}: {e}", into.display()))
 }
 
@@ -157,17 +170,14 @@ struct Comparing<'a> {
     into: &'a Path,
 }
 
-fn compare(job: &Comparing) -> Result<(), String> {
-    let root =
-        std::env::current_dir().map_err(|e| format!("cannot read the working directory: {e}"))?;
-    let versions = crate::own_versions()?;
+fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(), String> {
     let folders = crate::draw_program::folders(job.volume);
     let checker = Checker {
-        versions: &versions,
+        versions,
         folders: &folders,
     };
-    let settings = Settings::load(&root).map_err(|e| e.to_string())?;
-    let declared = crate::declared::read(&root, &settings.declared).map_err(|e| e.to_string())?;
+    let settings = Settings::load(root).map_err(|e| e.to_string())?;
+    let declared = crate::declared::read(root, &settings.declared).map_err(|e| e.to_string())?;
     let before = match &job.before {
         Base::Run { findings, report } => Some(Before::load_with_pictures(
             findings,
@@ -182,7 +192,7 @@ fn compare(job: &Comparing) -> Result<(), String> {
     let scratch = tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
     let shots = scratch.path().join("shots");
     let taken = crate::capture(
-        &root,
+        root,
         &checker,
         &settings,
         &declared,
@@ -191,7 +201,7 @@ fn compare(job: &Comparing) -> Result<(), String> {
         |app| shots.join(&app.name),
     )?;
     let outcome = verify::verify(&verify::Verification {
-        root: &root,
+        root,
         settings: &settings,
         checker: &checker,
         names: &taken.names,

@@ -12,11 +12,13 @@ use crate::names::{App, Name, NameError, Platform};
 use crate::report::{board_list, board_picture, load_shot, shot_picture};
 use crate::shots::{ElementList, Picture};
 use crate::verify::{self, Drawn, Outcome};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The parts of the report's findings.json that name what to compare.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ReportInputs {
     /// The capture version of the checker that made the report's pictures,
     /// which a comparison again leaves as it is.
@@ -32,6 +34,79 @@ pub struct ReportInputs {
     problems: usize,
     /// The scenes that fail the run (findings_file.rs `File::failing`).
     failing: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct RecheckReport {
+    #[serde(flatten)]
+    inputs: ReportInputs,
+    // Forward fields the pinned checker will read or reject.
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+/// Stages the selected pairs of a complete CI report as inputs to recheck.
+/// The pairs share files with the source. Recheck supplies the comparison
+/// version, elements seen and findings for the subset.
+pub fn stage_reference(
+    from: &Path,
+    into: &Path,
+    selected: &BTreeSet<String>,
+) -> Result<(), String> {
+    let source = from.join(FILE);
+    let bytes =
+        std::fs::read(&source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+    let mut report: RecheckReport = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+    let inputs = &mut report.inputs;
+    inputs.scenes.retain(|scene| selected.contains(scene));
+    let paired: BTreeSet<_> = inputs.scenes.iter().collect();
+    inputs.boards.retain(|scene, _| paired.contains(scene));
+    inputs.failing.retain(|scene| selected.contains(scene));
+    // CI reference selection excludes reports with failed captures.
+    for key in ["version", "seen", "findings"] {
+        report.other.remove(key);
+    }
+    if let Some(sizes) = report.other.get_mut("sizes").and_then(Value::as_object_mut) {
+        sizes.retain(|scene, _| paired.contains(scene));
+    }
+    if let Some(components) = report
+        .other
+        .get_mut("components")
+        .and_then(Value::as_array_mut)
+    {
+        components.retain_mut(|component| {
+            let Some(rows) = component.get_mut("rows").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            rows.retain(|row| row.as_str().is_none_or(|scene| selected.contains(scene)));
+            !rows.is_empty()
+        });
+    }
+
+    std::fs::create_dir_all(into).map_err(|e| format!("cannot create {}: {e}", into.display()))?;
+    if !inputs.scenes.is_empty() {
+        let pictures = into.join("img");
+        std::fs::create_dir(&pictures)
+            .map_err(|e| format!("cannot create {}: {e}", pictures.display()))?;
+    }
+    for scene in &inputs.scenes {
+        for file in ReportInputs::pair_files(scene) {
+            let source = from.join(&file);
+            let target = into.join(file);
+            std::fs::hard_link(&source, &target).map_err(|e| {
+                format!(
+                    "cannot link {} to {}: {e}",
+                    source.display(),
+                    target.display()
+                )
+            })?;
+        }
+    }
+    let target = into.join(FILE);
+    let bytes = serde_json::to_vec(&report)
+        .map_err(|e| format!("cannot serialize {}: {e}", target.display()))?;
+    std::fs::write(&target, bytes).map_err(|e| format!("cannot write {}: {e}", target.display()))
 }
 
 impl ReportInputs {
