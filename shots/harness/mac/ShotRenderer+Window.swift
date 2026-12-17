@@ -540,18 +540,29 @@ extension ShotRenderer {
                 notice.listen { moved.withLock { $0 = true } }
             }
         defer { for listener in listeners { listener.stop() } }
-        let result: Result<Data, WindowNotDrawn>
+        let result: Result<Data, any Error>
         do {
             result = .success(try await capture(size))
-        }
-        catch let missing as WindowNotDrawn {
-            result = .failure(missing)
         }
         catch is Wait.TimedOut {
             throw ShotError.sceneNeverSettled(
                 scene.id,
                 waitingFor: "the window server to capture the scene"
             )
+        }
+        catch {
+            // A move can leave the server without the window, its frame
+            // or a valid crop. Other failures stand even if the window moved.
+            switch error {
+            case is WindowNotDrawn, ShotError.windowNotListed,
+                ShotError.windowNotShared:
+                result = .failure(error)
+            case let stream as SCStreamError
+            where stream.code == .invalidParameter:
+                result = .failure(stream)
+            default:
+                throw error
+            }
         }
         try checkPlacement(
             window,
