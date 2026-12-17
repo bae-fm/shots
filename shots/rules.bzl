@@ -15,12 +15,12 @@ _MAC = "mac"
 
 _EXEC_GROUPS = {_MAC: exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])}
 
-# The design system's bundler runs the Mac's python3 (scripts/boards).
+# The design system's bundler runs the Mac's python3 (boards).
 _ENV = {"PATH": "/usr/bin:/bin"}
 
 def _program(name):
     return attr.label(
-        default = Label("//scripts/shots:" + name),
+        default = Label("//shots:" + name),
         executable = True,
         cfg = config.exec(_MAC),
     )

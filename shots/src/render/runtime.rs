@@ -21,8 +21,8 @@ pub(crate) use boards::runtime::RECORD as LIVE_RECORD;
 fn refresh(canvas: &str) -> String {
     format!(
         "To add the copy: read artifact-type/dc-runtime.js of {canvas} with the Artifact tool \
-(action read), save it in agent-instructions as scripts/boards/runtime/<its sha256>.js, add its \
-entry to COPIES in scripts/boards/src/runtime.rs, and install builds."
+(action read), save it in the shots repo as boards/runtime/<its sha256>.js, add its \
+entry to COPIES in boards/src/runtime.rs, and land it in the shots repo."
     )
 }
 

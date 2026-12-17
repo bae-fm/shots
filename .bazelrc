@@ -1,0 +1,100 @@
+# Every output, cache and install lives on the build volume, never in the
+# checkout or the home folder. One output root serves every checkout: Bazel
+# names each checkout's output base by its path.
+startup --output_user_root=/Volumes/Builds/bazel/root
+
+common --repository_cache=/Volumes/Builds/bazel/repo-cache
+# A py_test's runfiles hold no __init__.py but the ones its sources name: a
+# generated one would be a file in the folders the tests read.
+common --incompatible_default_to_explicit_init_py
+# rules_lint's modules report their use to Aspect unless told not to.
+common --repo_env=ASPECT_TOOLS_TELEMETRY=-all
+# No bazel-* links in the checkout.
+common --experimental_convenience_symlinks=ignore
+
+# Actions see a fixed PATH and no other variable of the caller's shell, so
+# their keys are the same in every folder and on every machine.
+build --incompatible_strict_action_env
+build --macos_cpus=arm64
+build --macos_minimum_os=15.0
+build --host_macos_minimum_os=15.0
+build --compilation_mode=dbg
+
+# As bae's and coven's .bazelrc: every third-party crate at opt-level 3 with
+# debug assertions on, and line tables for debug info, so the three repos'
+# builds of the same crate share their cached results.
+build --@rules_rust//rust/settings:per_crate_rustc_flag=external/rules_rust++crate+crates__@-Copt-level=3
+build --@rules_rust//rust/settings:per_crate_rustc_flag=external/rules_rust++crate+crates__@-Cdebug-assertions=on
+build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
+
+test --test_output=errors
+
+# Every action runs on the NativeLink service, which is also the one cache
+# that every checkout on either Mac shares (/Volumes/Builds/nativelink/CLIENT.md;
+# scripts/builds/nativelink installs it). No local disk cache: it would keep a
+# second copy of every output.
+common --config=remote
+common:remote --remote_executor=grpc://127.0.0.1:50051
+common:remote --remote_instance_name=main
+common:remote --remote_default_exec_properties=OSFamily=macos
+common:remote --remote_default_exec_properties=cpu_arch=arm64
+common:remote --remote_default_exec_properties=cpu_count=1
+common:remote --remote_default_exec_properties=pool=main
+# A call waits for an action at most 40 minutes: the longest action in 164k of
+# NativeLink's actions.log (2026-12-10 on) took 18 minutes, and the longest wait
+# in the queue for a busy worker was 2.6 minutes. A step that no worker can
+# run fails at once instead (builds bazel, stall.rs).
+common:remote --remote_timeout=2400
+# A build waits out a restart of the server: Bazel calls again for about four
+# minutes. Its defaults give up after about three seconds.
+common:remote --remote_retries=30
+common:remote --remote_retry_max_delay=10s
+common:remote --remote_max_connections=8
+common:remote --jobs=64
+common:remote --remote_local_fallback=false
+common:remote --spawn_strategy=remote
+
+# install.sh on a new Mac, where no NativeLink service runs yet: every action
+# runs on this Mac.
+common:bootstrap --remote_executor=
+common:bootstrap --spawn_strategy=sandboxed,local
+
+# Every build and test runs on a box each step that can run there (builds bazel
+# adds this config, whether or not a box is connected), for the target it
+# builds for. Linux comes first, so the box compiles the Rust. A step that needs
+# macOS, such as a link of builds' Mac binary or a build script that compiles C
+# for the Mac, stays on the Macs. builds bazel adds this config to no `run`
+# without --config=check, so what such a run builds compiles on the Macs.
+build:box --//bazel/config:rust_exec=linux
+# The platform the boxes' workers have. MODULE.bazel registers the same
+# platform.
+build:box --extra_execution_platforms=//bazel/platforms:linux_x86_64
+
+# A build script runs where its C toolchain does, which may be a platform that
+# no registered Rust toolchain accepts (the Mac, under rust_exec=linux), so this
+# names the rustc and cargo it runs: those of the platform it runs on.
+build --@rules_rust//cargo/settings:run_rust_toolchain=//bazel/config:run_rust_toolchain
+# --incompatible_auto_exec_groups stays off: with it on, the default exec group
+# would resolve no toolchain, and Bazel would build proc macros for the host
+# platform, the Mac, which rustc on Linux cannot load.
+
+# Landing and CI checks: clippy over
+# every Rust target, with clippy.toml and warnings denied, shellcheck over
+# every shell script, and the tests tagged `check`.
+build:check --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
+build:check --aspects=//bazel:lint.bzl%shellcheck
+build:check --output_groups=+clippy_checks,+rules_lint_human
+# The lints' settings apply to every command, not only to the checks: only the
+# lint aspects read them, and a setting that differs from the last command's
+# makes Bazel analyze the whole build again.
+build --@aspect_rules_lint//lint:fail_on_violation
+build --@rules_rust//rust/settings:clippy.toml=//:clippy.toml
+build --@rules_rust//rust/settings:clippy_flag=-Dwarnings
+test:check --test_tag_filters=check
+
+# A Rust test's binary runs through its test target (bazel/rust_test.bzl).
+test --test_tag_filters=-in-process
+
+# Xcode's strip leaves the proc macros this Rust release strips unloadable
+# ("mis-aligned LINKEDIT string pool"), so they keep their symbols.
+build --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cstrip=none

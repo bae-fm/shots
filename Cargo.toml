@@ -1,0 +1,8 @@
+# One cargo workspace for the shots checker and the library it is built with,
+# so that cargo and Bazel resolve every crate from one Cargo.lock.
+[workspace]
+resolver = "3"
+members = ["boards", "shots"]
+
+[profile.release]
+debug = "line-tables-only"

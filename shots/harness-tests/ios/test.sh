@@ -3,7 +3,7 @@
 # is in BUILDS_SIMULATOR. builds holds this Mac's simulator lock and sets the
 # variable:
 #
-#   builds simulator run -- scripts/shots/harness-tests/ios/test.sh
+#   builds simulator run -- shots/harness-tests/ios/test.sh
 #
 # The project is generated from project.yml into .build, with Xcode's derived
 # data beside it.

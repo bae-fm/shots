@@ -7,7 +7,7 @@ anything in the folder changes.
 
 An app repo declares it once in its MODULE.bazel:
 
-    shots_take = use_repo_rule("@agent_instructions//scripts/shots:take.bzl", "shots_take")
+    shots_take = use_repo_rule("@shots//shots:take.bzl", "shots_take")
     shots_take(name = "shots_take")
 
 With no take, the repository declares no target.

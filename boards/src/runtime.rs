@@ -1,6 +1,6 @@
 //! The copies of the claude.ai canvas runtime (`artifact-type/dc-runtime.js`
 //! of a canvas) that boards are drawn with, kept by sha256 in
-//! `scripts/boards/runtime/<sha256>.js`. Each repo that publishes a canvas
+//! `boards/runtime/<sha256>.js` of the shots repo. Each repo that publishes a canvas
 //! records the sha256 of the runtime its canvas was last published with in
 //! `design/mocks/runtime.toml`, and its boards are drawn with that copy; a
 //! repo that publishes no canvas has its boards drawn with the newest copy.
@@ -78,9 +78,9 @@ pub fn newest() -> &'static RuntimeCopy {
         .expect("there is a runtime copy")
 }
 
-/// The file in agent-instructions that holds the copy with <sha256>.
+/// The file in the shots repo that holds the copy with <sha256>.
 pub fn copy_file(sha256: &str) -> String {
-    format!("scripts/boards/runtime/{sha256}.js")
+    format!("boards/runtime/{sha256}.js")
 }
 
 #[cfg(test)]

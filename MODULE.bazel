@@ -1,0 +1,277 @@
+"""The shots checker, the boards library it is built with, the shots harness
+sources and the Bazel rules that an app repo's shots run through, built by
+Bazel."""
+
+module(name = "shots")
+
+bazel_dep(name = "apple_support", version = "2.13.0")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_shell", version = "0.6.1")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "toolchains_llvm", version = "1.14.0", dev_dependency = True)
+bazel_dep(name = "rules_java", version = "9.3.0", dev_dependency = True)
+bazel_dep(name = "aspect_rules_lint", version = "2.9.1", dev_dependency = True)
+
+# rules_lint's dependencies ask for a rules_go that uses CcInfo, which Bazel 9
+# removed; this version no longer does.
+bazel_dep(name = "rules_go", version = "0.65.0", dev_dependency = True)
+
+# A hermetic Python for the BUILD generator, the formatter's program and the
+# test runner.
+python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
+python.toolchain(
+    is_default = True,
+    python_version = "3.13",
+)
+
+# The Xcode cc toolchain: cc-built dependencies and rustc's linker go through
+# it, against the SDK of the Xcode xcode-select names.
+apple_cc_configure = use_extension("@apple_support//crosstool:setup.bzl", "apple_cc_configure_extension", dev_dependency = True)
+use_repo(apple_cc_configure, "local_config_apple_cc", "local_config_apple_cc_toolchains")
+
+register_toolchains("@local_config_apple_cc_toolchains//:all", dev_dependency = True)
+
+# The Mac first, since a step runs on the first platform that has its toolchains:
+# Linux then takes only the steps whose Rust toolchain runs nowhere else, which
+# is every compile under //bazel/config:rust_exec=linux. The Linux platform is
+# the one the `box` config selects with --extra_execution_platforms (.bazelrc),
+# and is registered here too, because the tools a build runs (the exec
+# configuration) see only the registered platforms: change the two together when
+# the boxes' CPU changes. The host platform goes by the label Bazel itself
+# appends it under: by another, Bazel lists it twice and crashes.
+register_execution_platforms(
+    "@bazel_tools//tools:host_platform",
+    "//bazel/platforms:linux_x86_64",
+    dev_dependency = True,
+)
+
+# The C toolchain for Linux targets, which Xcode's is not for: clang and lld
+# that run on the cloud boxes' x86-64 Linux, against a pinned Debian sysroot, to
+# link what compiles there (proc macros) and what builds for Linux. No C
+# toolchain for Linux runs on a Mac, so every C step of a Linux target runs on
+# a box, and Xcode's stays the one toolchain for Apple targets.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Chromium's bullseye amd64 sysroot, which its server names by checksum.
+http_archive(
+    name = "linux_x86_64_sysroot",
+    dev_dependency = True,
+    # The systemd units, which nothing compiles or links against, have names
+    # that are no Bazel labels (they hold a backslash).
+    build_file_content = """filegroup(
+    name = "sysroot",
+    srcs = glob(
+        ["*/**"],
+        exclude = ["lib/systemd/**"],
+    ),
+    visibility = ["//visibility:public"],
+)""",
+    sha256 = "f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e",
+    type = "tar.xz",
+    url = "https://commondatastorage.googleapis.com/chrome-linux-sysroot/f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e",
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm", dev_dependency = True)
+
+llvm.toolchain(
+    name = "llvm_linux_x86_64",
+    distribution = "LLVM-22.1.8-Linux-X64.tar.xz",
+    exec_arch = "x86_64",
+    exec_os = "linux",
+    llvm_version = "22.1.8",
+    # The sysroot has libstdc++.so and no libstdc++.a, which the toolchain's
+    # default links.
+    stdlib = {"linux-x86_64": "dynamic-stdc++"},
+)
+
+llvm.sysroot(
+    name = "llvm_linux_x86_64",
+    label = "@linux_x86_64_sysroot//:sysroot",
+    targets = ["linux-x86_64"],
+)
+
+use_repo(llvm, "llvm_linux_x86_64")
+
+register_toolchains(
+    "@llvm_linux_x86_64//:cc-toolchain-x86_64-linux",
+    dev_dependency = True,
+)
+
+# A crate may compile on a platform other than the one that links it and runs
+# its build script. The patch gives each its own exec group, and records rustc's
+# link where the compiling platform has no C toolchain for the target. A second
+# patch builds each doc test on the Mac, where it runs, and a third (also in
+# bae) gives a compile that does not link only the files it reads.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = [
+        "//bazel/patches:rules_rust-exec-groups.patch",
+        "//bazel/patches:rules_rust-doc-tests-run-on-the-mac.patch",
+        "//bazel/patches:rules_rust-compiles-stage-what-they-read.patch",
+    ],
+)
+
+# rust-toolchain.toml's channel, pinned by checksum.
+RUST_SHA256S = {
+    "cargo-1.100.1-aarch64-apple-darwin.tar.xz": "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f",
+    "cargo-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "c1996df187de68a3b637a211424ad17988c78eed483199067333081f38989ee9",
+    "clippy-1.100.1-aarch64-apple-darwin.tar.xz": "0eb73a6b5b7c6cbf44da39f0da017b23442a500b4ba565ea880af48df10bde82",
+    "clippy-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "36a39a923464d01444ec50b61704abbeefff2f226ad1b0b12e3081f6852aad9c",
+    "llvm-tools-1.100.1-aarch64-apple-darwin.tar.xz": "82033b7ab7a1dfbf4a34e7520cc8d1c743561db5ddd26b0c555bf624dc30790f",
+    "llvm-tools-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "9d5ffafd47bbdc409ec6e8ae7c8ed12f9b056da495d4af9d1d0ebd9f7e6ca9fa",
+    "rust-std-1.100.1-aarch64-apple-darwin.tar.xz": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84",
+    "rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "0d3133492cb063e54073458f05dc59d7ec05a944f6942f47854b6aef74b6ec26",
+    "rustc-1.100.1-aarch64-apple-darwin.tar.xz": "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201",
+    "rustc-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "1c195c642704e29d908f784e4df6b3fd90bc792f8ac8a1b222b1dfa36c8f9e40",
+    "rustfmt-1.100.1-aarch64-apple-darwin.tar.xz": "714c9d5f41eaaaf4b436b0880eec137a19daf98966514eeba435fdb040ea18e1",
+    "rustfmt-1.100.1-aarch64-unknown-linux-gnu.tar.xz": "c6a64e6b7fd254fb1aa30c64dc41df583f55a3366f42831b1a2d3103701eeea4",
+    "cargo-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638",
+    "clippy-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "b52b5e99cefde12a46f861c39f335a4fc441e5c56bddf1f4884536ebf29a6fd7",
+    "llvm-tools-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "0b5daa0ac9606041741552495a5bd8824623afe723a05d7f5deb657264c696bd",
+    "rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1",
+    "rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e",
+    "rustfmt-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "26c96dbf9253c9be9c340233d91ca9e385095335fd8a97a2698373e188620461",
+}
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
+
+# Registers rustfmt and rust-analyzer; each repository_set below takes the place
+# of the toolchain this would register for its execution platform.
+rust.toolchain(
+    edition = "2024",
+    # rustfmt from the same release, not rules_rust's default nightly, so
+    # //:format and the format test format as rust-toolchain.toml's does.
+    rustfmt_version = "1.100.1",
+    sha256s = RUST_SHA256S,
+    versions = ["1.100.1"],
+)
+
+# The compilers, one set for each platform that compiles, and each selected by
+# //bazel/config:rust_exec. A set's name is rules_rust's own for its platform,
+# which is what makes it the replacement. Each builds for both targets: a set
+# takes its settings from its first call, and each later one adds a target.
+# Every call names its target's constraints, which rules_rust otherwise leaves
+# empty, so a toolchain would serve any target.
+[
+    rust.repository_set(
+        name = name,
+        edition = "2024",
+        exec_compatible_with = exec_compatible_with,
+        exec_triple = exec_triple,
+        rustfmt_version = "1.100.1",
+        sha256s = RUST_SHA256S,
+        target_compatible_with = [
+            "@platforms//os:osx",
+            "@platforms//cpu:aarch64",
+        ],
+        target_settings = [target_setting],
+        target_triple = "aarch64-apple-darwin",
+        versions = ["1.100.1"],
+    )
+    for name, exec_triple, exec_compatible_with, target_setting in [
+        (
+            "rust_macos_aarch64",
+            "aarch64-apple-darwin",
+            [],
+            "@@//bazel/config:rust_exec_macos",
+        ),
+        (
+            "rust_linux_aarch64",
+            "aarch64-unknown-linux-gnu",
+            [
+                "@platforms//os:linux",
+                "@platforms//cpu:aarch64",
+            ],
+            "@@//bazel/config:rust_exec_linux",
+        ),
+        (
+            "rust_linux_x86_64",
+            "x86_64-unknown-linux-gnu",
+            [
+                "@platforms//os:linux",
+                "@platforms//cpu:x86_64",
+            ],
+            "@@//bazel/config:rust_exec_linux",
+        ),
+    ]
+]
+
+rust.repository_set(
+    name = "rust_linux_aarch64",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    target_triple = "aarch64-unknown-linux-gnu",
+)
+
+# The cloud boxes' x86-64 Linux, a target of the Linux compilers alone: no Mac
+# compiles for Linux.
+[
+    rust.repository_set(
+        name = name,
+        target_compatible_with = [
+            "@platforms//os:linux",
+            "@platforms//cpu:x86_64",
+        ],
+        target_triple = "x86_64-unknown-linux-gnu",
+    )
+    for name in [
+        "rust_linux_aarch64",
+        "rust_linux_x86_64",
+    ]
+]
+
+use_repo(
+    rust,
+    "rust_linux_aarch64__aarch64-unknown-linux-gnu__stable_tools",
+    "rust_linux_x86_64__x86_64-unknown-linux-gnu__stable_tools",
+    "rust_macos_aarch64__aarch64-apple-darwin__stable_tools",
+    "rust_toolchains",
+)
+
+register_toolchains(
+    "@rust_toolchains//:all",
+    dev_dependency = True,
+)
+
+# Every third-party crate, from Cargo.lock (the BUILD generator writes the
+# call).
+include("//bazel:crates.MODULE.bazel")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+# coven's BUILD generator, which writes this workspace's Bazel files from its
+# Cargo manifests (//:format runs it).
+http_file(
+    name = "bazel_build_gen",
+    dev_dependency = True,
+    downloaded_file_path = "gen.py",
+    sha256 = "3a2e7b966f5473dd351a8e025461c0483a9f9ac78d387d915a1596f03a1309a0",
+    url = "https://raw.githubusercontent.com/bae-fm/coven/c2a2a331e68ef5a18786fb0befcb50abc35b4b14/tools/bazel-build-gen/gen.py",
+)
+
+# The JDK that runs ktlint.
+java_toolchains = use_extension("@rules_java//java:extensions.bzl", "toolchains", dev_dependency = True)
+use_repo(java_toolchains, "remotejdk17_macos_aarch64")
+
+http_file(
+    name = "ktlint",
+    dev_dependency = True,
+    executable = True,
+    sha256 = "a3fd620207d5c40da6ca789b95e7f823c54e854b7fade7f613e91096a3706d75",
+    url = "https://github.com/pinterest/ktlint/releases/download/1.8.0/ktlint",
+)
+
+http_archive(
+    name = "shellcheck",
+    build_file_content = """exports_files(["shellcheck"], visibility = ["//visibility:public"])""",
+    dev_dependency = True,
+    sha256 = "56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79",
+    strip_prefix = "shellcheck-v0.11.0",
+    url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz",
+)
