@@ -3,7 +3,8 @@
 //! workflow). It runs the code `builds shots <command>` runs (`main` in
 //! lib.rs); only what builds gives the checker differs: the versions are
 //! those of this program's executable (`own_versions`), and the folders are
-//! under a volume folder that the environment names.
+//! those of the drawing program (`draw_program::folders`) under a volume
+//! folder that the environment names.
 
 use crate::{Checker, command, own_versions};
 use std::path::PathBuf;
@@ -24,21 +25,12 @@ fn volume() -> Result<PathBuf, String> {
     Ok(PathBuf::from(home).join(".cache").join("shots"))
 }
 
-/// The folders the checker uses under <volume>: its cache, as builds gives it,
-/// and Terminal.app's SF Mono files on a host that has them.
-fn folders(volume: PathBuf) -> boards::Folders {
-    let fonts = PathBuf::from(boards::fonts::TERMINAL_FONTS);
-    boards::Folders {
-        cache: volume.join("caches").join("builds-shots"),
-        fonts: fonts.is_dir().then_some(fonts),
-        volume,
-    }
-}
-
 /// Runs the checker's command that <args> name, as `builds shots <args>` does.
 /// Returns whether it passed, after it printed why not.
 pub fn main(args: &[String]) -> bool {
-    let setup = volume().and_then(|volume| Ok((own_versions()?, folders(volume))));
+    let setup = volume().and_then(|volume| {
+        Ok((own_versions()?, crate::draw_program::folders(&volume)))
+    });
     match setup {
         Ok((versions, folders)) => command(
             "shots-checker",
