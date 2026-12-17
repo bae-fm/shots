@@ -94,6 +94,19 @@ pub(crate) enum Finding {
     },
 }
 
+impl Finding {
+    /// The board and shot entries this finding names.
+    pub(crate) fn entries(&self) -> (Option<&Entry>, Option<&Entry>) {
+        match self {
+            Self::Missing(board) => (Some(board), None),
+            Self::Extra(shot) => (None, Some(shot)),
+            Self::OutOfOrder { board, shot }
+            | Self::RoleDiffers { board, shot }
+            | Self::StateDiffers { board, shot, .. } => (Some(board), Some(shot)),
+        }
+    }
+}
+
 /// The outcome of comparing two lists.
 #[derive(Debug)]
 pub(crate) struct Comparison {

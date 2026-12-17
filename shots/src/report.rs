@@ -85,34 +85,31 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
         bounds: pair.shot.elements[index].bounds,
         sentence: sentence.to_string(),
     };
-    for finding in &pair.findings {
+    for finding in &pair.analysis.findings {
         let sentence = finding.sentence();
-        match finding {
-            Finding::Missing(e) => board.push(on_board(e.index, "missing", &sentence)),
-            Finding::Extra(e) => shot.push(on_shot(e.index, "extra", &sentence)),
-            Finding::OutOfOrder { board: b, shot: s } => {
-                board.push(on_board(b.index, "order", &sentence));
-                shot.push(on_shot(s.index, "order", &sentence));
-            }
-            Finding::RoleDiffers { board: b, shot: s } => {
-                board.push(on_board(b.index, "role", &sentence));
-                shot.push(on_shot(s.index, "role", &sentence));
-            }
-            Finding::StateDiffers {
-                board: b, shot: s, ..
-            } => {
-                board.push(on_board(b.index, "state", &sentence));
-                shot.push(on_shot(s.index, "state", &sentence));
-            }
+        let class = match finding {
+            Finding::Missing(_) => "missing",
+            Finding::Extra(_) => "extra",
+            Finding::OutOfOrder { .. } => "order",
+            Finding::RoleDiffers { .. } => "role",
+            Finding::StateDiffers { .. } => "state",
+        };
+        let (b, s) = finding.entries();
+        if let Some(entry) = b {
+            board.push(on_board(entry.index, class, &sentence));
+        }
+        if let Some(entry) = s {
+            shot.push(on_shot(entry.index, class, &sentence));
         }
     }
     let partner = |index: usize| {
-        pair.pairs
+        pair.analysis
+            .pairs
             .iter()
             .find(|(b, _)| *b == index)
             .map(|(_, s)| *s)
     };
-    for warning in &pair.warnings {
+    for warning in &pair.analysis.warnings {
         let sentence = warning.sentence();
         match warning {
             Warning::Region { bounds, .. } => {
@@ -124,8 +121,8 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
                 shot.push(Mark {
                     class: "region",
                     bounds: crate::shots::Bounds {
-                        x: bounds.x + pair.offset.0,
-                        y: bounds.y + pair.offset.1,
+                        x: bounds.x + pair.analysis.offset.0,
+                        y: bounds.y + pair.analysis.offset.1,
                         ..*bounds
                     },
                     sentence,
@@ -178,7 +175,8 @@ fn checked_row(pair: &Checked) -> String {
     html.push_str("</h3>");
     for (items, class) in [
         (
-            pair.findings
+            pair.analysis
+                .findings
                 .iter()
                 .map(Finding::sentence)
                 .collect::<Vec<_>>(),
@@ -191,7 +189,8 @@ fn checked_row(pair: &Checked) -> String {
             "findings",
         ),
         (
-            pair.warnings
+            pair.analysis
+                .warnings
                 .iter()
                 .enumerate()
                 .filter(|(at, _)| !pair.warning_is_new(*at))
@@ -247,7 +246,7 @@ figure{margin:0}figcaption{color:var(--muted)}.frame{position:relative;max-width
 /// Whether the report lists the pair under its failures: it has findings,
 /// or a new warning fails it.
 fn in_failures(pair: &Checked) -> bool {
-    !pair.findings.is_empty() || Outcome::gated(pair)
+    !pair.analysis.findings.is_empty() || Outcome::gated(pair)
 }
 
 /// The report page. Its pictures are named by [`board_picture`] and
@@ -257,12 +256,12 @@ pub(crate) fn page(outcome: &Outcome, header: &Header) -> String {
     let warned: Vec<&Checked> = outcome
         .checked
         .iter()
-        .filter(|c| !in_failures(c) && !c.warnings.is_empty())
+        .filter(|c| !in_failures(c) && !c.analysis.warnings.is_empty())
         .collect();
     let clean: Vec<&Checked> = outcome
         .checked
         .iter()
-        .filter(|c| c.findings.is_empty() && c.warnings.is_empty())
+        .filter(|c| c.analysis.findings.is_empty() && c.analysis.warnings.is_empty())
         .collect();
     let mut html = String::from("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
@@ -380,7 +379,7 @@ pub(crate) fn summary(outcome: &Outcome, header: &Header) -> String {
     let warned = outcome
         .checked
         .iter()
-        .filter(|c| !in_failures(c) && !c.warnings.is_empty())
+        .filter(|c| !in_failures(c) && !c.analysis.warnings.is_empty())
         .count();
     let confirmed = outcome.checked.len() - failing - warned;
     let mut text = format!("## Shots against boards\n\nCommit `{}`", header.commit);
@@ -411,7 +410,7 @@ pub(crate) fn summary(outcome: &Outcome, header: &Header) -> String {
         }
         for pair in outcome.checked.iter().filter(|c| in_failures(c)) {
             let note = crate::verify::mark(pair.against.as_ref());
-            for finding in &pair.findings {
+            for finding in &pair.analysis.findings {
                 putln!(text, "- `{}`{note}: {}", pair.name, finding.sentence());
             }
             for warning in pair.new_warnings() {

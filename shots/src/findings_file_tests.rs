@@ -31,14 +31,16 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
     board.elements[2].component = Some("MacRow".to_string());
     Checked {
         name: Name::parse(name, &Apps::default()).unwrap(),
-        findings,
-        warnings,
+        analysis: crate::verify::Analysis {
+            seen: crate::shots::tests::list_seen(),
+            pairs: Vec::new(),
+            offset: (0.0, 0.0),
+            findings,
+            warnings,
+        },
         against: None,
         board,
         shot: ElementList::parse(LIST).unwrap(),
-        seen: crate::shots::tests::list_seen(),
-        pairs: Vec::new(),
-        offset: (0.0, 0.0),
         board_png: "board.png".into(),
         board_hash: format!("hash-of-{name}"),
         shot_png: "shot.png".into(),

@@ -280,19 +280,19 @@ fn a_run_records_the_elements_as_the_comparison_read_them() {
 }
 
 /// Compares a board whose window cuts its corners 16 pt with a shot.
-fn compare_window(scene: &str, board: Picture, shot: Picture) -> Checked {
+fn compare_window(scene: &str, board: Picture, shot: Picture) -> Analysis {
     compare_window_cut(scene, 16.0, board, shot)
 }
 
 /// Compares a board whose window element cuts each corner `cut` pt straight
 /// with a shot.
-fn compare_window_cut(scene: &str, cut: f64, board: Picture, shot: Picture) -> Checked {
+fn compare_window_cut(scene: &str, cut: f64, board: Picture, shot: Picture) -> Analysis {
     compare_with_window(scene, Some(cut), board, shot)
 }
 
 /// Compares a board whose list holds a window with the corner cut `cut` (none
 /// when no one read the window) with a shot.
-fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Picture) -> Checked {
+fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Picture) -> Analysis {
     let scene = name(scene);
     let size = crate::shots::Size {
         width: 64.0,
@@ -320,19 +320,14 @@ fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Pict
         radius,
         exponent: 1.0,
     });
-    compare_pair(
+    analyze(
         &scene,
-        Drawn {
-            list: list(board.width, window),
-            picture: board,
-            png: PathBuf::new(),
-            hash: String::new(),
-        },
+        &list(board.width, window),
+        &board,
         &Shot {
             list: list(shot.width, None),
             picture: shot,
         },
-        PathBuf::new(),
     )
 }
 
@@ -416,14 +411,16 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
         name: name("mac.welcome.a"),
         board: list.clone(),
         shot: list,
-        seen: crate::shots::tests::list_seen(),
-        pairs: Vec::new(),
-        offset: (0.0, 0.0),
         board_png: PathBuf::new(),
         board_hash: String::new(),
         shot_png: PathBuf::new(),
-        findings: vec![finding],
-        warnings: Vec::new(),
+        analysis: crate::verify::Analysis {
+            seen: crate::shots::tests::list_seen(),
+            pairs: Vec::new(),
+            offset: (0.0, 0.0),
+            findings: vec![finding],
+            warnings: Vec::new(),
+        },
         against,
     }
 }
@@ -481,14 +478,14 @@ fn a_pair_that_holds_only_the_before_runs_findings_is_only_listed() {
 #[test]
 fn a_new_pair_without_findings_passes() {
     let mut pair = pair_with_finding(Some(Against::New));
-    pair.findings.clear();
+    pair.analysis.findings.clear();
     assert!(outcome(vec![pair]).passed());
 }
 
 #[test]
 fn a_pair_the_base_never_rendered_lists_its_findings_and_fails_nothing() {
     let mut without = pair_with_finding(Some(unrendered()));
-    without.findings.clear();
+    without.analysis.findings.clear();
     let outcome = outcome(vec![pair_with_finding(Some(unrendered())), without]);
     assert!(outcome.passed());
     assert_eq!(outcome.failing().count(), 0);
@@ -603,8 +600,8 @@ fn a_pair_that_is_worse_by_a_warning_alone_fails_the_run() {
         warnings: vec![0],
         old_board: false,
     }));
-    pair.findings.clear();
-    pair.warnings = vec![Warning::WindowCorners];
+    pair.analysis.findings.clear();
+    pair.analysis.warnings = vec![Warning::WindowCorners];
     let outcome = outcome(vec![pair]);
     assert!(!outcome.passed());
     assert_eq!(outcome.failing_scenes(), ["mac.welcome.a"]);
@@ -617,7 +614,7 @@ fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_i
         warnings: vec![1],
         old_board: false,
     }));
-    pair.warnings = vec![
+    pair.analysis.warnings = vec![
         Warning::FrameOffset { dx: 4.0, dy: 0.0 },
         Warning::WindowCorners,
     ];
@@ -786,7 +783,8 @@ fn blocks_against(base: Screen, now: Screen) -> (Checked, Against) {
 }
 
 fn regions_of(pair: &Checked) -> usize {
-    pair.warnings
+    pair.analysis
+        .warnings
         .iter()
         .filter(|w| matches!(w, Warning::Region { .. }))
         .count()
@@ -848,7 +846,7 @@ fn a_difference_the_base_s_shot_has_against_the_redrawn_board_too_is_held() {
     let dir = tempfile::tempdir().unwrap();
     let report = base_report(dir.path(), blank(), blank());
     let pair = judged(dir.path(), &report, redrawn(), "redrawn", blank());
-    assert!(!pair.findings.is_empty());
+    assert!(!pair.analysis.findings.is_empty());
     assert_eq!(regions_of(&pair), 1);
     assert_eq!(pair.against, Some(Against::Held { old_board: false }));
 }
@@ -894,7 +892,7 @@ fn pixels_that_stayed_in_place_are_held_when_the_frame_s_offset_changed() {
         "board",
         (block(), &[(0, 0), (0, 1)]),
     );
-    assert_eq!(pair.offset, (0.0, 0.0));
+    assert_eq!(pair.analysis.offset, (0.0, 0.0));
     assert_eq!(regions_of(&pair), 1);
     let against = pair.against.clone().unwrap();
     assert!(!a_region_is_new(&mut pair, against));
@@ -921,7 +919,7 @@ fn a_move_is_new(third: (u32, u32), block: (u32, u32)) -> bool {
         (blocks_picture(&[block]), &shot),
     );
     let moved = |w: &Warning| matches!(w, Warning::Moved { .. });
-    assert!(pair.warnings.iter().any(moved));
+    assert!(pair.analysis.warnings.iter().any(moved));
     pair.new_warnings().any(moved)
 }
 
@@ -963,6 +961,7 @@ fn warnings_with_material(materials: Vec<crate::shots::Bounds>) -> Vec<Warning> 
         &shot,
         "shot.png".into(),
     )
+    .analysis
     .warnings
 }
 

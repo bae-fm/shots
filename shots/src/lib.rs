@@ -172,6 +172,31 @@ impl Selection {
     }
 }
 
+fn capture_web(
+    root: &Path,
+    checker: &Checker,
+    settings: &Settings,
+    declared: &[Declared],
+    selection: &Selection,
+    app: &App,
+    out: &Path,
+) -> Result<capture::Taken, capture::CaptureError> {
+    let command = settings::of_app(&settings.stage, app).map(Vec::as_slice);
+    capture::web::capture(&capture::web::Job {
+        root,
+        command,
+        declared,
+        app,
+        apps: &settings.apps,
+        prefixes: &selection.prefixes,
+        base: selection.base,
+        out,
+        settings,
+        folders: checker.folders,
+        deadline: render::chrome::DRAW_DEADLINE,
+    })
+}
+
 /// The shots `selection` selects, each app's collected into the folder
 /// `out_for` gives: a web app's from the pages its stage serves, any other's
 /// from <taken>, the folder the app's shots test wrote. Returns the declared
@@ -211,20 +236,7 @@ fn capture(
                 &out,
             )
         } else {
-            let command = settings::of_app(&settings.stage, app).map(Vec::as_slice);
-            capture::web::capture(&capture::web::Job {
-                root,
-                command,
-                declared,
-                app,
-                apps: &settings.apps,
-                prefixes: &selection.prefixes,
-                base: selection.base,
-                out: &out,
-                settings,
-                folders: checker.folders,
-                deadline: render::chrome::DRAW_DEADLINE,
-            })
+            capture_web(root, checker, settings, declared, selection, app, &out)
         }
         .map_err(|e| e.to_string())?;
         all.names.extend(one.names);
@@ -333,52 +345,60 @@ fn scenes(
     taken: Option<&Path>,
 ) -> Result<Vec<Scene>, String> {
     let previews = names::Previews::of(root)?;
-    let board = |name: &Name| lint::has_board(root, &settings.preview_calls, &previews, name);
-    let Some(taken) = taken else {
-        let mut scenes = Vec::new();
-        for app in &selection.apps(settings)? {
-            let chosen = capture::taken(
+    let scene = |name: Name, scale| Scene {
+        component: matches!(name, Name::Component(_)),
+        board: lint::has_board(root, &settings.preview_calls, &previews, &name),
+        name,
+        scale,
+    };
+    let mut scenes = Vec::new();
+    for app in &selection.apps(settings)? {
+        if taken.is_some() && !backend::of(app.platform).holds_capture_code() {
+            let folder =
+                tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+            let web = capture_web(
+                root,
+                checker,
+                settings,
                 declared,
+                selection,
                 app,
-                &selection.prefixes,
-                selection.windows,
-                selection.base,
+                folder.path(),
             )
             .map_err(|e| e.to_string())?;
-            scenes.extend(chosen.names.into_iter().map(|name| Scene {
-                component: matches!(name, Name::Component(_)),
-                board: board(&name),
-                name,
-                scale: None,
-            }));
+            for name in web.names {
+                let list = shots::ElementList::load(&folder.path().join(name.file_name("json")))
+                    .map_err(|e| e.to_string())?;
+                scenes.push(scene(name, Some(list.scale)));
+            }
+            continue;
         }
-        return Ok(scenes);
-    };
-    let scratch = tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-    let into = scratch.path();
-    let collected = capture(
-        root,
-        checker,
-        settings,
-        declared,
-        selection,
-        Some(taken),
-        |app| into.join(&app.name),
-    )?;
-    collected
-        .names
-        .into_iter()
-        .map(|name| {
-            let shot = shots::Shot::load(&into.join(&name.app().name), &name)
-                .map_err(|e| e.to_string())?;
-            Ok(Scene {
-                component: matches!(name, Name::Component(_)),
-                board: board(&name),
-                name,
-                scale: Some(shot.list.scale),
-            })
+        let chosen = capture::taken(
+            declared,
+            app,
+            &selection.prefixes,
+            selection.windows,
+            selection.base,
+        )
+        .map_err(|e| e.to_string())?;
+        let Some(from) = taken else {
+            scenes.extend(chosen.names.into_iter().map(|name| scene(name, None)));
+            continue;
+        };
+        // Use the scale from validation. A failed capture has no drawing,
+        // and the report records its errors from the original files.
+        capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
+            match capture::read_scene(from, name) {
+                Ok(shot) => {
+                    scenes.push(scene(name.clone(), Some(shot.list.scale)));
+                    Vec::new()
+                }
+                Err(problems) => problems,
+            }
         })
-        .collect()
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(scenes)
 }
 
 /// The commit at the checkout's head.

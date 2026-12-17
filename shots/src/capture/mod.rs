@@ -204,7 +204,7 @@ pub(crate) fn inspect(
     app: &App,
     apps: &Apps,
     taken: Taken,
-    problems: impl Fn(&Name) -> Vec<String>,
+    mut problems: impl FnMut(&Name) -> Vec<String>,
 ) -> Result<Taken, CaptureError> {
     for name in &taken.not_taken {
         crate::log::note(format_args!("{name}: {TAKES_FOCUS}"));

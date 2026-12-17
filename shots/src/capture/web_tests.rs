@@ -283,14 +283,19 @@ fn a_staged_page_waits_for_its_ready_selector_runs_a_click_and_compares_with_its
         out.join(name().file_name("png")),
     );
     assert!(
-        pair.findings.is_empty(),
+        pair.analysis.findings.is_empty(),
         "{:?}",
-        pair.findings
+        pair.analysis
+            .findings
             .iter()
             .map(|f| f.sentence())
             .collect::<Vec<_>>()
     );
-    assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
+    assert!(
+        pair.analysis.warnings.is_empty(),
+        "{:?}",
+        pair.analysis.warnings
+    );
 }
 
 #[test]

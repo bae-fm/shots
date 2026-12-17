@@ -45,7 +45,7 @@ fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
         },
         pictures.join("shot.png"),
     );
-    assert_eq!(!pair.findings.is_empty(), missing);
+    assert_eq!(!pair.analysis.findings.is_empty(), missing);
     let outcome = Outcome {
         runtime: String::new(),
         checked: vec![pair],

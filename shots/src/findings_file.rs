@@ -356,18 +356,6 @@ impl From<&Warning> for What {
     }
 }
 
-/// The board's element a finding names; none for an element only the shot
-/// has.
-fn board_entry(finding: &Finding) -> Option<&Entry> {
-    match finding {
-        Finding::Missing(entry)
-        | Finding::OutOfOrder { board: entry, .. }
-        | Finding::RoleDiffers { board: entry, .. }
-        | Finding::StateDiffers { board: entry, .. } => Some(entry),
-        Finding::Extra(_) => None,
-    }
-}
-
 /// The records of the findings and warnings of <checked>, pair by pair, each
 /// pair's findings before its warnings.
 fn records(checked: &[Checked]) -> Vec<Record> {
@@ -377,16 +365,16 @@ fn records(checked: &[Checked]) -> Vec<Record> {
         let component = |entry: Option<&Entry>| {
             entry.and_then(|entry| pair.board.elements[entry.index].component.clone())
         };
-        for finding in &pair.findings {
+        for finding in &pair.analysis.findings {
             findings.push(Record {
                 scene: scene.clone(),
                 level: Level::Finding,
-                component: component(board_entry(finding)),
+                component: component(finding.entries().0),
                 what: finding.into(),
                 sentence: finding.sentence(),
             });
         }
-        for (at, warning) in pair.warnings.iter().enumerate() {
+        for (at, warning) in pair.analysis.warnings.iter().enumerate() {
             findings.push(Record {
                 scene: scene.clone(),
                 level: Level::Warning {
@@ -495,7 +483,7 @@ fn compared<'a>(
             .collect(),
         seen: checked
             .iter()
-            .map(|pair| (pair.name.to_string(), &pair.seen))
+            .map(|pair| (pair.name.to_string(), &pair.analysis.seen))
             .collect(),
         findings: records(checked),
     }

@@ -69,14 +69,16 @@ fn outcome(dir: &Path, words: &str) -> Outcome {
     std::fs::write(pictures.join("shot.json"), LIST).unwrap();
     let pair = |name: &Name, findings, warnings| Checked {
         name: name.clone(),
-        findings,
-        warnings,
+        analysis: crate::verify::Analysis {
+            seen: crate::shots::tests::list_seen(),
+            pairs: vec![(2, 2)],
+            offset: (0.0, 0.0),
+            findings,
+            warnings,
+        },
         against: Some(crate::before::Against::New),
         board: ElementList::parse(LIST).unwrap(),
         shot: ElementList::parse(LIST).unwrap(),
-        seen: crate::shots::tests::list_seen(),
-        pairs: vec![(2, 2)],
-        offset: (0.0, 0.0),
         board_png: pictures.join("board.png"),
         board_hash: "b0a2".to_string(),
         shot_png: pictures.join("shot.png"),

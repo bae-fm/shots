@@ -79,20 +79,13 @@ pub(crate) struct Checked {
     pub(crate) name: Name,
     pub(crate) board: ElementList,
     pub(crate) shot: ElementList,
-    /// The elements of each list as the comparison read them.
-    pub(crate) seen: Seen,
-    /// The matched elements: (board index, shot index).
-    pub(crate) pairs: Vec<(usize, usize)>,
-    /// How far the shot's frame sits right and down of the board's.
-    pub(crate) offset: (f64, f64),
+    pub(crate) analysis: Analysis,
     pub(crate) board_png: PathBuf,
     /// The hash of everything the board's picture depends on
     /// (`render::hashes`): two runs whose pairs of a scene have the same
     /// hash drew the same board.
     pub(crate) board_hash: String,
     pub(crate) shot_png: PathBuf,
-    pub(crate) findings: Vec<Finding>,
-    pub(crate) warnings: Vec<Warning>,
     /// Where the pair stands against the before run; None when the run has
     /// none.
     pub(crate) against: Option<Against>,
@@ -102,18 +95,18 @@ impl Checked {
     /// The pair's findings as records, which a before run's records are
     /// compared with.
     fn whats(&self) -> Vec<What> {
-        self.findings.iter().map(What::from).collect()
+        self.analysis.findings.iter().map(What::from).collect()
     }
 
     /// The pair's warnings as records, as `whats` gives its findings.
     fn warned_whats(&self) -> Vec<What> {
-        self.warnings.iter().map(What::from).collect()
+        self.analysis.warnings.iter().map(What::from).collect()
     }
 
     /// Whether the pair's findings fail the run.
     pub(crate) fn findings_fail(&self) -> bool {
         match self.against {
-            None => !self.findings.is_empty(),
+            None => !self.analysis.findings.is_empty(),
             Some(Against::Worse { findings, .. }) => findings,
             Some(
                 Against::New | Against::Held { .. } | Against::Unrendered { .. } | Against::Base,
@@ -129,7 +122,8 @@ impl Checked {
 
     /// The warnings that fail the run.
     pub(crate) fn new_warnings(&self) -> impl Iterator<Item = &Warning> {
-        self.warnings
+        self.analysis
+            .warnings
             .iter()
             .enumerate()
             .filter(|(at, _)| self.warning_is_new(*at))
@@ -162,7 +156,7 @@ impl Outcome {
     /// pair.
     pub(crate) fn gated(pair: &Checked) -> bool {
         match pair.against {
-            None => !pair.findings.is_empty(),
+            None => !pair.analysis.findings.is_empty(),
             Some(Against::Worse { .. }) => true,
             Some(
                 Against::New | Against::Held { .. } | Against::Unrendered { .. } | Against::Base,
@@ -179,7 +173,7 @@ impl Outcome {
     pub(crate) fn listed(&self) -> impl Iterator<Item = &Checked> {
         self.checked
             .iter()
-            .filter(|c| !c.findings.is_empty() && !Self::gated(c))
+            .filter(|c| !c.analysis.findings.is_empty() && !Self::gated(c))
     }
 
     /// The pairs the before run never rendered, with or without findings.
@@ -247,14 +241,81 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
 /// independent of the commit, report and reference.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Analysis {
-    seen: Seen,
-    pairs: Vec<(usize, usize)>,
-    offset: (f64, f64),
-    findings: Vec<Finding>,
-    warnings: Vec<Warning>,
+    /// The elements of each list as the comparison read them.
+    pub(crate) seen: Seen,
+    /// The matched elements: (board index, shot index).
+    pub(crate) pairs: Vec<(usize, usize)>,
+    /// How far the shot's frame sits right and down of the board's.
+    pub(crate) offset: (f64, f64),
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) warnings: Vec<Warning>,
 }
 
 impl Analysis {
+    /// A cached comparison names elements by index. Check those references
+    /// against the two lists before the report or the base comparison uses them.
+    fn validate(&self, name: &Name, board: &ElementList, shot: &ElementList) -> Result<(), String> {
+        let index = |side: &str, list: &ElementList, at: usize| {
+            if at >= list.elements.len() {
+                Err(format!(
+                    "The comparison for {name} refers to missing {side} element {at}."
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let entry = |side: &str, list: &ElementList, element: &compare::normalize::Entry| {
+            index(side, list, element.index)?;
+            for &at in &element.folded {
+                index(side, list, at)?;
+            }
+            Ok::<(), String>(())
+        };
+        for &(b, s) in &self.pairs {
+            index("board", board, b)?;
+            index("shot", shot, s)?;
+        }
+        for finding in &self.findings {
+            let (b, s) = finding.entries();
+            if let Some(b) = b {
+                entry("board", board, b)?;
+            }
+            if let Some(s) = s {
+                entry("shot", shot, s)?;
+            }
+            if let Finding::StateDiffers {
+                board,
+                shot,
+                aspect: compare::Aspect::Enabled,
+            } = finding
+                && (board.enabled.is_none() || shot.enabled.is_none())
+            {
+                return Err(format!(
+                    "The comparison for {name} lacks the enabled state of a control."
+                ));
+            }
+        }
+        for warning in &self.warnings {
+            if let Some(b) = warning.entry() {
+                entry("board", board, b)?;
+            }
+            if let Warning::Region { cells, .. } = warning {
+                let outside = |cell: usize, points: f64| {
+                    cell as f64 * compare::REGION_CELL >= points + 1.0 / board.scale
+                };
+                if cells
+                    .iter()
+                    .any(|&(x, y)| outside(x, board.size.width) || outside(y, board.size.height))
+                {
+                    return Err(format!(
+                        "The comparison for {name} refers to a region outside its board."
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn checked(
         self,
         name: &Name,
@@ -271,11 +332,7 @@ impl Analysis {
             board_hash,
             shot,
             shot_png,
-            seen: self.seen,
-            pairs: self.pairs,
-            offset: self.offset,
-            findings: self.findings,
-            warnings: self.warnings,
+            analysis: self,
             against: None,
         }
     }
@@ -389,7 +446,10 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
             .map_err(|e| format!("cannot read {}: {e}", hash_path.display()))?;
         let board_png = folder.join(format!("{name}.png"));
         let analysis = match analysis {
-            Some(result) => result,
+            Some(result) => {
+                result.validate(name, &board, &shot)?;
+                result
+            }
             None => analyze(
                 name,
                 &board,
@@ -462,7 +522,12 @@ fn against(before: &Before, pair: &Checked) -> Result<Against, String> {
         None => before.against(&scene, &findings, &warnings, None),
         Some((board, report)) if board == pair.board_hash => {
             // The pictures are read only for a warning to judge by them.
-            let since = if pair.warnings.iter().any(Warning::reads_the_base_shot) {
+            let since = if pair
+                .analysis
+                .warnings
+                .iter()
+                .any(Warning::reads_the_base_shot)
+            {
                 let base = report::load_shot(report, &scene)?;
                 let picture = Picture::load(&pair.board_png)?;
                 since_base(&base, &picture, pair, &shot()?)
@@ -501,7 +566,7 @@ fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<A
     Ok(Compared {
         findings: &base_pair.whats(),
         warnings: &base_pair.warned_whats(),
-        seen: &base_pair.seen,
+        seen: &base_pair.analysis.seen,
     }
     .judge(&pair.whats(), &pair.warned_whats(), Some(&since)))
 }
@@ -565,7 +630,7 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
             clips: &base.list.clips,
             materials: &base.list.materials,
         },
-        &pair.warnings,
+        &pair.analysis.warnings,
     )
 }
 
@@ -657,7 +722,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
                 .against
                 .as_ref()
                 .filter(|_| fail || !Outcome::gated(pair));
-            for finding in &pair.findings {
+            for finding in &pair.analysis.findings {
                 crate::log::outcome(format_args!(
                     "{label}{}{}: {}",
                     pair.name,
@@ -676,7 +741,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
         // The mark of a worse pair is for what fails it, not for the warnings
         // the base has.
         let against = pair.against.as_ref().filter(|_| !Outcome::gated(pair));
-        for (at, warning) in pair.warnings.iter().enumerate() {
+        for (at, warning) in pair.analysis.warnings.iter().enumerate() {
             if !pair.warning_is_new(at) {
                 crate::log::outcome(format_args!(
                     "{}{}: warning: {}",
@@ -766,7 +831,10 @@ fn summarize(outcome: &Outcome) {
         crate::log::note(format_args!(
             "{} pair(s) the base never rendered, with {} finding(s) that fail nothing: {}",
             unrendered.len(),
-            unrendered.iter().map(|c| c.findings.len()).sum::<usize>(),
+            unrendered
+                .iter()
+                .map(|c| c.analysis.findings.len())
+                .sum::<usize>(),
             names_of(unrendered.iter().map(|c| &c.name))
         ));
     }
