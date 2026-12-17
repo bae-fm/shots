@@ -35,6 +35,10 @@ extension ShotRenderer {
         }
     }
 
+    private static func origin(in room: CGRect, height: CGFloat) -> NSPoint {
+        NSPoint(x: room.minX, y: room.maxY - height)
+    }
+
     /// Put `window` wholly on `display`, at the top left of its free area:
     /// the screen capture takes only what is on a display, and would cut off
     /// or refuse a window past a display's edge, or a title bar under the
@@ -45,8 +49,10 @@ extension ShotRenderer {
     static func place(
         _ window: NSWindow,
         on display: ShotDisplay,
-        scene: ShotScene
+        scene: ShotScene,
+        after change: WindowCapturePlacementChanged? = nil
     ) throws {
+        if let change { logger.info(change.description) }
         let screen = try display.screen()
         let room = screen.visibleFrame
         if window.contentView?.frame.size != scene.size {
@@ -74,8 +80,28 @@ extension ShotRenderer {
                 room: room.size
             )
         }
-        let origin = NSPoint(x: room.minX, y: room.maxY - window.frame.height)
-        if window.frame.origin != origin { window.setFrameOrigin(origin) }
+        let target = origin(in: room, height: window.frame.height)
+        if window.frame.origin != target { window.setFrameOrigin(target) }
+    }
+
+    /// Offscreen windows can lose their display link. A move must wake
+    /// the wait independently of the frames the link would send.
+    static func placementRequirement(
+        of window: NSWindow,
+        on display: ShotDisplay,
+        scene: ShotScene
+    ) -> Wait.Requirement {
+        Wait.Requirement(notices: [
+            Wait.Notice(NSWindow.didMoveNotification, of: window),
+            Wait.Notice(NSWindow.didResizeNotification, of: window),
+            Wait.Notice(NSWindow.didChangeScreenNotification, of: window),
+            Wait.Notice(
+                NSApplication.didChangeScreenParametersNotification,
+                of: nil
+            ),
+        ]) {
+            try checkPlacement(window, on: display, scene: scene)
+        }
     }
 
     /// A window can move between layout, the focus wait and the read of
@@ -91,7 +117,7 @@ extension ShotRenderer {
         guard
             window.contentView?.frame.size == scene.size,
             capturedSize == nil || frame.size == capturedSize,
-            frame.minX == room.minX, frame.maxY == room.maxY,
+            frame.origin == origin(in: room, height: frame.height),
             room.contains(frame)
         else {
             throw WindowCapturePlacementChanged(
@@ -169,6 +195,7 @@ extension ShotRenderer {
         _ window: NSWindow,
         dressing: any ShotDressing,
         scene: ShotScene,
+        requiring placement: Wait.Requirement? = nil,
         by deadline: ContinuousClock.Instant? = nil
     ) async throws {
         let changes = [
@@ -181,7 +208,11 @@ extension ShotRenderer {
         ]
         .map { Wait.Notice($0, of: nil) }
         do {
-            try await Wait.until(notices: changes, by: deadline) {
+            try await Wait.until(
+                notices: changes,
+                requiring: placement,
+                by: deadline
+            ) {
                 if isInUse(window, dressing: dressing) { return true }
                 let keyed = keyHolder(of: window, dressing: dressing)
                 // The key holder is keyed itself, never through the window:
@@ -263,6 +294,7 @@ extension ShotRenderer {
         dressing: any ShotDressing,
         active: Bool,
         scene: ShotScene,
+        requiring placement: Wait.Requirement,
         by end: ContinuousClock.Instant
     ) async throws {
         guard let view = window.contentView else {
@@ -274,13 +306,19 @@ extension ShotRenderer {
                     window,
                     dressing: dressing,
                     scene: scene,
+                    requiring: placement,
                     by: end
                 )
             }
-            try await hideCarets(in: shown, scene: scene, by: end)
+            try await hideCarets(
+                in: shown,
+                scene: scene,
+                requiring: placement,
+                by: end
+            )
             // The window server shows what AppKit drew at the display's next
             // frame, which the second frame follows.
-            try await Wait.frames(2, of: view, by: end)
+            try await Wait.frames(2, of: view, requiring: placement, by: end)
             if !active || isInUse(window, dressing: dressing) { return }
         }
     }
@@ -290,13 +328,14 @@ extension ShotRenderer {
     /// the window server holds apart from the window it sits on.
     static func shownPanels(
         of dressing: any ShotDressing,
+        requiring placement: Wait.Requirement,
         by end: ContinuousClock.Instant
     ) async throws -> [NSPanel] {
         // The app shows an alert when the alert's view appears, a few run
         // loop passes after AppKit orders the window in.
         // An alert is a panel, which hides while its app is not active, as
         // this app never is, so each is kept up.
-        try await Wait.until(by: end) {
+        try await Wait.until(requiring: placement, by: end) {
             let panels = dressing.overlays.map(\.panel)
             for panel in panels {
                 panel.hidesOnDeactivate = false
@@ -318,6 +357,7 @@ extension ShotRenderer {
         _ windows: [NSWindow],
         over: [ObjectIdentifier: [NSWindow]],
         scene: ShotScene,
+        requiring placement: Wait.Requirement,
         by deadline: ContinuousClock.Instant
     ) async throws {
         let changes = windows.map {
@@ -332,7 +372,11 @@ extension ShotRenderer {
                     }
         }
         do {
-            try await Wait.until(notices: changes, by: deadline) {
+            try await Wait.until(
+                notices: changes,
+                requiring: placement,
+                by: deadline
+            ) {
                 windows.allSatisfy(shown)
             }
         }
@@ -353,6 +397,7 @@ extension ShotRenderer {
     static func hideCarets(
         in windows: [NSWindow],
         scene: ShotScene,
+        requiring placement: Wait.Requirement,
         by end: ContinuousClock.Instant
     ) async throws {
         guard let view = windows.first?.contentView else {
@@ -360,7 +405,7 @@ extension ShotRenderer {
         }
         var last = ShotCaret.hide(in: windows)
         while !last.frames.isEmpty {
-            try await Wait.frames(2, of: view, by: end)
+            try await Wait.frames(2, of: view, requiring: placement, by: end)
             let now = ShotCaret.hide(in: windows)
             if !now.showed, now.frames == last.frames { return }
             last = now
@@ -377,9 +422,10 @@ extension ShotRenderer {
         active: Bool,
         on display: ShotDisplay,
         scene: ShotScene,
+        requiring placement: Wait.Requirement,
         by deadline: ContinuousClock.Instant
     ) async throws -> Data {
-        try checkPlacement(window, on: display, scene: scene)
+        try placement.check()
         let overlays = dressing.overlays.map(\.panel)
         // Each sheet lies under the sheets hung from it and the overlays above
         // the window or overlay it hangs from: the window's sheets under every
@@ -424,6 +470,7 @@ extension ShotRenderer {
                 [window] + drawn + overlays,
                 over: over,
                 scene: scene,
+                requiring: placement,
                 by: end
             )
             try await drawFocus(
@@ -432,32 +479,43 @@ extension ShotRenderer {
                 dressing: dressing,
                 active: active,
                 scene: scene,
+                requiring: placement,
                 by: end
             )
             logFocus(of: window, scene: scene)
-            try checkPlacement(window, on: display, scene: scene)
+            try placement.check()
             let size = window.frame.size
-            let data = try await windowPNG(
-                id(window),
-                size: size,
-                sheets: drawn.map(id),
-                shadows: shadows,
-                overlays: panels.map(id),
-                on: display.id,
-                sceneId: scene.id
-            )
+            let windowID = id(window)
+            let sheetIDs = drawn.map(id)
+            let overlayIDs = panels.map(id)
+            let displayID = display.id
+            let sceneID = scene.id
+            let data: Data
+            do {
+                data = try await Wait.result(by: deadline) {
+                    try await windowPNG(
+                        windowID,
+                        size: size,
+                        sheets: sheetIDs,
+                        shadows: shadows,
+                        overlays: overlayIDs,
+                        on: displayID,
+                        sceneId: sceneID
+                    )
+                }
+            }
+            catch is Wait.TimedOut {
+                throw ShotError.sceneNeverSettled(
+                    scene.id,
+                    waitingFor: "the window server to capture the scene"
+                )
+            }
             try checkPlacement(
                 window,
                 on: display,
                 scene: scene,
                 capturedSize: size
             )
-            guard ContinuousClock.now < deadline else {
-                throw ShotError.sceneNeverSettled(
-                    scene.id,
-                    waitingFor: "the window server to capture the scene"
-                )
-            }
             return data
         }
         catch let missing as WindowNotDrawn {
@@ -512,6 +570,7 @@ extension ShotRenderer {
         sceneId: String
     ) async throws -> Data {
         let content = try await SCShareableContent.currentProcess
+        try Task.checkCancellation()
         let over = sheets + overlays
         let held = ([windowID] + over)
             .compactMap { id in
@@ -546,6 +605,15 @@ extension ShotRenderer {
             )
         }
         let placed = try placement()
+        func checkUnchanged() throws {
+            let current = try placement()
+            guard current == placed else {
+                throw WindowCapturePlacementChanged(
+                    sceneId: sceneId,
+                    placement: current
+                )
+            }
+        }
         guard placed.window.size == size, placed.display.contains(placed.window)
         else {
             throw WindowCapturePlacementChanged(
@@ -572,15 +640,10 @@ extension ShotRenderer {
         catch let error as SCStreamError where error.code == .invalidParameter {
             // A move while ScreenCaptureKit reads the crop can invalidate
             // its source rectangle. A capture error at a stable frame stands.
-            let current = try placement()
-            guard current == placed else {
-                throw WindowCapturePlacementChanged(
-                    sceneId: sceneId,
-                    placement: current
-                )
-            }
+            try checkUnchanged()
             throw error
         }
+        try Task.checkCancellation()
         let scaled = try ShotImage.scaled(
             image,
             width: configuration.width,
@@ -599,6 +662,7 @@ extension ShotRenderer {
                 of: parent,
                 sceneId: sceneId
             )
+            try Task.checkCancellation()
         }
         let rep = NSBitmapImageRep(cgImage: shaded)
         rep.size = placed.window.size
@@ -606,13 +670,7 @@ extension ShotRenderer {
         else {
             throw ShotError.pngEncodingFailed(sceneId)
         }
-        let captured = try placement()
-        guard captured == placed else {
-            throw WindowCapturePlacementChanged(
-                sceneId: sceneId,
-                placement: captured
-            )
-        }
+        try checkUnchanged()
         return data
     }
 }

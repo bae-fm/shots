@@ -30,7 +30,8 @@ enum ShotRenderer {
         _ scene: ShotScene,
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
-        on display: ShotDisplay?
+        on display: ShotDisplay?,
+        clock: ContinuousClock = ContinuousClock()
     ) async throws -> Capture {
         let windowScene = try WindowScene(scene: scene, display: display)
         let outcome: Result<Capture, any Error>
@@ -40,7 +41,8 @@ enum ShotRenderer {
                     scene,
                     in: look,
                     boardSizes: boardSizes,
-                    windowScene: windowScene
+                    windowScene: windowScene,
+                    clock: clock
                 )
             )
         }
@@ -63,7 +65,8 @@ enum ShotRenderer {
         _ scene: ShotScene,
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
-        windowScene: WindowScene?
+        windowScene: WindowScene?,
+        clock: ContinuousClock
     ) async throws -> Capture {
         let stage = try scene.stage()
         let dressing = try look.dress(stage.view, framedAs: scene.frame)
@@ -94,12 +97,13 @@ enum ShotRenderer {
             window.orderFront(nil)
         }
 
-        let end = ContinuousClock.now.advanced(by: HangGuard.sceneDuration)
+        let end = clock.now.advanced(by: HangGuard.sceneDuration)
         while true {
             do {
                 try await settle(
                     scene: scene,
                     host: captured,
+                    clock: clock,
                     by: end,
                     until: stage.isReady
                 ) { host in
@@ -113,7 +117,7 @@ enum ShotRenderer {
                     }
                     return drawn
                 }
-                return try await capture(
+                let result = try await capture(
                     window,
                     host: captured,
                     scene: scene,
@@ -121,15 +125,27 @@ enum ShotRenderer {
                     dressing: dressing,
                     by: end
                 )
+                guard windowScene == nil || clock.now < end else {
+                    throw ShotError.sceneNeverSettled(
+                        scene.id,
+                        waitingFor: "the window server to capture the scene"
+                    )
+                }
+                return result
             }
             catch let change as WindowCapturePlacementChanged {
-                guard let windowScene, ContinuousClock.now < end else {
+                guard let windowScene, clock.now < end else {
                     throw change
                 }
                 // A change of displays moved or resized the window. Keep
                 // the scene's state and settle its layout at the new place.
                 try Task.checkCancellation()
-                try place(window, on: windowScene.display, scene: scene)
+                try place(
+                    window,
+                    on: windowScene.display,
+                    scene: scene,
+                    after: change
+                )
                 try await Wait.nextIdle(
                     before: end,
                     file: #filePath,
@@ -181,7 +197,16 @@ enum ShotRenderer {
             // The app shows the alerts a few run loop passes after AppKit
             // orders the window in, so the renderer waits for them before it
             // makes the top one key.
-            let panels = try await shownPanels(of: dressing, by: end)
+            let placement = placementRequirement(
+                of: window,
+                on: windowScene.display,
+                scene: scene
+            )
+            let panels = try await shownPanels(
+                of: dressing,
+                requiring: placement,
+                by: end
+            )
             pixels = try await windowPNG(
                 of: window,
                 panels: panels,
@@ -189,6 +214,7 @@ enum ShotRenderer {
                 active: !windowScene.inactive,
                 on: windowScene.display,
                 scene: scene,
+                requiring: placement,
                 by: end
             )
         }
@@ -365,6 +391,7 @@ enum ShotRenderer {
     private static func settle(
         scene: ShotScene,
         host: NSView,
+        clock: ContinuousClock,
         by end: ContinuousClock.Instant,
         until isReady: @MainActor () -> Bool,
         drawn isDrawn: @MainActor (NSView) throws -> Bool
@@ -383,7 +410,7 @@ enum ShotRenderer {
                     return settledFrames(of: host)
                 }
                 if isReady(), try isDrawn(host) { return }
-                if ContinuousClock.now >= end {
+                if clock.now >= end {
                     throw Wait.TimedOut(file: #filePath, line: #line)
                 }
                 // Coming to rest asked for more, which the next pass waits for

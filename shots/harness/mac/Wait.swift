@@ -12,6 +12,13 @@ import Foundation
 /// goes idle, about to sleep. The only timer is the hang guard
 /// ([`HangGuard`]), which fails the wait loudly when the event never comes.
 enum Wait {
+    /// A fact that must stay true during a wait. Its notices wake the
+    /// wait even when losing the fact stops the event it was waiting for.
+    struct Requirement {
+        let notices: [Notice]
+        let check: @MainActor () throws -> Void
+    }
+
     /// What a wait was given did not happen in time.
     struct TimedOut: LocalizedError, CustomStringConvertible {
         let file: StaticString
@@ -36,16 +43,19 @@ enum Wait {
     @MainActor
     static func until(
         notices: [Notice] = [],
+        requiring requirement: Requirement? = nil,
         by deadline: ContinuousClock.Instant? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: @MainActor () throws -> Bool
     ) async throws {
         let wake = Wake()
-        let listeners = notices.map { $0.listen { wake.fire() } }
+        let changes = notices + (requirement?.notices ?? [])
+        let listeners = changes.map { $0.listen { wake.fire() } }
         defer { for listener in listeners { listener.stop() } }
         let end = HangGuard.end(by: deadline)
         while true {
+            try requirement?.check()
             var holds = false
             var failure: (any Error)?
             withObservationTracking {
@@ -62,6 +72,26 @@ enum Wait {
                 line: line
             )
         }
+    }
+
+    /// Stop waiting at the deadline even if a system call does not return
+    /// on cancellation. The work gets values it can use apart from the UI.
+    static func result<Value: Sendable>(
+        by end: ContinuousClock.Instant,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        of operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        let wake = Wake()
+        let work = Task {
+            defer { wake.fire() }
+            return try await operation()
+        }
+        defer { work.cancel() }
+        try await wake.fired(before: end, file: file, line: line)
+        try Task.checkCancellation()
+        return try await work.value
     }
 
     /// Something AppKit changes without observation, which a wait reads its
@@ -266,40 +296,43 @@ extension Wait {
     static func frames(
         _ count: Int,
         of view: NSView,
+        requiring requirement: Requirement? = nil,
         by deadline: ContinuousClock.Instant? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
-        let wake = Wake()
-        let counter = FrameCounter(count) { wake.fire() }
+        let counter = FrameCounter(count)
         let link = view.displayLink(
             target: counter,
             selector: #selector(FrameCounter.frame)
         )
         link.add(to: .main, forMode: .common)
         defer { link.invalidate() }
-        try await wake.fired(
-            before: HangGuard.end(by: deadline),
+        try await until(
+            requiring: requirement,
+            by: deadline,
             file: file,
             line: line
-        )
+        ) { counter.done }
     }
 
-    /// Counts a display link's frames, and calls `done` at the last.
+    /// Signal completion on the last frame without waking the wait on
+    /// intermediate frames.
+    @Observable
     @MainActor
-    private final class FrameCounter: NSObject {
+    fileprivate final class FrameCounter: NSObject {
+        @ObservationIgnored
         private var left: Int
-        private let done: () -> Void
+        private(set) var done = false
 
-        init(_ count: Int, done: @escaping () -> Void) {
+        init(_ count: Int) {
             left = count
-            self.done = done
         }
 
         @objc
         func frame(_ link: CADisplayLink) {
             left -= 1
-            if left == 0 { done() }
+            if left == 0 { done = true }
         }
     }
 }
