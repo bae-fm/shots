@@ -37,6 +37,9 @@ use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
 use crate::shots::{Role, Size};
 use crate::verify::{Checked, Outcome};
+use boards::app_build::{Platform, is_app_name};
+use boards::component_key::ComponentKey;
+use boards::segment::is_segment;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -90,7 +93,7 @@ impl Sizes {
     pub(crate) fn problem(&self, scene: &str) -> Option<String> {
         for (side, size) in [("board", self.board), ("shot", self.shot)] {
             for (axis, length) in [("width", size.width), ("height", size.height)] {
-                if length <= 0.0 || !length.is_finite() {
+                if length <= 0.0 {
                     return Some(format!(
                         "the checker recorded {side} {axis} {length} for {scene}, expected a positive length"
                     ));
@@ -110,6 +113,37 @@ pub(crate) struct Component {
     /// the shots (daemon/component_shots.rs).
     platform: String,
     pub(crate) rows: Vec<String>,
+}
+
+impl Component {
+    /// A preview may list other states than the ones the run compared.
+    pub(crate) fn problem(&self) -> Option<String> {
+        let Some(key) = ComponentKey::of(&self.name) else {
+            return Some(format!(
+                "the checker listed an invalid component name {:?}",
+                self.name
+            ));
+        };
+        let app = &self.platform;
+        if !is_app_name(app) {
+            return Some(format!(
+                "the checker listed an invalid app {app:?} for {}",
+                self.name
+            ));
+        }
+        // A custom app name need not be the word for its platform.
+        if let (Some(owner), Some(platform)) = (key.platform, Platform::parse(app))
+            && owner != platform.word()
+        {
+            return Some(format!(
+                "the checker listed {} for {app} instead of {owner}",
+                self.name
+            ));
+        }
+        let prefix = key.prefix(app);
+        self.rows.iter().find(|row| !row.strip_prefix(&prefix).is_some_and(is_segment))
+            .map(|row| format!("the checker listed {row:?} for {}. Its rows use {prefix} followed by a state name.", self.name))
+    }
 }
 
 /// Whether a record is a finding or a warning, written as its `level` field.

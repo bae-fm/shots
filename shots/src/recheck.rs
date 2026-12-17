@@ -116,6 +116,9 @@ impl ReportInputs {
         if self.pairs.problems != 0 || !self.pairs.failed.is_empty() {
             return Some("the checker reported capture or comparison errors".to_string());
         }
+        if let Some(problem) = self.components.iter().find_map(Component::problem) {
+            return Some(problem);
+        }
         for &scene in compared {
             if !self.pairs.boards.contains_key(scene) {
                 return Some(format!("the checker recorded no board hash for {scene}"));

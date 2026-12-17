@@ -5,27 +5,54 @@ use crate::report::{Header, write};
 use crate::shots::tests::{LIST, png};
 use crate::shots::{Picture, Shot};
 use crate::verify::Outcome;
+use std::sync::LazyLock;
+
+const SCENE: &str = "mac.component.welcome.a";
 
 /// A report that `write` made of one pair whose shot lacks the board's
 /// button: the board is `LIST` and the shot's list has no "Continue".
 fn report_of_a_pair_missing_a_button(dir: &Path) -> std::path::PathBuf {
-    report_of_a_pair(dir, true)
+    // Keep the generated files in memory. Each test can edit its own copy.
+    static FILES: LazyLock<Vec<(String, Vec<u8>)>> = LazyLock::new(|| {
+        let source = tempfile::tempdir().unwrap();
+        let report = report_of_a_pair(source.path(), true);
+        ReportInputs::pair_files(SCENE)
+            .into_iter()
+            .chain([FILE.to_owned()])
+            .map(|file| {
+                let bytes = std::fs::read(report.join(&file)).unwrap();
+                (file, bytes)
+            })
+            .collect()
+    });
+    let report = dir.join("report");
+    std::fs::create_dir_all(report.join("img")).unwrap();
+    for (file, bytes) in FILES.iter() {
+        std::fs::write(report.join(file), bytes).unwrap();
+    }
+    report
 }
 
 /// A report of one pair whose shot lacks the board's button when <missing>,
 /// and is the board's own list otherwise.
 fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
-    let name = Name::parse("mac.welcome.a", &Apps::default()).unwrap();
+    let name = Name::parse(SCENE, &Apps::default()).unwrap();
     let pictures = dir.join("in");
     std::fs::create_dir_all(&pictures).unwrap();
-    let board_list = ElementList::parse(LIST).unwrap();
+    let mut board_list = ElementList::parse(LIST).unwrap();
+    board_list.board = SCENE.to_owned();
     let mut shot_list = board_list.clone();
     if missing {
         shot_list.elements.pop();
     }
-    std::fs::write(pictures.join("board.png"), png(800, 380)).unwrap();
-    std::fs::write(pictures.join("shot.png"), png(800, 380)).unwrap();
-    std::fs::write(pictures.join("board.json"), LIST).unwrap();
+    let png = png(800, 380);
+    std::fs::write(pictures.join("board.png"), &png).unwrap();
+    std::fs::write(pictures.join("shot.png"), &png).unwrap();
+    std::fs::write(
+        pictures.join("board.json"),
+        serde_json::to_vec(&board_list).unwrap(),
+    )
+    .unwrap();
     std::fs::write(
         pictures.join("shot.json"),
         serde_json::to_string(&shot_list).unwrap(),
@@ -35,13 +62,13 @@ fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
         &name,
         Drawn {
             list: board_list,
-            picture: Picture::decode(&png(800, 380)).unwrap(),
+            picture: Picture::decode(&png).unwrap(),
             png: pictures.join("board.png"),
             hash: "b0a2".to_string(),
         },
         &Shot {
             list: shot_list,
-            picture: Picture::decode(&png(800, 380)).unwrap(),
+            picture: Picture::decode(&png).unwrap(),
         },
         pictures.join("shot.png"),
     );
@@ -93,7 +120,7 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
     );
     assert_eq!(
         file["failing"],
-        serde_json::json!(["mac.welcome.a"]),
+        serde_json::json!([SCENE]),
         "the pair with a finding fails the run, with no before run"
     );
     assert_eq!(
@@ -103,12 +130,36 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
     assert_eq!(file["commit"], "abc123def");
     assert_eq!(
         file["boards"],
-        serde_json::json!({"mac.welcome.a": "b0a2"}),
+        serde_json::json!({(SCENE): "b0a2"}),
         "the pictures keep the hash of the board they were drawn from"
     );
     assert!(
         file.get("failed").is_none() && file.get("components").is_none(),
         "the recheck states nothing of the run's failed scenes or components"
+    );
+}
+
+#[test]
+fn a_staged_reference_keeps_the_compared_row_of_a_component() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let path = report.join(FILE);
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["components"] = serde_json::json!([
+        {"name":"MacWelcome","platform":"mac","rows":[SCENE, "mac.component.welcome.b"]},
+        {"name":"Artwork","platform":"phone","rows":["phone.component.artwork.resting"]},
+    ]);
+    let report_inputs: ReportInputs = serde_json::from_value(file.clone()).unwrap();
+    assert_eq!(report_inputs.problem(&BTreeSet::from([SCENE])), None);
+    std::fs::write(path, file.to_string()).unwrap();
+    let into = dir.path().join("subset");
+    stage_reference(&report, &into, &BTreeSet::from([SCENE.to_owned()])).unwrap();
+    let staged: Value = serde_json::from_slice(&std::fs::read(into.join(FILE)).unwrap()).unwrap();
+    assert_eq!(
+        staged["components"],
+        serde_json::json!([
+            {"name":"MacWelcome","platform":"mac","rows":[SCENE]}
+        ])
     );
 }
 
@@ -130,9 +181,9 @@ fn a_standalone_recheck_reads_pairs_without_the_dashboard_catalog_or_sizes() {
 fn a_report_without_element_lists_is_refused_naming_the_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
-    std::fs::remove_file(report.join("img/mac.welcome.a.shot.json")).unwrap();
+    std::fs::remove_file(report.join(crate::report::shot_list(SCENE))).unwrap();
     let error = text(&report, "new").unwrap_err();
-    assert!(error.contains("mac.welcome.a.shot.json"), "{error}");
+    assert!(error.contains(&crate::report::shot_list(SCENE)), "{error}");
 }
 
 #[test]
@@ -178,7 +229,7 @@ fn a_findings_file_compared_again_keeps_the_pictures_record_and_takes_the_new_fi
     assert_eq!(file["commit"], source["commit"]);
     assert_eq!(file["boards"], source["boards"]);
     assert_eq!(file["capture_version"], "capture");
-    assert_eq!(file["failing"], serde_json::json!(["mac.welcome.a"]));
+    assert_eq!(file["failing"], serde_json::json!([SCENE]));
     assert!(!records(&text).as_array().unwrap().is_empty());
     let before = crate::before::Before::load_with_pictures(
         &{
@@ -190,8 +241,5 @@ fn a_findings_file_compared_again_keeps_the_pictures_record_and_takes_the_new_fi
         "new",
     )
     .unwrap();
-    assert_eq!(
-        before.drawn("mac.welcome.a"),
-        Some(("b0a2", report.as_path()))
-    );
+    assert_eq!(before.drawn(SCENE), Some(("b0a2", report.as_path())));
 }
