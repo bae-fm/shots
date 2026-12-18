@@ -1,4 +1,6 @@
 use super::*;
+use crate::compare::caret::tests::{PINK, field as caret_field};
+use crate::compare::ink::tests::{at, painted};
 use crate::compare::normalize::tests::element;
 use crate::shots::Role;
 
@@ -730,4 +732,110 @@ fn a_difference_where_the_base_s_shot_was_the_system_s_material_is_not_new() {
     };
     assert!(!new_below(&[(20, 20, 8)]));
     assert!(new_below(&[(20, 50, 8)]));
+}
+
+/// The regions of a board and a shot `width` by `height` points at `scale`
+/// pixels to the point, each with the field <field> and the shapes of its
+/// picture, where the side named <caret_side> also draws <caret> in pink.
+fn caret_regions(
+    (width, height, scale): (f64, f64, f64),
+    field: Bounds,
+    shapes: &[(Bounds, [u8; 3])],
+    caret: Bounds,
+    caret_side: PictureSide,
+) -> Vec<Region> {
+    let elements = [caret_field(field)];
+    let mut with_caret = shapes.to_vec();
+    with_caret.push((caret, PINK));
+    let (plain, drawn) = (
+        painted(width, height, scale, shapes),
+        painted(width, height, scale, &with_caret),
+    );
+    let (board, shot) = match caret_side {
+        PictureSide::Board => (&drawn, &plain),
+        PictureSide::Shot => (&plain, &drawn),
+    };
+    regions(
+        &side(&elements, board, scale),
+        &side(&elements, shot, scale),
+        &IN_PLACE,
+        None,
+    )
+}
+
+/// A focused outlined field as Android draws it: a pink outline 2 pt wide on
+/// a dark fill.
+fn outlined(field: Bounds) -> Vec<(Bounds, [u8; 3])> {
+    vec![
+        (field, PINK),
+        (
+            at(
+                field.x + 2.0,
+                field.y + 2.0,
+                field.width - 4.0,
+                field.height - 4.0,
+            ),
+            [17, 17, 27],
+        ),
+    ]
+}
+
+#[test]
+fn a_caret_the_shot_alone_draws_before_a_value_marks_no_region() {
+    // android.component.screen.keyboard: the shot's caret before "Home", in
+    // the cells of 32 × 32 at (32, 96).
+    let field = at(16.0, 88.0, 380.0, 56.0);
+    let mut shapes = outlined(field);
+    shapes.push((at(35.0, 110.0, 30.0, 12.0), WHITE));
+    let found = caret_regions(
+        (412.0, 160.0, 2.0),
+        field,
+        &shapes,
+        at(32.0, 104.0, 2.0, 24.0),
+        PictureSide::Shot,
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_caret_the_shot_alone_draws_in_an_empty_field_marks_no_region() {
+    // android.settings.your-name.blank: the shot's caret in the empty name
+    // field, in the cells of 16 × 32 at (80, 288).
+    let field = at(74.0, 281.0, 264.0, 56.0);
+    let found = caret_regions(
+        (412.0, 360.0, 2.0),
+        field,
+        &outlined(field),
+        at(90.0, 297.0, 2.0, 24.0),
+        PictureSide::Shot,
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_caret_the_board_alone_draws_after_a_value_marks_no_region() {
+    // ios.component.text-field.focused: the board's pink caret after "Home",
+    // in the cells of 48 × 16 at (16, 16).
+    let found = caret_regions(
+        (402.0, 48.0, 3.0),
+        at(16.0, 10.5, 370.0, 23.0),
+        &[(at(26.0, 16.0, 34.0, 12.0), WHITE)],
+        at(62.3, 11.0, 2.0, 21.3),
+        PictureSide::Board,
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_caret_the_board_alone_draws_in_an_empty_field_marks_no_region() {
+    // ios.component.s3-key-fields.empty: the board's caret in the empty
+    // field, in the cells of 16 × 32 at (192, 32).
+    let found = caret_regions(
+        (402.0, 134.0, 3.0),
+        at(194.0, 34.5, 176.0, 23.0),
+        &[],
+        at(195.0, 35.0, 2.0, 21.3),
+        PictureSide::Board,
+    );
+    assert!(found.is_empty(), "{found:?}");
 }

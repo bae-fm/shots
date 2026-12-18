@@ -3,6 +3,7 @@
 
 use super::INK_TOLERANCE;
 use super::Side;
+use super::caret::carets;
 use super::colour::{Contrast, Rgb, background_of, pixel};
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
@@ -11,17 +12,17 @@ use std::fmt;
 /// A rectangle of a picture's pixels: right and bottom are past its last
 /// pixel.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Rect {
-    left: i64,
-    top: i64,
-    right: i64,
-    bottom: i64,
+pub(super) struct Rect {
+    pub(super) left: i64,
+    pub(super) top: i64,
+    pub(super) right: i64,
+    pub(super) bottom: i64,
 }
 
 impl Rect {
     /// The pixels of <area>, in points, in <picture>, which is <scale> pixels
     /// to the point, cut to the picture.
-    fn of(picture: &Picture, scale: f64, area: Bounds) -> Self {
+    pub(super) fn of(picture: &Picture, scale: f64, area: Bounds) -> Self {
         let at =
             |points: f64, last: u32| ((points * scale).round() as i64).clamp(0, i64::from(last));
         Self {
@@ -32,16 +33,36 @@ impl Rect {
         }
     }
 
-    fn is_empty(&self) -> bool {
+    /// The rectangle in points of a picture that is <scale> pixels to the
+    /// point.
+    pub(super) fn points(&self, scale: f64) -> Bounds {
+        let at = |pixels: i64| pixels as f64 / scale;
+        Bounds {
+            x: at(self.left),
+            y: at(self.top),
+            width: at(self.width()),
+            height: at(self.height()),
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
         self.left >= self.right || self.top >= self.bottom
     }
 
-    fn holds(&self, x: i64, y: i64) -> bool {
+    pub(super) fn width(&self) -> i64 {
+        self.right - self.left
+    }
+
+    pub(super) fn height(&self) -> i64 {
+        self.bottom - self.top
+    }
+
+    pub(super) fn holds(&self, x: i64, y: i64) -> bool {
         (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
     }
 
     /// <rect> grown to hold the pixel (<x>, <y>), or that pixel alone.
-    fn grown_to(rect: Option<Self>, x: i64, y: i64) -> Self {
+    pub(super) fn grown_to(rect: Option<Self>, x: i64, y: i64) -> Self {
         rect.map_or(
             Self {
                 left: x,
@@ -74,15 +95,20 @@ fn is_animated(element: &Element) -> bool {
 }
 
 /// The areas of <side>, in its own frame, whose pixels say nothing of where
-/// an element draws: those the other side does not draw ([`Side::unshot`])
-/// and the boxes of the side's animated elements ([`is_animated`]).
+/// an element draws: those the other side does not draw ([`Side::unshot`]),
+/// the boxes of the side's animated elements ([`is_animated`]) and its text
+/// carets ([`carets`]).
 pub(crate) fn hidden<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + 'a {
-    side.unshot.iter().copied().chain(
-        side.elements
-            .iter()
-            .filter(|e| is_animated(e))
-            .map(|e| e.bounds),
-    )
+    side.unshot
+        .iter()
+        .copied()
+        .chain(
+            side.elements
+                .iter()
+                .filter(|e| is_animated(e))
+                .map(|e| e.bounds),
+        )
+        .chain(carets(side))
 }
 
 /// Why the ink measure could not read an area of a picture.
@@ -207,18 +233,10 @@ impl<'a> Inked<'a> {
         if !any_shown {
             return Err(Unmeasured::AreaHidden);
         }
-        let points = |pixels: Rect| {
-            let at = |pixels: i64| pixels as f64 / self.side.scale;
-            Bounds {
-                x: at(pixels.left),
-                y: at(pixels.top),
-                width: at(pixels.right - pixels.left),
-                height: at(pixels.bottom - pixels.top),
-            }
-        };
+        let scale = self.side.scale;
         Ok(core.zip(whole).map(|(core, whole)| Ink {
-            core: points(core),
-            whole: points(whole),
+            core: core.points(scale),
+            whole: whole.points(scale),
         }))
     }
 }

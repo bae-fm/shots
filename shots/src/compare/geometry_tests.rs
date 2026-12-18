@@ -1,5 +1,6 @@
 use super::*;
 use crate::compare::Slots;
+use crate::compare::caret::tests::{PINK, PLACEHOLDER};
 use crate::compare::compare;
 use crate::compare::ink::tests::{FILL, WHITE, at, painted};
 use crate::compare::normalize::tests::element;
@@ -633,4 +634,64 @@ fn a_mac_text_whose_shot_gives_no_font_says_its_font_was_not_compared() {
     );
     // iOS shots give no text's font.
     assert!(platform_font_warnings(Platform::Ios, &board, &[unstyled]).is_empty());
+}
+
+/// A field and its placeholder text, as android.component.library-header
+/// .searching and android.component.search-bar.empty draw them.
+fn search_field() -> Vec<Element> {
+    let words = "Search albums, tracks, composers, and works";
+    vec![
+        boxed(Role::Field, words, 60.0, 8.0, 344.0, 56.0),
+        boxed(Role::Text, words, 76.0, 26.7, 312.0, 18.8),
+    ]
+}
+
+/// The placeholder's glyphs, 12 pt high from x 78.
+fn placeholder_ink() -> Vec<(Bounds, [u8; 3])> {
+    vec![(at(78.0, 30.0, 300.0, 12.0), PLACEHOLDER)]
+}
+
+#[test]
+fn a_caret_the_shot_alone_draws_resizes_neither_the_field_nor_its_placeholder() {
+    // android.component.library-header.searching and
+    // android.component.search-bar.empty: the shot draws a pink caret 24 pt
+    // tall at x 76, before the placeholder, and the board draws none.
+    let board = Drawing {
+        elements: search_field(),
+        picture: painted(420.0, 320.0, SCALE, &placeholder_ink()),
+    };
+    let mut shapes = placeholder_ink();
+    shapes.push((at(76.0, 24.0, 2.0, 24.0), PINK));
+    let shot = Drawing {
+        elements: search_field(),
+        picture: painted(420.0, 320.0, SCALE, &shapes),
+    };
+    assert_eq!(
+        warnings_on(Platform::Android, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_caret_the_board_alone_draws_resizes_no_field() {
+    // ios.component.s3-key-fields.id-focused: the board's ink is y 34.7 to
+    // 56.7, its 22 pt caret, whose pink runs from y 35 to 56.3, and the
+    // shot's y 40.3 to 52.3, the value alone.
+    let value = || vec![(at(195.0, 40.3, 157.0, 12.0), WHITE)];
+    let field =
+        |y: f64, height: f64| vec![boxed(Role::Field, "Access key ID", 194.0, y, 176.0, height)];
+    let mut shapes = value();
+    shapes.push((at(356.0, 35.0, 2.0, 21.3), PINK));
+    let board = Drawing {
+        elements: field(34.5, 23.0),
+        picture: painted(420.0, 320.0, SCALE, &shapes),
+    };
+    let shot = Drawing {
+        elements: field(35.0, 22.0),
+        picture: painted(420.0, 320.0, SCALE, &value()),
+    };
+    assert_eq!(
+        warnings_on(Platform::Ios, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
 }

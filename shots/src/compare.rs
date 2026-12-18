@@ -4,6 +4,7 @@
 
 pub(crate) mod align;
 mod buttons;
+mod caret;
 pub(crate) mod colour;
 mod components;
 mod corners;
