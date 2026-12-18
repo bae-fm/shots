@@ -58,7 +58,14 @@ fn places_on(
     slack: f64,
     wraps: bool,
 ) -> (Vec<Move>, Vec<Warning>) {
-    let pairs = compare(platform, &board.elements, &shot.elements, Slots::NONE).pairs;
+    let pairs = compare(
+        platform,
+        &board.elements,
+        &shot.elements,
+        Slots::NONE,
+        false,
+    )
+    .pairs;
     drawn_places(&board.side(), &shot.side(), &pairs, slack, wraps)
 }
 
@@ -580,7 +587,7 @@ fn font_warnings(board: &[Element], shot: &[Element]) -> Vec<String> {
 }
 
 fn platform_font_warnings(platform: Platform, board: &[Element], shot: &[Element]) -> Vec<String> {
-    let pairs = compare(platform, board, shot, Slots::NONE).pairs;
+    let pairs = compare(platform, board, shot, Slots::NONE, false).pairs;
     fonts(platform, board, shot, &pairs)
         .iter()
         .map(Warning::sentence)

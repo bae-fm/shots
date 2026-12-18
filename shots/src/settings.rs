@@ -70,7 +70,9 @@
 //!   (render/read.rs).
 //! - `shots-selection <app> <selector>`: the elements of the app's boards
 //!   that draw a field's text selection, whose text is the selected words,
-//!   in a field as `shots-focus` places them.
+//!   in a field as `shots-focus` places them. The board of an app with this
+//!   line states each field's selection, and a field with no such element
+//!   selects none.
 //! - `shots-body-class <app> <class>`: the class the body of a component
 //!   preview's page gets when it is drawn for the app, so that a preview that
 //!   several apps shoot draws on each one's own surface (render/preview.rs).

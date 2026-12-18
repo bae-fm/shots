@@ -16,7 +16,7 @@ fn button(words: &str) -> Element {
 }
 
 fn sentences(board: &[Element], shot: &[Element]) -> Vec<String> {
-    compare(Platform::Android, board, shot, Slots::NONE)
+    compare(Platform::Android, board, shot, Slots::NONE, false)
         .findings
         .iter()
         .map(Finding::sentence)
@@ -27,7 +27,7 @@ fn sentences(board: &[Element], shot: &[Element]) -> Vec<String> {
 fn equal_lists_have_no_findings() {
     let list = [text("Title"), button("Set up")];
     assert!(
-        compare(Platform::Android, &list, &list, Slots::NONE)
+        compare(Platform::Android, &list, &list, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -87,7 +87,7 @@ fn a_dialog_the_shot_lists_first_is_not_out_of_order() {
     .collect::<Vec<_>>();
     let shot = [text("Delete"), button("OK"), text("Title"), button("Play")];
     assert!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -107,7 +107,7 @@ fn a_dialog_read_in_another_order_inside_itself_is_out_of_order() {
         .collect::<Vec<_>>();
     let shot = [button("OK"), text("Delete"), text("Title")];
     assert_eq!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .len(),
         1
@@ -121,6 +121,7 @@ fn a_swapped_pair_is_one_out_of_order_finding_not_two() {
         &[text("A"), text("B"), text("C")],
         &[text("A"), text("C"), text("B")],
         Slots::NONE,
+        false,
     );
     assert_eq!(result.findings.len(), 1);
     assert!(matches!(result.findings[0], Finding::OutOfOrder { .. }));
@@ -137,6 +138,7 @@ fn the_same_words_in_another_kind_at_the_same_place_is_a_role_difference() {
         &[text("Title"), button("Set up"), text("End")],
         &[text("Title"), text("Set up"), text("End")],
         Slots::NONE,
+        false,
     );
     assert_eq!(result.findings.len(), 1);
     assert_eq!(
@@ -152,6 +154,7 @@ fn the_same_words_in_another_kind_far_apart_are_missing_and_extra() {
         &[button("Go"), text("A"), text("B"), text("C")],
         &[text("A"), text("B"), text("C"), text("Go")],
         Slots::NONE,
+        false,
     );
     let kinds: Vec<_> = result.findings.iter().map(Finding::sentence).collect();
     assert_eq!(
@@ -189,8 +192,10 @@ fn a_matched_pair_whose_state_differs_says_which_part() {
     );
 }
 
-fn mac_sentences(board: &[Element], shot: &[Element]) -> Vec<String> {
-    compare(Platform::Mac, board, shot, Slots::NONE)
+/// The findings of a Mac shot against a board that states its fields' text
+/// selections or not, as `states_selection` says.
+fn mac_sentences(board: &[Element], shot: &[Element], states_selection: bool) -> Vec<String> {
+    compare(Platform::Mac, board, shot, Slots::NONE, states_selection)
         .findings
         .iter()
         .map(Finding::sentence)
@@ -218,7 +223,7 @@ fn a_field_with_the_focus_on_one_side_alone_differs_in_its_focus() {
         focus_field("Secret access key", Some(false), None),
     ];
     assert_eq!(
-        mac_sentences(&board, &shot),
+        mac_sentences(&board, &shot, false),
         [
             "The field “Access key ID” is not focused on the board and focused in the shot",
             "The field “Secret access key” is focused on the board and not focused in the shot"
@@ -233,17 +238,26 @@ fn a_field_whose_text_the_shot_selects_and_the_board_does_not_differs_in_its_sel
     let board = [focus_field("Email", Some(true), None)];
     let shot = [focus_field("Email", Some(true), Some("dan@example.com"))];
     assert_eq!(
-        mac_sentences(&board, &shot),
+        mac_sentences(&board, &shot, true),
         ["The field “Email” has no text selected on the board and “dan@example.com” in the shot"]
     );
-    assert!(mac_sentences(&shot, &shot).is_empty());
+    assert!(mac_sentences(&shot, &shot, true).is_empty());
 }
 
 #[test]
 fn a_board_that_marks_no_focus_compares_no_focus_or_selection() {
     let board = [focus_field("Email", None, None)];
     let shot = [focus_field("Email", Some(true), Some("dan@example.com"))];
-    assert!(mac_sentences(&board, &shot).is_empty());
+    assert!(mac_sentences(&board, &shot, false).is_empty());
+}
+
+#[test]
+fn a_board_that_states_no_selection_compares_none_of_its_focused_fields() {
+    // A board whose field Chrome focuses, or whose app marks the focus and
+    // no selection, never read the field's selection.
+    let board = [focus_field("Email", Some(true), None)];
+    let shot = [focus_field("Email", Some(true), Some("dan@example.com"))];
+    assert!(mac_sentences(&board, &shot, false).is_empty());
 }
 
 #[test]
@@ -253,7 +267,7 @@ fn enablement_differences_report_the_button_and_keep_static_text_matched() {
     shot[0].enabled = false;
     shot[1].enabled = false;
 
-    let comparison = compare(Platform::Android, &board, &shot, Slots::NONE);
+    let comparison = compare(Platform::Android, &board, &shot, Slots::NONE, false);
     assert_eq!(comparison.pairs.len(), 2);
     let findings: Vec<_> = comparison.findings.iter().map(Finding::sentence).collect();
     assert_eq!(
@@ -268,7 +282,7 @@ fn a_field_with_no_text_on_one_side_and_an_empty_string_on_the_other_agrees() {
     empty.value = Some(String::new());
     let absent = element(Role::Field, Some("Name"), None);
     assert!(
-        compare(Platform::Android, &[empty], &[absent], Slots::NONE)
+        compare(Platform::Android, &[empty], &[absent], Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -281,6 +295,7 @@ fn findings_come_in_reading_order() {
         &[text("A"), button("B"), text("C"), button("D")],
         &[text("A"), text("C"), button("D"), text("E")],
         Slots::NONE,
+        false,
     );
     let sentences: Vec<_> = result.findings.iter().map(Finding::sentence).collect();
     assert_eq!(
@@ -314,7 +329,7 @@ fn drawn(elements: &[Element], width: f64, height: f64) -> Picture {
 /// The Mac warnings of the lists <board> and <shot>, each element drawing its
 /// box on a picture <width> by <height> points.
 fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) -> Vec<String> {
-    let found = compare(Platform::Android, board, shot, Slots::NONE);
+    let found = compare(Platform::Android, board, shot, Slots::NONE, false);
     let (board_picture, shot_picture) = (drawn(board, width, height), drawn(shot, width, height));
     warnings(
         Platform::Mac,
@@ -425,7 +440,7 @@ fn a_field_named_with_the_text_under_it_is_the_board_field_and_that_text() {
         button("Save"),
     ];
     assert!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -446,7 +461,7 @@ fn the_label_text_above_a_field_is_the_field_when_the_shot_draws_it_inside() {
         button("Save"),
     ];
     assert!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -456,7 +471,7 @@ fn the_label_text_above_a_field_is_the_field_when_the_shot_draws_it_inside() {
 fn the_label_text_above_a_field_stays_a_text_when_the_shot_draws_it_beside() {
     let board = [text("Name"), field("Name")];
     let shot = [text("Name"), field("Name")];
-    let found = compare(Platform::Android, &board, &shot, Slots::NONE);
+    let found = compare(Platform::Android, &board, &shot, Slots::NONE, false);
     assert!(found.findings.is_empty());
     assert_eq!(found.pairs.len(), 2);
 }
@@ -474,7 +489,7 @@ fn a_label_and_its_supporting_text_before_a_toggle_are_the_toggle_the_shot_words
     ];
     let shot = [toggle("Restore Restores the last session.")];
     assert!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -487,7 +502,8 @@ fn a_label_before_a_toggle_is_the_toggle_when_the_shot_has_no_text_of_it() {
             Platform::Android,
             &[text("Pause"), toggle("Pause")],
             &[toggle("Pause")],
-            Slots::NONE
+            Slots::NONE,
+            false
         )
         .findings
         .is_empty()
@@ -523,7 +539,7 @@ fn the_text_under_a_field_is_not_folded_across_another_element() {
     let board = [field("Name"), button("Go"), text("Everyone sees this.")];
     let shot = [field("Name Everyone sees this."), button("Go")];
     assert!(
-        !compare(Platform::Android, &board, &shot, Slots::NONE)
+        !compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -534,7 +550,7 @@ fn a_run_of_texts_the_shot_merges_in_order_is_that_one_text() {
     let board = [text("Title"), text("Artist"), text("3:41"), button("Play")];
     let shot = [text("Title Artist 3:41"), button("Play")];
     assert!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -545,12 +561,12 @@ fn a_run_of_texts_swiftui_combines_with_commas_is_that_one_text() {
     let board = [text("Storage"), text("On this iPhone")];
     let shot = [text("Storage, On this iPhone")];
     assert!(
-        compare(Platform::Ios, &board, &shot, Slots::NONE)
+        compare(Platform::Ios, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
     assert!(
-        !compare(Platform::Android, &board, &shot, Slots::NONE)
+        !compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -561,7 +577,7 @@ fn texts_the_shot_merges_in_another_order_are_not_folded() {
     let board = [text("Title"), text("Artist")];
     let shot = [text("Artist Title")];
     assert_eq!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .len(),
         3
@@ -573,7 +589,7 @@ fn texts_are_not_folded_across_another_element() {
     let board = [text("Title"), button("Play"), text("Artist")];
     let shot = [text("Title Artist"), button("Play")];
     assert!(
-        !compare(Platform::Android, &board, &shot, Slots::NONE)
+        !compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .is_empty()
     );
@@ -583,7 +599,7 @@ fn texts_are_not_folded_across_another_element() {
 fn a_merged_text_is_not_matched_where_the_shot_keeps_the_texts_apart() {
     let board = [text("Title"), text("Artist")];
     let shot = [text("Title"), text("Artist")];
-    let result = compare(Platform::Android, &board, &shot, Slots::NONE);
+    let result = compare(Platform::Android, &board, &shot, Slots::NONE, false);
     assert!(result.findings.is_empty());
     assert_eq!(result.pairs.len(), 2);
 }
@@ -619,12 +635,18 @@ fn what_either_side_draws_inside_a_preview_slot_is_left_out() {
         boxed(button("Done"), 10.0, 204.0, 60.0, 30.0),
     ];
     assert_eq!(
-        compare(Platform::Android, &board, &shot, Slots::NONE)
+        compare(Platform::Android, &board, &shot, Slots::NONE, false)
             .findings
             .len(),
         3
     );
-    let found = compare(Platform::Android, &board, &shot, Slots::new(&[slot], FRAME));
+    let found = compare(
+        Platform::Android,
+        &board,
+        &shot,
+        Slots::new(&[slot], FRAME),
+        false,
+    );
     assert!(found.findings.is_empty(), "{:?}", found.findings);
     assert_eq!(found.pairs.len(), 2);
 }
@@ -642,7 +664,13 @@ fn a_difference_outside_a_preview_slot_is_still_found() {
         boxed(text("Stand-in"), 20.0, 110.0, 60.0, 20.0),
     ];
     let shot = [boxed(text("Other"), 10.0, 10.0, 80.0, 20.0)];
-    let found = compare(Platform::Android, &board, &shot, Slots::new(&[slot], FRAME));
+    let found = compare(
+        Platform::Android,
+        &board,
+        &shot,
+        Slots::new(&[slot], FRAME),
+        false,
+    );
     assert_eq!(found.findings.len(), 2);
 }
 
@@ -662,7 +690,13 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         boxed(button("Reveal"), 120.0, 44.0, 40.0, 20.0),
         boxed(text("Track"), 120.0, 900.0, 40.0, 20.0),
     ];
-    let found = compare(Platform::Android, &board, &shot, Slots::new(&[slot], FRAME));
+    let found = compare(
+        Platform::Android,
+        &board,
+        &shot,
+        Slots::new(&[slot], FRAME),
+        false,
+    );
     assert!(found.findings.is_empty(), "{:?}", found.findings);
 }
 
@@ -696,7 +730,7 @@ fn an_ios_confirmation_sheet_has_no_cancel_for_the_boards_cancel() {
     ];
     let shot = [text("Home"), sheet(), button("Discard")];
     let found = |platform| {
-        compare(platform, &board, &shot, Slots::NONE)
+        compare(platform, &board, &shot, Slots::NONE, false)
             .findings
             .iter()
             .map(Finding::sentence)
@@ -722,7 +756,7 @@ fn an_ios_alert_that_lists_its_cancel_is_compared_with_it() {
     ];
     let shot = [button("Remove")];
     assert_eq!(
-        compare(Platform::Ios, &board, &shot, Slots::NONE)
+        compare(Platform::Ios, &board, &shot, Slots::NONE, false)
             .findings
             .iter()
             .map(Finding::sentence)
@@ -738,7 +772,7 @@ fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
     let mut clock = button("1:42");
     clock.bounds = ink::tests::at(5.0, 5.0, 40.0, 20.0);
     let board = [clock];
-    let pairs = compare(Platform::Android, &board, &board, Slots::NONE).pairs;
+    let pairs = compare(Platform::Android, &board, &board, Slots::NONE, false).pairs;
     let drawn_at = |x: f64| {
         ink::tests::painted(
             60.0,

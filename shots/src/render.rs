@@ -204,6 +204,7 @@ async fn draw_with(
             unshot: drawn.read.unshot,
             slots: drawn.read.slots,
             window: Some(drawn.read.window),
+            states_selection: settings.markers(name.app()).selection.is_some(),
             clips: Vec::new(),
             materials: Vec::new(),
         };

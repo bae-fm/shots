@@ -290,6 +290,7 @@ fn a_run_records_the_elements_as_the_comparison_read_them() {
         slots: Vec::new(),
         unshot: Vec::new(),
         window: None,
+        states_selection: false,
         clips: Vec::new(),
         materials: Vec::new(),
     };
@@ -348,6 +349,7 @@ fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Pict
         slots: Vec::new(),
         unshot: Vec::new(),
         window,
+        states_selection: false,
         clips: Vec::new(),
         materials: Vec::new(),
     };

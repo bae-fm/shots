@@ -82,6 +82,7 @@ fn write_drawing(out: &Path, settings: &Settings) {
         unshot: Vec::<Bounds>::new(),
         slots: Vec::new(),
         window: None,
+        states_selection: false,
         clips: Vec::new(),
         materials: Vec::new(),
     };

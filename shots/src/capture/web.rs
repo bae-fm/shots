@@ -230,6 +230,7 @@ async fn shot(chrome: &chrome::Chrome, job: &Job<'_>, ready: Staged<'_>) -> Resu
         unshot: read.unshot,
         slots: read.slots,
         window: None,
+        states_selection: false,
         clips: Vec::new(),
         materials: Vec::new(),
     };

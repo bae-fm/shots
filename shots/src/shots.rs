@@ -125,6 +125,11 @@ pub(crate) struct ElementList {
     /// where the comparison checks no window corners. Only boards write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) window: Option<WindowShape>,
+    /// Whether the board states each field's text selection, which it does
+    /// when its app's boards mark selections (`shots-selection`): a field
+    /// with no selection then selects none. Only boards write it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) states_selection: bool,
     /// The box each scroll view shows its content in, past which the picture
     /// draws none of it. A scroll view's element can be smaller, since it
     /// leaves out the insets the content scrolls through. Only Mac shots
@@ -356,7 +361,8 @@ pub(crate) struct Element {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) focused: Option<bool>,
     /// The words of a field's text selection; absent when the field selects
-    /// none, or the platform's tree gives no selection.
+    /// none, or its list states no selection (`ElementList::states_selection`,
+    /// `Reading::shot_reads_text_selection`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) selection: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

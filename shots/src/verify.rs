@@ -411,6 +411,7 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &list.elements,
         &shot.list.elements,
         Slots::new(&list.slots, list.size),
+        list.states_selection,
     );
     let board_unshot = left_out_of(list);
     // A component that draws a whole window, such as an alert, has the
@@ -670,6 +671,7 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
             &pair.board.elements,
             &shot.list.elements,
             Slots::new(&pair.board.slots, pair.board.size),
+            pair.board.states_selection,
         )
         .pairs
     };

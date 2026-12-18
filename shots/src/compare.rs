@@ -200,16 +200,20 @@ impl<'a> Slots<'a> {
 /// too. Each side's frame is its picture, so the shot's slots are where the
 /// board's are. This is the one place slots filter the element comparison.
 /// The shot's `platform` says how its tree reads several texts as one
-/// ([`fold_merged`]).
+/// ([`fold_merged`]). A field's text selection is compared where the board
+/// states it (`board_states_selection`, `ElementList::states_selection`) and
+/// the platform's shots give it.
 pub(crate) fn compare<'a>(
     platform: Platform,
     boards: &'a [Element],
     shot: &'a [Element],
     slots: Slots,
+    board_states_selection: bool,
 ) -> Comparison {
     let allowances = backend::of(platform).allowances();
     let joints = allowances.text_joints;
-    let reads_selection = backend::of(platform).reading().shot_reads_text_selection;
+    let reads_selection =
+        board_states_selection && backend::of(platform).reading().shot_reads_text_selection;
     // A confirmation dialog the system draws as a sheet has no Cancel button
     // (a tap outside it cancels), though the board draws one under it.
     let omits_cancel = allowances.sheet_omits_cancel && shot_is_cancelless_sheet(shot);
@@ -258,7 +262,7 @@ fn within(inner: Bounds, outer: Bounds) -> bool {
 
 /// Compares the entries of the two lists that `keep_board` and `keep_shot`
 /// keep, folding a run of the board's texts joined with one of `joints`. With
-/// `reads_selection`, the shot's fields give their text selections.
+/// `reads_selection`, both lists state their fields' text selections.
 fn compare_kept(
     joints: &[&str],
     reads_selection: bool,
@@ -766,10 +770,8 @@ pub(crate) fn warnings(
 }
 
 /// The aspects in which a matched pair differs. A field's focus differs where
-/// both lists state it, and its text selection where the board states its
-/// focus and `reads_selection` says the shot gives its selection: a field
-/// draws a selection only while it has the focus, and a board that marks the
-/// focus marks the selection too (`shots-selection`).
+/// both lists state it, and its text selection where `reads_selection` says
+/// both lists state their selections.
 fn differences(board: &Entry, shot: &Entry, reads_selection: bool) -> Vec<Aspect> {
     let mut differing = Vec::new();
     if board.value != shot.value {
@@ -786,7 +788,7 @@ fn differences(board: &Entry, shot: &Entry, reads_selection: bool) -> Vec<Aspect
     {
         differing.push(Aspect::Focused);
     }
-    if reads_selection && board.focused.is_some() && board.selection != shot.selection {
+    if reads_selection && board.selection != shot.selection {
         differing.push(Aspect::Selection);
     }
     differing
