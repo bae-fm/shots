@@ -5,6 +5,7 @@ use super::Side;
 use super::colour::{Rgb, background_of, is_foreground, pixel};
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
+use std::fmt;
 
 /// A rectangle of a picture's pixels: right and bottom are past its last
 /// pixel.
@@ -65,6 +66,29 @@ pub(crate) fn hidden<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + '
     )
 }
 
+/// Why the ink measure could not read an area of a picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Unmeasured {
+    /// The area covers no pixel of the picture: it lies outside the picture,
+    /// or has no size.
+    NoPixels,
+    /// Every pixel of the ring around the area is hidden, so the measure has
+    /// no background to read the area against.
+    BackgroundHidden,
+    /// Every pixel of the area is hidden.
+    AreaHidden,
+}
+
+impl fmt::Display for Unmeasured {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoPixels => "covers no pixel of the picture",
+            Self::BackgroundHidden => "has every pixel around it hidden",
+            Self::AreaHidden => "has every pixel hidden",
+        })
+    }
+}
+
 /// One side's picture, as the ink measure reads it.
 pub(crate) struct Inked<'a> {
     pub(crate) side: &'a Side<'a>,
@@ -96,13 +120,13 @@ impl<'a> Inked<'a> {
     /// on the background around the area, the colour of most of the ring of
     /// pixels just outside it ([`background_of`]); where the area
     /// meets the picture's edge, the ring runs along the area's own edge
-    /// there. None when no pixel of the area differs, or every pixel is
-    /// hidden.
-    pub(crate) fn ink(&self, area: Bounds) -> Option<Bounds> {
+    /// there. None when no shown pixel of the area differs from the
+    /// background, and an error when the measure cannot read the area.
+    pub(crate) fn ink(&self, area: Bounds) -> Result<Option<Bounds>, Unmeasured> {
         let picture = self.side.picture;
         let rect = Rect::of(picture, self.side.scale, area);
         if rect.is_empty() {
-            return None;
+            return Err(Unmeasured::NoPixels);
         }
         let ring = Rect {
             left: (rect.left - 1).max(0),
@@ -128,7 +152,7 @@ impl<'a> Inked<'a> {
             count(ring.left, y);
             count(ring.right - 1, y);
         }
-        let (background, centre) = background_of(&counts)?;
+        let (background, centre) = background_of(&counts).ok_or(Unmeasured::BackgroundHidden)?;
         // Most of an area is its background, and a drawing has few colours,
         // so each colour is judged once.
         let mut judged: HashMap<Rgb, bool> = HashMap::new();
@@ -139,9 +163,14 @@ impl<'a> Inked<'a> {
                     .or_insert_with(|| is_foreground(centre, colour))
         };
         let mut drawn: Option<Rect> = None;
+        let mut any_shown = false;
         for y in rect.top..rect.bottom {
             for x in rect.left..rect.right {
-                if !pixel(picture, x, y).is_some_and(&mut drawn_in) || !shown(x, y) {
+                if !shown(x, y) {
+                    continue;
+                }
+                any_shown = true;
+                if !pixel(picture, x, y).is_some_and(&mut drawn_in) {
                     continue;
                 }
                 drawn = Some(drawn.map_or(
@@ -160,14 +189,16 @@ impl<'a> Inked<'a> {
                 ));
             }
         }
-        let drawn = drawn?;
+        if !any_shown {
+            return Err(Unmeasured::AreaHidden);
+        }
         let points = |pixels: i64| pixels as f64 / self.side.scale;
-        Some(Bounds {
+        Ok(drawn.map(|drawn| Bounds {
             x: points(drawn.left),
             y: points(drawn.top),
             width: points(drawn.right - drawn.left),
             height: points(drawn.bottom - drawn.top),
-        })
+        }))
     }
 }
 

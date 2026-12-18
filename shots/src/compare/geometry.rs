@@ -5,7 +5,7 @@
 //! elements moved. A box is a touch area or a layout slot as often as it is
 //! the drawing, so two boxes around one drawing say nothing.
 
-use super::ink::inked;
+use super::ink::{Unmeasured, inked};
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use crate::shots::{Bounds, Element, Role};
@@ -154,9 +154,9 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 /// Each pair's move and the moved and resized warnings of the pairs, from
 /// what each draws: its ink ([`Inked::ink`](super::ink::Inked::ink)) on each
 /// side, measured in an area of its two boxes ([`measured_area`]). A pair that
-/// draws nothing on a side has no move and warns of no place or size: the
-/// colour and region checks speak for a drawing that one side lacks, and a
-/// note names the pair.
+/// draws nothing on a side, or whose area the measure cannot read there, has
+/// no move and warns of no place or size: the colour and region checks speak
+/// for a drawing that one side lacks, and a note names the pair and why.
 ///
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
@@ -187,17 +187,22 @@ pub(crate) fn drawn_places(
             board_ink.ink(measured_area(board_box, shot_box)),
             shot_ink.ink(measured_area(shot_box, board_box)),
         ) {
-            (Some(from), Some(to)) => (from, to),
+            (Ok(Some(from)), Ok(Some(to))) => (from, to),
             (from, to) => {
+                let lacks = |side: &str, ink: Result<Option<Bounds>, Unmeasured>| match ink {
+                    Ok(Some(_)) => None,
+                    Ok(None) => Some(format!("the {side} draws nothing in its area")),
+                    Err(why) => Some(format!("the {side}'s area {why}")),
+                };
+                let why: Vec<String> = [lacks("board", from), lacks("shot", to)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
                 crate::log::note(format_args!(
-                    "place and size of {:?} “{}” not compared: {} in its area",
+                    "place and size of {:?} “{}” not compared: {}",
                     b.kind,
                     b.words,
-                    match (from, to) {
-                        (None, None) => "neither side draws",
-                        (None, Some(_)) => "the board draws nothing",
-                        _ => "the shot draws nothing",
-                    }
+                    why.join("; ")
                 ));
                 continue;
             }

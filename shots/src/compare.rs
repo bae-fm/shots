@@ -610,7 +610,7 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
     let in_place = match (now_ink.ink(area), base_ink.ink(area)) {
-        (Some(here), Some(there)) => {
+        (Ok(Some(here)), Ok(Some(there))) => {
             (0..4).all(|edge| (edges(here)[edge] - edges(there)[edge]).abs() <= pixel)
         }
         _ => false,
