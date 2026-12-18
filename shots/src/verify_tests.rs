@@ -1,4 +1,5 @@
 use super::*;
+use crate::compare::regions::Region;
 use crate::names::Apps;
 
 fn name(text: &str) -> Name {
@@ -101,7 +102,7 @@ fn a_difference_inside_a_mac_window_corner_still_marks_its_region() {
         window_picture(2, 16, [255, 255, 255, 255], true),
         window_picture(2, 16, [0, 0, 0, 0], false),
     );
-    let [Warning::Region { bounds, .. }] = &pair.warnings[..] else {
+    let [Warning::Region(Region { bounds, .. })] = &pair.warnings[..] else {
         panic!("expected one picture region, found {:?}", pair.warnings);
     };
     assert_eq!((bounds.x, bounds.y), (0.0, 0.0));
@@ -118,7 +119,7 @@ fn an_android_picture_compares_its_corners() {
     assert!(
         pair.warnings
             .iter()
-            .all(|w| matches!(w, Warning::Region { .. }))
+            .all(|w| matches!(w, Warning::Region(_)))
     );
 }
 
@@ -150,7 +151,7 @@ fn a_window_button_in_another_place_marks_the_area() {
         with_buttons(window_picture(2, 16, [0, 0, 0, 0], false), 2, &moved),
     );
     assert!(
-        matches!(&pair.warnings[..], [Warning::Region { .. }, ..]),
+        matches!(&pair.warnings[..], [Warning::Region(_), ..]),
         "{:?}",
         pair.warnings
     );
@@ -172,7 +173,7 @@ fn a_missing_window_button_marks_the_area() {
         ),
     );
     assert!(
-        matches!(&pair.warnings[..], [Warning::Region { .. }, ..]),
+        matches!(&pair.warnings[..], [Warning::Region(_), ..]),
         "{:?}",
         pair.warnings
     );
@@ -192,7 +193,7 @@ fn a_difference_beside_the_window_buttons_still_marks_its_region() {
         shot,
     );
     assert!(
-        matches!(&pair.warnings[..], [Warning::Region { .. }]),
+        matches!(&pair.warnings[..], [Warning::Region(_)]),
         "{:?}",
         pair.warnings
     );
@@ -620,13 +621,13 @@ fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_i
         old_board: false,
     }));
     pair.analysis.warnings = vec![
-        Warning::Region {
+        Warning::Region(Region {
             bounds: CELL,
             shot: CELL,
             moved: None,
             delta: 9.0,
             cells: vec![(0, 0)],
-        },
+        }),
         Warning::WindowCorners,
     ];
     assert!(!pair.findings_fail(), "the base has the pair's finding");
@@ -797,15 +798,14 @@ fn regions_of(pair: &Checked) -> usize {
     pair.analysis
         .warnings
         .iter()
-        .filter(|w| matches!(w, Warning::Region { .. }))
+        .filter(|w| matches!(w, Warning::Region(_)))
         .count()
 }
 
 /// Whether a region warning of the pair is new.
 fn a_region_is_new(pair: &mut Checked, against: Against) -> bool {
     pair.against = Some(against);
-    pair.new_warnings()
-        .any(|w| matches!(w, Warning::Region { .. }))
+    pair.new_warnings().any(|w| matches!(w, Warning::Region(_)))
 }
 
 #[test]
@@ -813,7 +813,7 @@ fn a_cached_region_at_the_board_edge_has_no_pixels() {
     let dir = tempfile::tempdir().unwrap();
     let marked: Screen = (blocks_picture(&[(3, 3)]), &[]);
     let (mut pair, _) = blocks_pair(dir.path(), blank(), "board", marked);
-    let Warning::Region { cells, .. } = &mut pair.analysis.warnings[0] else {
+    let Warning::Region(Region { cells, .. }) = &mut pair.analysis.warnings[0] else {
         panic!("expected a marked region");
     };
     cells[0] = (4, 3);

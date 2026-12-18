@@ -33,6 +33,7 @@
 use crate::capture::Failed;
 use crate::compare::colour::{Rgb, hex};
 use crate::compare::normalize::Entry;
+use crate::compare::regions::Region;
 use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
 use crate::shots::{Role, Size};
@@ -391,12 +392,12 @@ impl From<&Warning> for What {
             Warning::TextColourUnavailable { entry, .. } => Self::TextColourUnavailable {
                 element: entry.into(),
             },
-            Warning::Region {
+            Warning::Region(Region {
                 bounds,
                 moved,
                 delta,
                 ..
-            } => Self::Region {
+            }) => Self::Region {
                 x: bounds.x,
                 y: bounds.y,
                 width: tenth(bounds.width),

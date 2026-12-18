@@ -112,9 +112,9 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
     for warning in &pair.analysis.warnings {
         let sentence = warning.sentence();
         match warning {
-            Warning::Region {
+            Warning::Region(compare::regions::Region {
                 bounds, shot: read, ..
-            } => {
+            }) => {
                 board.push(Mark {
                     class: "region",
                     bounds: *bounds,

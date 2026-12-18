@@ -11,6 +11,7 @@ use super::normalize::entries;
 use super::window::Window;
 use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Element, Picture, Role};
+use serde::{Deserialize, Serialize};
 
 /// Two pictures are alike when no pixel is more than this many levels (a
 /// channel's level is 0 to 255) outside the range of the other picture's
@@ -29,7 +30,7 @@ pub(super) const RESIDUAL_LEVELS: f64 = 2.0;
 pub(super) const SHIFT_POINTS: f64 = 4.0;
 
 /// A marked area of the board's frame, in points.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Region {
     pub(crate) bounds: Bounds,
     /// The area of the shot's frame that the comparison read for it.

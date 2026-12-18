@@ -511,16 +511,7 @@ pub(crate) enum Warning {
         recorded: Option<String>,
     },
     /// A region of the board's frame where the pictures differ.
-    Region {
-        bounds: Bounds,
-        /// The area of the shot's frame that the comparison read for it.
-        shot: Bounds,
-        /// The move by which alone the area differs (regions.rs `Region`).
-        moved: Option<(f64, f64)>,
-        delta: f64,
-        /// The grid cells that make it up (regions.rs).
-        cells: Vec<(usize, usize)>,
-    },
+    Region(regions::Region),
     WindowCorners,
 }
 
@@ -588,7 +579,7 @@ impl Warning {
     pub(crate) fn reads_the_base_shot(&self) -> bool {
         matches!(
             self,
-            Self::Region { .. } | Self::Moved { .. } | Self::Resized { .. }
+            Self::Region(_) | Self::Moved { .. } | Self::Resized { .. }
         )
     }
 }
@@ -642,14 +633,14 @@ pub(crate) fn since_base(
     let scroll_views = regions::scroll_views(now.clips, base.clips);
     for (at, warning) in warnings.iter().enumerate() {
         match warning {
-            Warning::Region { cells, .. }
+            Warning::Region(region)
                 if regions::differs_more(
                     board,
                     &now_placed,
                     &base_placed,
                     &scroll_views,
                     base.materials,
-                    cells,
+                    &region.cells,
                 ) =>
             {
                 since.new_regions.insert(at);
@@ -702,13 +693,7 @@ pub(crate) fn warnings(
     found.extend(
         regions::regions(board, shot, &placement, window.as_ref())
             .into_iter()
-            .map(|r| Warning::Region {
-                bounds: r.bounds,
-                shot: r.shot,
-                moved: r.moved,
-                delta: r.delta,
-                cells: r.cells,
-            }),
+            .map(Warning::Region),
     );
     found
 }
@@ -815,7 +800,7 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Region { .. } | Self::WindowCorners => None,
+            Self::Region(_) | Self::WindowCorners => None,
         }
     }
 
@@ -912,22 +897,22 @@ impl Warning {
                 }
                 sentence
             }
-            Self::Region {
+            Self::Region(regions::Region {
                 bounds,
                 moved: None,
                 ..
-            } => format!(
+            }) => format!(
                 "The pictures differ in the area {} wide and {} high at ({}, {})",
                 pt(bounds.width),
                 pt(bounds.height),
                 bounds.x,
                 bounds.y
             ),
-            Self::Region {
+            Self::Region(regions::Region {
                 bounds,
                 moved: Some((dx, dy)),
                 ..
-            } => format!(
+            }) => format!(
                 "The picture in the area {} wide and {} high at ({}, {}) moved {} in the shot",
                 pt(bounds.width),
                 pt(bounds.height),

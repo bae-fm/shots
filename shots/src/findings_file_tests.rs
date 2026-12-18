@@ -1,5 +1,6 @@
 use super::*;
 use crate::compare::normalize::{Entry, enabled_state};
+use crate::compare::regions::Region;
 use crate::compare::{Aspect, Finding, Part, Warning};
 use crate::component_files::{Component, Listing, Place, Row};
 use crate::names::Apps;
@@ -84,7 +85,7 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
                     dx: 40.08,
                     dy: 0.0,
                 },
-                Warning::Region {
+                Warning::Region(Region {
                     bounds: Bounds {
                         x: 16.0,
                         y: 32.0,
@@ -100,7 +101,7 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
                     moved: None,
                     delta: 9.0,
                     cells: (1..6).map(|column| (column, 2)).collect(),
-                },
+                }),
                 Warning::WindowCorners,
             ],
         ),

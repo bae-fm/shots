@@ -309,7 +309,7 @@ impl Analysis {
             if let Some(b) = warning.entry() {
                 entry("board", board, b)?;
             }
-            if let Warning::Region { cells, .. } = warning {
+            if let Warning::Region(compare::regions::Region { cells, .. }) = warning {
                 if cells.is_empty() {
                     return Err(format!(
                         "The comparison for {name} describes a region with no cells."
