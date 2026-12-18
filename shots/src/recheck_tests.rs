@@ -71,6 +71,7 @@ fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
             picture: Picture::decode(&png).unwrap(),
         },
         pictures.join("shot.png"),
+        &Default::default(),
     );
     assert_eq!(!pair.analysis.findings.is_empty(), missing);
     let outcome = Outcome {
@@ -109,7 +110,7 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
     let written = std::fs::read_to_string(report.join(FILE)).unwrap();
-    let again = text(&report, "new").unwrap();
+    let again = text(&report, "new", &Default::default()).unwrap();
     assert_eq!(records(&again), records(&written));
     assert_ne!(records(&again), serde_json::json!([]));
     let file: serde_json::Value = serde_json::from_str(&again).unwrap();
@@ -182,7 +183,10 @@ fn a_standalone_recheck_reads_pairs_without_the_dashboard_catalog_or_sizes() {
     fields.remove("sizes").unwrap();
     fields.remove("components").unwrap();
     std::fs::write(path, file.to_string()).unwrap();
-    assert_eq!(records(&text(&report, "new").unwrap()), records(&original));
+    assert_eq!(
+        records(&text(&report, "new", &Default::default()).unwrap()),
+        records(&original)
+    );
 }
 
 #[test]
@@ -190,7 +194,7 @@ fn a_report_without_element_lists_is_refused_naming_the_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
     std::fs::remove_file(report.join(crate::report::shot_list(SCENE))).unwrap();
-    let error = text(&report, "new").unwrap_err();
+    let error = text(&report, "new", &Default::default()).unwrap_err();
     assert!(error.contains(&crate::report::shot_list(SCENE)), "{error}");
 }
 
@@ -202,21 +206,21 @@ fn a_run_whose_report_names_problems_or_failed_captures_fails_though_its_pairs_h
         let file: serde_json::Value = serde_json::from_str(text).unwrap();
         file["passed"].as_bool().unwrap()
     };
-    assert!(passed(&text(&report, "new").unwrap()));
+    assert!(passed(&text(&report, "new", &Default::default()).unwrap()));
     let path = report.join(FILE);
     let original = std::fs::read_to_string(&path).unwrap();
     let mut file: serde_json::Value = serde_json::from_str(&original).unwrap();
     file["problems"] = serde_json::json!(1);
     std::fs::write(&path, file.to_string()).unwrap();
     assert!(
-        !passed(&text(&report, "new").unwrap()),
+        !passed(&text(&report, "new", &Default::default()).unwrap()),
         "a problem fails the run"
     );
     let mut file: serde_json::Value = serde_json::from_str(&original).unwrap();
     file["failed"] = serde_json::json!([{"scene": "mac.welcome.b", "platform": "macos", "error": "the capture crashed"}]);
     std::fs::write(&path, file.to_string()).unwrap();
     assert!(
-        !passed(&text(&report, "new").unwrap()),
+        !passed(&text(&report, "new", &Default::default()).unwrap()),
         "a scene the capture failed fails the run"
     );
 }

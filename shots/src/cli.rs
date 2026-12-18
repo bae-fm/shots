@@ -97,6 +97,11 @@ pub(crate) enum Action {
         /// The report's folder, with its findings.json and its `img` folder.
         #[arg(long)]
         report: PathBuf,
+        /// A warning kind that fails an app's scenes, as <app>:<kind>, such
+        /// as android:moved, which a repo's .shots gives with a
+        /// `shots-failing` line. Repeat for each.
+        #[arg(long, value_parser = crate::failing::choice)]
+        failing: Vec<(String, crate::failing::WarningKind)>,
     },
     /// Write a platform's harness, the code that takes an app's shots inside
     /// the app's own tests, into a folder that those tests compile. The command writes the folder whole, with a .gitignore that

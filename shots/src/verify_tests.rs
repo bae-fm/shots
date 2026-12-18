@@ -270,6 +270,7 @@ fn a_run_records_the_elements_as_the_comparison_read_them() {
             picture: window_picture(1, 0, [0, 0, 0, 0], false),
         },
         PathBuf::new(),
+        &Default::default(),
     );
     let printed = crate::findings_file::rechecked("v1", "c1", "abc", &[pair], true, Vec::new());
     let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
@@ -422,6 +423,7 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
             warnings: Vec::new(),
         },
         against,
+        failing: Default::default(),
     }
 }
 
@@ -748,6 +750,7 @@ fn blocks_pair(dir: &std::path::Path, board: Screen, hash: &str, shot: Screen) -
         },
         &shot,
         dir.join("shot.png"),
+        &Default::default(),
     );
     (pair, shot)
 }
@@ -1024,6 +1027,7 @@ fn warnings_with_material(materials: Vec<crate::shots::Bounds>) -> Vec<Warning> 
         },
         &shot,
         "shot.png".into(),
+        &Default::default(),
     )
     .analysis
     .warnings

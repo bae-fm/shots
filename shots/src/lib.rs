@@ -15,6 +15,7 @@ mod declared;
 mod design;
 pub mod draw_program;
 mod draws;
+mod failing;
 mod findings_file;
 mod harness;
 mod hex;
@@ -732,8 +733,9 @@ fn command(program: &str, checker: &Checker, args: &[String]) -> bool {
             Ok(true)
         }
         Action::Harness { platform, into } => write_harness(&platform, &into).map(|()| true),
-        Action::Recheck { report } => {
-            recheck::text(&report, &checker.versions.comparison).map(|text| {
+        Action::Recheck { report, failing } => {
+            let failing = failing.into_iter().collect();
+            recheck::text(&report, &checker.versions.comparison, &failing).map(|text| {
                 println!("{text}");
                 true
             })

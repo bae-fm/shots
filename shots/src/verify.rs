@@ -9,6 +9,7 @@ use crate::compare::{self, Finding, Side, SinceBase, Slots, Warning};
 use crate::component_files::{self, Listing};
 use crate::declared::Declared;
 use crate::design::{self, DesignSystem};
+use crate::failing::{Failing, WarningKind};
 use crate::findings_file::{Seen, What};
 use crate::lint::{self, Problem};
 use crate::lists::{self, Lists};
@@ -18,6 +19,7 @@ use crate::render::{self, runtime};
 use crate::report;
 use crate::settings::Settings;
 use crate::shots::{ElementList, Picture, Shot};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// What a run's pairs are compared with.
@@ -89,6 +91,8 @@ pub(crate) struct Checked {
     /// Where the pair stands against the before run; None when the run has
     /// none.
     pub(crate) against: Option<Against>,
+    /// The warning kinds that fail the scenes of the pair's app.
+    pub(crate) failing: BTreeSet<WarningKind>,
 }
 
 impl Checked {
@@ -103,30 +107,69 @@ impl Checked {
         self.analysis.warnings.iter().map(What::from).collect()
     }
 
+    /// Whether the warning at <at> counts as a finding, since its kind fails
+    /// the scenes of the pair's app.
+    pub(crate) fn is_finding(&self, at: usize) -> bool {
+        What::from(&self.analysis.warnings[at])
+            .warning_kind()
+            .is_some_and(|kind| self.failing.contains(&kind))
+    }
+
+    /// The sentences of the pair's findings: the comparison's findings, then
+    /// the warnings that count as findings.
+    pub(crate) fn finding_sentences(&self) -> Vec<String> {
+        let found = self.analysis.findings.iter().map(Finding::sentence);
+        let warned = self
+            .analysis
+            .warnings
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| self.is_finding(*at))
+            .map(|(_, warning)| warning.sentence());
+        found.chain(warned).collect()
+    }
+
+    pub(crate) fn has_findings(&self) -> bool {
+        !self.analysis.findings.is_empty()
+            || (0..self.analysis.warnings.len()).any(|at| self.is_finding(at))
+    }
+
     /// Whether the pair's findings fail the run.
     pub(crate) fn findings_fail(&self) -> bool {
-        match self.against {
-            None => !self.analysis.findings.is_empty(),
-            Some(Against::Worse { findings, .. }) => findings,
+        match &self.against {
+            None => self.has_findings(),
+            Some(Against::Worse {
+                findings, warnings, ..
+            }) => *findings || warnings.iter().any(|&at| self.is_finding(at)),
             Some(
                 Against::New | Against::Held { .. } | Against::Unrendered { .. } | Against::Base,
             ) => false,
         }
     }
 
-    /// Whether the warning at <at> fails the run, since the before run lacks
-    /// it.
+    /// Whether the warning at <at> is new: the before run lacks it, so the
+    /// pair fails the run.
     pub(crate) fn warning_is_new(&self, at: usize) -> bool {
         matches!(&self.against, Some(Against::Worse { warnings, .. }) if warnings.contains(&at))
     }
 
-    /// The warnings that fail the run.
+    /// The new warnings that do not count as findings.
     pub(crate) fn new_warnings(&self) -> impl Iterator<Item = &Warning> {
         self.analysis
             .warnings
             .iter()
             .enumerate()
-            .filter(|(at, _)| self.warning_is_new(*at))
+            .filter(|(at, _)| self.warning_is_new(*at) && !self.is_finding(*at))
+            .map(|(_, warning)| warning)
+    }
+
+    /// The warnings that neither count as findings nor are new.
+    pub(crate) fn plain_warnings(&self) -> impl Iterator<Item = &Warning> {
+        self.analysis
+            .warnings
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !self.warning_is_new(*at) && !self.is_finding(*at))
             .map(|(_, warning)| warning)
     }
 }
@@ -156,7 +199,7 @@ impl Outcome {
     /// pair.
     pub(crate) fn gated(pair: &Checked) -> bool {
         match pair.against {
-            None => !pair.analysis.findings.is_empty(),
+            None => pair.has_findings(),
             Some(Against::Worse { .. }) => true,
             Some(
                 Against::New | Against::Held { .. } | Against::Unrendered { .. } | Against::Base,
@@ -173,7 +216,7 @@ impl Outcome {
     pub(crate) fn listed(&self) -> impl Iterator<Item = &Checked> {
         self.checked
             .iter()
-            .filter(|c| !c.analysis.findings.is_empty() && !Self::gated(c))
+            .filter(|c| c.has_findings() && !Self::gated(c))
     }
 
     /// The pairs the before run never rendered, with or without findings.
@@ -225,7 +268,13 @@ fn left_out_of(list: &ElementList) -> Vec<crate::shots::Bounds> {
 
 /// Compares the board <board> with the shot <shot> (whose picture is the file
 /// <shot_png>) as the scene <name>. The pair stands against no before run.
-pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: PathBuf) -> Checked {
+pub(crate) fn compare_pair(
+    name: &Name,
+    board: Drawn,
+    shot: &Shot,
+    shot_png: PathBuf,
+    failing: &Failing,
+) -> Checked {
     let analysis = analyze(name, &board.list, &board.picture, shot);
     analysis.checked(
         name,
@@ -234,6 +283,7 @@ pub(crate) fn compare_pair(name: &Name, board: Drawn, shot: &Shot, shot_png: Pat
         board.hash,
         shot.list.clone(),
         shot_png,
+        failing,
     )
 }
 
@@ -339,6 +389,7 @@ impl Analysis {
         board_hash: String,
         shot: ElementList,
         shot_png: PathBuf,
+        failing: &Failing,
     ) -> Checked {
         Checked {
             name: name.clone(),
@@ -349,6 +400,7 @@ impl Analysis {
             shot_png,
             analysis: self,
             against: None,
+            failing: failing.of(&name.app().name),
         }
     }
 }
@@ -474,7 +526,8 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
                 },
             ),
         };
-        let mut pair = analysis.checked(name, board, board_png, hash, shot, shot_png);
+        let failing = &job.settings.failing;
+        let mut pair = analysis.checked(name, board, board_png, hash, shot, shot_png, failing);
         pair.against = match job.comparison {
             Comparison::Nothing => None,
             Comparison::Base => Some(Against::Base),
@@ -576,6 +629,8 @@ fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<A
         },
         &base,
         report.join(report::shot_picture(&scene)),
+        // The base's pair is compared by its kinds, which no level changes.
+        &Failing::default(),
     );
     Ok(Compared {
         findings: &base_pair.whats(),
@@ -736,12 +791,11 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
                 .against
                 .as_ref()
                 .filter(|_| fail || !Outcome::gated(pair));
-            for finding in &pair.analysis.findings {
+            for sentence in pair.finding_sentences() {
                 crate::log::outcome(format_args!(
-                    "{label}{}{}: {}",
+                    "{label}{}{}: {sentence}",
                     pair.name,
                     mark(against),
-                    finding.sentence()
                 ));
             }
         }
@@ -755,15 +809,13 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
         // The mark of a worse pair is for what fails it, not for the warnings
         // the base has.
         let against = pair.against.as_ref().filter(|_| !Outcome::gated(pair));
-        for (at, warning) in pair.analysis.warnings.iter().enumerate() {
-            if !pair.warning_is_new(at) {
-                crate::log::outcome(format_args!(
-                    "{}{}: warning: {}",
-                    pair.name,
-                    mark(against),
-                    warning.sentence()
-                ));
-            }
+        for warning in pair.plain_warnings() {
+            crate::log::outcome(format_args!(
+                "{}{}: warning: {}",
+                pair.name,
+                mark(against),
+                warning.sentence()
+            ));
         }
     }
     for line in outcome
@@ -847,7 +899,7 @@ fn summarize(outcome: &Outcome) {
             unrendered.len(),
             unrendered
                 .iter()
-                .map(|c| c.analysis.findings.len())
+                .map(|c| c.finding_sentences().len())
                 .sum::<usize>(),
             names_of(unrendered.iter().map(|c| &c.name))
         ));

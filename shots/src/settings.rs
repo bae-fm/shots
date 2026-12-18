@@ -16,6 +16,7 @@
 //! shots-glyph svg.glyph
 //! shots-window mac .window, .sheet
 //! shots-body-class android preview-android
+//! shots-failing android moved
 //! ```
 //!
 //! - `app <name> <platform>`: an app and the platform whose backend takes its
@@ -63,8 +64,16 @@
 //! - `shots-body-class <app> <class>`: the class the body of a component
 //!   preview's page gets when it is drawn for the app, so that a preview that
 //!   several apps shoot draws on each one's own surface (render/preview.rs).
+//!
+//! - `shots-failing <app> <kind>...`: the warning kinds that fail the app's
+//!   scenes, each named as findings.json names it: `moved`, `resized`,
+//!   `font-size`, `font-weight`, `colour`, `foreground-colour`,
+//!   `text-colour-unavailable`, `region` or `window-corners`. A warning of
+//!   such a kind counts as a finding (failing.rs). Every other warning stays
+//!   a warning.
 
 use crate::backend;
+use crate::failing::{Failing, WarningKind};
 use crate::names::{App, Apps};
 use std::path::{Path, PathBuf};
 
@@ -100,6 +109,8 @@ pub(crate) enum SettingsError {
     Read(PathBuf, String),
     #[error("{FILE}: the line {0:?} {1}")]
     Line(String, &'static str),
+    #[error("{FILE}: the line {0:?} names {1:?}, which is no warning kind")]
+    Kind(String, String),
     #[error("{FILE} has no shots-preview line, which drawing the component {0} needs")]
     NoPreview(String),
 }
@@ -134,6 +145,8 @@ pub(crate) struct Settings {
     pub(crate) window: Vec<(App, String)>,
     /// Each app's preview body class, in the order written.
     pub(crate) body_class: Vec<(App, String)>,
+    /// The warning kinds that fail each app's scenes.
+    pub(crate) failing: Failing,
 }
 
 /// The selectors and the class that one app's boards are drawn and read with.
@@ -265,6 +278,20 @@ impl Settings {
                             (_, Some("")) => return Err(bad("names no row")),
                             _ => settings.design_only.push((app.clone(), component.clone())),
                         }
+                    }
+                }
+                "shots-failing" => {
+                    let [app, kinds @ ..] = rest.as_slice() else {
+                        return Err(bad("names no app"));
+                    };
+                    let app = settings.app(app).ok_or_else(|| bad(NO_APP))?;
+                    if kinds.is_empty() {
+                        return Err(bad("names no warning kind"));
+                    }
+                    for word in kinds {
+                        let kind = WarningKind::named(word)
+                            .ok_or_else(|| SettingsError::Kind(line.to_string(), word.clone()))?;
+                        settings.failing.insert(&app.name, kind);
                     }
                 }
                 "shots-preview-calls" | "shots-unshot" => {

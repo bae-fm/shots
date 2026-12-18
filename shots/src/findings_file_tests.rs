@@ -39,6 +39,7 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
             warnings,
         },
         against: None,
+        failing: Default::default(),
         board,
         shot: ElementList::parse(LIST).unwrap(),
         board_png: "board.png".into(),
@@ -387,4 +388,78 @@ fn a_pair_the_base_failed_to_capture_is_unrendered_against_it_and_one_it_never_s
         before.against("mac.welcome.added", &missing, &[], None),
         crate::before::Against::New
     );
+}
+
+/// A pair of the mac app with a moved and a resized warning, where moved
+/// warnings fail the app's scenes.
+fn moved_fails() -> Checked {
+    let mut pair = checked(
+        "mac.welcome.a",
+        Vec::new(),
+        vec![
+            Warning::Resized {
+                entry: entry("Library", Role::Text),
+                dw: 4.0,
+                dh: 0.0,
+            },
+            Warning::Moved {
+                entry: entry("Library", Role::Text),
+                dx: 40.0,
+                dy: 0.0,
+            },
+        ],
+    );
+    pair.failing = [crate::failing::WarningKind::Moved].into();
+    pair
+}
+
+#[test]
+fn a_warning_of_a_failing_kind_is_a_finding_that_fails_the_run() {
+    let pair = moved_fails();
+    assert!(pair.findings_fail());
+    assert!(crate::verify::Outcome::gated(&pair));
+    assert_eq!(pair.finding_sentences().len(), 1);
+    assert_eq!(pair.plain_warnings().count(), 1);
+    let records = records(&[pair]);
+    let levels: Vec<_> = records
+        .iter()
+        .map(|record| (record.what.kind(), record.level))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            ("moved".to_string(), Level::Finding),
+            ("resized".to_string(), Level::Warning { new: false }),
+        ]
+    );
+}
+
+#[test]
+fn a_failing_warning_the_base_has_too_is_listed_and_a_new_one_fails() {
+    let text = text(
+        VERSION,
+        CAPTURE,
+        "abc123",
+        &[moved_fails()],
+        &[],
+        &Listing::default(),
+        Verdict::default(),
+    );
+    let before = crate::before::Before::parse(&text, "findings.json", VERSION).unwrap();
+    let mut pair = moved_fails();
+    let warned: Vec<What> = pair.analysis.warnings.iter().map(What::from).collect();
+    pair.against = Some(before.against("mac.welcome.a", &[], &warned, None));
+    assert_eq!(
+        pair.against,
+        Some(crate::before::Against::Held { old_board: false }),
+        "the base's record of the move is a finding, and still covers the warning"
+    );
+    assert!(!pair.findings_fail());
+    pair.against = Some(crate::before::Against::Worse {
+        findings: false,
+        warnings: vec![1],
+        old_board: false,
+    });
+    assert!(pair.findings_fail());
+    assert_eq!(pair.new_warnings().count(), 0);
 }

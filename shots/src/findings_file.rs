@@ -28,7 +28,8 @@
 //! fields: the `element` it names (its role and words), and lengths in points
 //! rounded to a tenth as the sentence writes them. A positive `dx` is right and a positive `dy` is down, in the shot
 //! against the board. A warning that fails the run, since the before run
-//! lacks it, also holds `new`.
+//! lacks it, also holds `new`. A warning of a kind that `shots-failing` names
+//! for its app (failing.rs) is recorded as a finding.
 
 use crate::capture::Failed;
 use crate::compare::colour::{Rgb, hex};
@@ -36,6 +37,7 @@ use crate::compare::normalize::Entry;
 use crate::compare::regions::Region;
 use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
+use crate::failing::WarningKind;
 use crate::shots::{Role, Size};
 use crate::verify::{Checked, Outcome};
 use boards::app_build::Apps;
@@ -303,6 +305,11 @@ pub(crate) enum What {
 }
 
 impl What {
+    /// The kind of warning the record is of; none for a finding's kind.
+    pub(crate) fn warning_kind(&self) -> Option<WarningKind> {
+        WarningKind::named(&self.kind())
+    }
+
     /// The kind's word, as a record's `kind` field names it.
     pub(crate) fn kind(&self) -> String {
         let record = serde_json::to_value(self).expect("the records are plain data");
@@ -436,11 +443,18 @@ fn records(checked: &[Checked]) -> Vec<Record> {
                 sentence: finding.sentence(),
             });
         }
-        for (at, warning) in pair.analysis.warnings.iter().enumerate() {
+        // The warnings that count as findings come before the others.
+        let mut warnings: Vec<_> = pair.analysis.warnings.iter().enumerate().collect();
+        warnings.sort_by_key(|(at, _)| !pair.is_finding(*at));
+        for (at, warning) in warnings {
             findings.push(Record {
                 scene: scene.clone(),
-                level: Level::Warning {
-                    new: pair.warning_is_new(at),
+                level: if pair.is_finding(at) {
+                    Level::Finding
+                } else {
+                    Level::Warning {
+                        new: pair.warning_is_new(at),
+                    }
                 },
                 component: component(warning.entry()),
                 what: warning.into(),

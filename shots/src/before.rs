@@ -53,7 +53,7 @@
 mod warnings;
 
 use crate::compare::{Aspect, SinceBase};
-use crate::findings_file::{Element, Level, Seen, What};
+use crate::findings_file::{Element, Seen, What};
 use crate::shots::Role;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,8 +135,6 @@ struct File {
 #[derive(Deserialize)]
 struct Record {
     scene: String,
-    #[serde(flatten)]
-    level: Level,
     #[serde(flatten)]
     what: What,
 }
@@ -298,11 +296,14 @@ impl Before {
         let mut findings: BTreeMap<String, Vec<What>> = BTreeMap::new();
         let mut warnings: BTreeMap<String, Vec<What>> = BTreeMap::new();
         for record in file.findings {
-            let of_level = match record.level {
-                Level::Finding => &mut findings,
-                Level::Warning { .. } => &mut warnings,
+            // The kind, not the level, says how to compare a record: a
+            // warning that counts as a finding (failing.rs) is still
+            // compared as a warning.
+            let of_kind = match record.what.warning_kind() {
+                None => &mut findings,
+                Some(_) => &mut warnings,
             };
-            of_level.entry(record.scene).or_default().push(record.what);
+            of_kind.entry(record.scene).or_default().push(record.what);
         }
         let drawn = file
             .boards

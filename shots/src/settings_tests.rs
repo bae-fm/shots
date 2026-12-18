@@ -1,4 +1,5 @@
 use super::*;
+use crate::failing::WarningKind;
 use crate::names::Platform;
 
 const SHOTS_FILE: &str = "\
@@ -163,6 +164,14 @@ fn a_shots_line_it_cannot_read_is_refused() {
         ("shots-design-only tv Sym", "names no app"),
         ("shots-design-only android Logo.", "names no row"),
         ("shots-design-only android .inline", "names no component"),
+        ("shots-failing", "names no app"),
+        ("shots-failing tv moved", "names no app"),
+        ("shots-failing android", "names no warning kind"),
+        (
+            "shots-failing android moved movd",
+            "names \"movd\", which is no warning kind",
+        ),
+        ("shots-failing android missing", "which is no warning kind"),
         ("shots-guess x", "no line builds shots knows"),
         ("shots-source app-shots", "no line builds shots knows"),
     ] {
@@ -227,4 +236,24 @@ fn a_line_that_names_an_app_no_line_gives_is_refused() {
         assert!(error.contains("names no app"), "{line}: {error}");
     }
     assert!(Settings::parse("app windows avalonia\n").is_err());
+}
+
+#[test]
+fn a_shots_failing_line_names_an_app_s_failing_warning_kinds() {
+    let settings = Settings::parse(
+        "shots-failing android moved resized\nshots-failing ios moved\n\
+         shots-failing android font-size\n",
+    )
+    .unwrap();
+    assert_eq!(
+        settings.failing.of("android"),
+        [
+            WarningKind::Moved,
+            WarningKind::Resized,
+            WarningKind::FontSize
+        ]
+        .into()
+    );
+    assert_eq!(settings.failing.of("ios"), [WarningKind::Moved].into());
+    assert!(settings.failing.of("mac").is_empty());
 }

@@ -7,6 +7,7 @@
 //! the run's failed captures or component listing, which it does not read.
 
 use crate::capture::Failed;
+use crate::failing::Failing;
 use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};
 use crate::names::{App, Name, NameError, Platform};
 use crate::report::{board_list, board_picture, load_shot, shot_picture};
@@ -157,7 +158,7 @@ impl ReportInputs {
 
 /// The scenes and findings (findings_file.rs `rechecked`) that this checker, version <version>, makes of the pairs
 /// the report in <report> holds.
-pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
+pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<String, String> {
     let file = report.join(FILE);
     let named: Pairs = serde_json::from_str(
         &std::fs::read_to_string(&file)
@@ -183,7 +184,7 @@ pub(crate) fn text(report: &Path, version: &str) -> Result<String, String> {
         // of the app the scene's first segment names.
         let name = scene_name(scene, shot.list.platform)
             .map_err(|e| format!("{}: {e}", file.display()))?;
-        checked.push(verify::compare_pair(&name, board, &shot, shot_png));
+        checked.push(verify::compare_pair(&name, board, &shot, shot_png, failing));
     }
     let mut failed = Vec::new();
     for scene in &named.failed {
@@ -241,8 +242,11 @@ pub(crate) fn findings_file(report: &Path, version: &str) -> Result<String, Stri
             .map_err(|e| format!("cannot read {}: {e}", source.display()))?,
     )
     .map_err(|e| format!("{}: {e}", source.display()))?;
+    // A run compares with the file by each record's kind (before.rs), so the
+    // failing warning kinds change nothing here.
     let again: serde_json::Value =
-        serde_json::from_str(&text(report, version)?).expect("`text` writes JSON");
+        serde_json::from_str(&text(report, version, &Failing::default())?)
+            .expect("`text` writes JSON");
     for key in ["version", "findings", "seen", "failing"] {
         file[key] = again[key].clone();
     }

@@ -172,14 +172,7 @@ fn checked_row(pair: &Checked) -> String {
     }
     html.push_str("</h3>");
     for (items, class) in [
-        (
-            pair.analysis
-                .findings
-                .iter()
-                .map(Finding::sentence)
-                .collect::<Vec<_>>(),
-            "findings",
-        ),
+        (pair.finding_sentences(), "findings"),
         (
             pair.new_warnings()
                 .map(|warning| format!("New warning: {}", warning.sentence()))
@@ -187,13 +180,7 @@ fn checked_row(pair: &Checked) -> String {
             "findings",
         ),
         (
-            pair.analysis
-                .warnings
-                .iter()
-                .enumerate()
-                .filter(|(at, _)| !pair.warning_is_new(*at))
-                .map(|(_, warning)| warning.sentence())
-                .collect(),
+            pair.plain_warnings().map(Warning::sentence).collect(),
             "warnings",
         ),
     ] {
@@ -244,7 +231,7 @@ figure{margin:0}figcaption{color:var(--muted)}.frame{position:relative;max-width
 /// Whether the report lists the pair under its failures: it has findings,
 /// or a new warning fails it.
 fn in_failures(pair: &Checked) -> bool {
-    !pair.analysis.findings.is_empty() || Outcome::gated(pair)
+    pair.has_findings() || Outcome::gated(pair)
 }
 
 /// The report page. Its pictures are named by [`board_picture`] and
@@ -259,7 +246,7 @@ pub(crate) fn page(outcome: &Outcome, header: &Header) -> String {
     let clean: Vec<&Checked> = outcome
         .checked
         .iter()
-        .filter(|c| c.analysis.findings.is_empty() && c.analysis.warnings.is_empty())
+        .filter(|c| !c.has_findings() && c.analysis.warnings.is_empty())
         .collect();
     let mut html = String::from("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
@@ -408,8 +395,8 @@ pub(crate) fn summary(outcome: &Outcome, header: &Header) -> String {
         }
         for pair in outcome.checked.iter().filter(|c| in_failures(c)) {
             let note = crate::verify::mark(pair.against.as_ref());
-            for finding in &pair.analysis.findings {
-                putln!(text, "- `{}`{note}: {}", pair.name, finding.sentence());
+            for sentence in pair.finding_sentences() {
+                putln!(text, "- `{}`{note}: {sentence}", pair.name);
             }
             for warning in pair.new_warnings() {
                 putln!(

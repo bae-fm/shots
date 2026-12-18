@@ -76,6 +76,7 @@ fn outcome(dir: &Path, words: &str) -> Outcome {
             warnings,
         },
         against: Some(crate::before::Against::New),
+        failing: Default::default(),
         board: ElementList::parse(LIST).unwrap(),
         shot: ElementList::parse(LIST).unwrap(),
         board_png: pictures.join("board.png"),
