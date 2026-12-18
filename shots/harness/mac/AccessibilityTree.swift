@@ -475,17 +475,23 @@ struct AccessibilityTree: Sendable {
             return TextStyle(
                 fontName: name,
                 size: size,
-                color: color(
-                    attributes[NSAttributedString.Key("AXForegroundColor")]
+                color: try color(
+                    attributes[NSAttributedString.Key(foregroundColor)],
+                    of: element
                 )
             )
         }
 
         /// The colour of `attribute` as sRGB; nil when the words set none,
-        /// and draw in their control's own colour.
-        private static func color(_ attribute: Any?) -> Color? {
+        /// and draw in their control's own colour. A colour that is no
+        /// `CGColor`, or that gives no four sRGB components, is a failed read
+        /// of `element`'s words.
+        private static func color(
+            _ attribute: Any?,
+            of element: AXUIElement
+        ) throws -> Color? {
+            guard let attribute else { return nil }
             guard
-                let attribute,
                 CFGetTypeID(attribute as CFTypeRef) == CGColor.typeID,
                 let srgb = CGColorSpace(name: CGColorSpace.sRGB),
                 let rgb = unsafeDowncast(
@@ -494,7 +500,13 @@ struct AccessibilityTree: Sendable {
                 )
                 .converted(to: srgb, intent: .defaultIntent, options: nil),
                 let c = rgb.components, c.count == 4
-            else { return nil }
+            else {
+                throw AccessibilityTree.ReadError.AttributeFailure(
+                    element: described(element),
+                    attribute: foregroundColor,
+                    status: AXError.failure.rawValue
+                )
+            }
             return Color(red: c[0], green: c[1], blue: c[2], alpha: c[3])
         }
     }
@@ -503,6 +515,10 @@ struct AccessibilityTree: Sendable {
 /// The attribute that gives an element's description with the look of its
 /// words, which AppKit names in no constant.
 private let attributedDescription = "AXAttributedDescription"
+
+/// The attribute of an accessibility attributed string that gives its
+/// words' colour, which AppKit names in no constant.
+private let foregroundColor = "AXForegroundColor"
 
 extension AccessibilityTree.Reader {
     /// The words of the element `element` names itself by, which are the
