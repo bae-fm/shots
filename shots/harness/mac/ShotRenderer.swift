@@ -99,7 +99,8 @@ enum ShotRenderer {
         if let windowScene {
             try place(window, on: windowScene.display, scene: scene)
         }
-        // The window becomes key only during the scene's turn.
+        // The window becomes key only during the scene's turn, and is gone
+        // before the turn ends.
         window.orderFront(nil)
 
         func settleScene(by end: ContinuousClock.Instant) async throws {
@@ -142,6 +143,24 @@ enum ShotRenderer {
             return result
         }
 
+        /// Places the window again after a change of displays moved or
+        /// resized it, keeping the scene's state, so that its layout settles
+        /// at the new place by `end`.
+        func placeAgain(
+            after change: WindowCapturePlacementChanged,
+            by end: ContinuousClock.Instant
+        ) async throws {
+            guard let windowScene, clock.now < end else { throw change }
+            try Task.checkCancellation()
+            try place(
+                window,
+                on: windowScene.display,
+                scene: scene,
+                after: change
+            )
+            try await Wait.nextIdle(before: end, file: #filePath, line: #line)
+        }
+
         let end = clock.now.advanced(by: HangGuard.sceneDuration)
         while true {
             do {
@@ -150,39 +169,40 @@ enum ShotRenderer {
                     return try await captureScene(by: end)
                 }
                 return try await foreground.inTurn {
+                    // The scene's windows go before the turn ends, so the
+                    // key goes with them.
+                    defer {
+                        tearDown(
+                            window,
+                            overlays: dressing.overlays.map(\.panel)
+                        )
+                        CATransaction.flush()
+                    }
                     // The turn's work has a limit of its own, from the start
                     // of the turn, which leaves out the wait for the turn.
                     let turnEnd = clock.now.advanced(by: HangGuard.duration)
-                    try await becomeKey(
-                        window,
-                        dressing: dressing,
-                        scene: scene,
-                        by: turnEnd
-                    )
-                    // The key window draws its controls, title bar and
-                    // toolbar as active, which can move what they show.
-                    try await settleScene(by: turnEnd)
-                    return try await captureScene(by: turnEnd)
+                    while true {
+                        do {
+                            try await becomeKey(
+                                window,
+                                dressing: dressing,
+                                scene: scene,
+                                by: turnEnd
+                            )
+                            // The key window draws its controls, title bar
+                            // and toolbar as active, which can move what
+                            // they show.
+                            try await settleScene(by: turnEnd)
+                            return try await captureScene(by: turnEnd)
+                        }
+                        catch let change as WindowCapturePlacementChanged {
+                            try await placeAgain(after: change, by: turnEnd)
+                        }
+                    }
                 }
             }
             catch let change as WindowCapturePlacementChanged {
-                guard let windowScene, clock.now < end else {
-                    throw change
-                }
-                // A change of displays moved or resized the window. Keep
-                // the scene's state and settle its layout at the new place.
-                try Task.checkCancellation()
-                try place(
-                    window,
-                    on: windowScene.display,
-                    scene: scene,
-                    after: change
-                )
-                try await Wait.nextIdle(
-                    before: end,
-                    file: #filePath,
-                    line: #line
-                )
+                try await placeAgain(after: change, by: end)
             }
         }
     }
