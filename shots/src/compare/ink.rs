@@ -72,9 +72,17 @@ pub(crate) struct Inked<'a> {
     hidden: Vec<Rect>,
 }
 
+/// The pictures of <first> and <second> as the ink measure reads them, each
+/// with the areas that either side hides ([`hidden`]) left out: a hidden area
+/// hides the same part of the drawing on both sides.
+pub(crate) fn inked<'a>(first: &'a Side<'a>, second: &'a Side<'a>) -> (Inked<'a>, Inked<'a>) {
+    let hidden: Vec<Bounds> = hidden(first).chain(hidden(second)).collect();
+    (Inked::new(first, &hidden), Inked::new(second, &hidden))
+}
+
 impl<'a> Inked<'a> {
     /// <side>'s picture with the areas <hidden>, in its own frame, left out.
-    pub(crate) fn new(side: &'a Side<'a>, hidden: &[Bounds]) -> Self {
+    fn new(side: &'a Side<'a>, hidden: &[Bounds]) -> Self {
         let hidden = hidden
             .iter()
             .map(|area| Rect::of(side.picture, side.scale, *area))

@@ -5,7 +5,7 @@
 //! elements moved. A box is a touch area or a layout slot as often as it is
 //! the drawing, so two boxes around one drawing say nothing.
 
-use super::ink::{self, Inked};
+use super::ink::inked;
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use crate::shots::{Bounds, Element, Role};
@@ -115,14 +115,6 @@ fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> 
         .sum()
 }
 
-/// The pictures of <board> and <shot> as the ink measure reads them, each
-/// with the areas that either side hides ([`ink::hidden`]) left out: a hidden
-/// area hides the same part of the drawing on both sides.
-fn inked<'a>(board: &'a Side<'a>, shot: &'a Side<'a>) -> (Inked<'a>, Inked<'a>) {
-    let hidden: Vec<Bounds> = ink::hidden(board).chain(ink::hidden(shot)).collect();
-    (Inked::new(board, &hidden), Inked::new(shot, &hidden))
-}
-
 /// The span of one axis in which a side measures a pair's drawing, as start
 /// and length, from its own box's span <own> and the other side's <other>.
 /// Where one span holds the other, within the box tolerance, it is the union
@@ -160,8 +152,8 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 }
 
 /// Each pair's move and the moved and resized warnings of the pairs, from
-/// what each draws: its ink ([`Inked::ink`]) on each side, measured in an
-/// area of its two boxes ([`measured_area`]). A pair that
+/// what each draws: its ink ([`Inked::ink`](super::ink::Inked::ink)) on each
+/// side, measured in an area of its two boxes ([`measured_area`]). A pair that
 /// draws nothing on a side has no move and warns of no place or size: the
 /// colour and region checks speak for a drawing that one side lacks, and a
 /// note names the pair.
