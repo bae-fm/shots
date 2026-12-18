@@ -125,12 +125,17 @@ extension ShotRenderer {
         }
     }
 
-    /// Orders `window` in, with the key appearance (`KeyAppearance`) unless
-    /// it is drawn `inactive`. The window becomes key only during a turn
-    /// (`takeKeyFocus`).
-    static func show(_ window: NSWindow, inactive: Bool) {
+    /// Orders `scene`'s `window` in, with the key appearance
+    /// (`KeyAppearance`) unless it is drawn `inactive`. The window becomes
+    /// key only during a turn (`takeKeyFocus`).
+    static func show(
+        _ window: NSWindow,
+        inactive: Bool,
+        scene: ShotScene
+    ) throws {
         window.orderFront(nil)
-        if !inactive { KeyAppearance.giveKey(to: window, from: []) }
+        guard !inactive else { return }
+        try KeyAppearance.give(.key, to: window, from: [], scene: scene.id)
     }
 
     /// Closes each window still up once a scene's own window is closed, and
@@ -171,18 +176,17 @@ extension ShotRenderer {
         let app = NSApplication.shared
         logger.info(
             "scene \(scene.id) first responder \(String(describing: window.firstResponder)) key \(window.isKeyWindow) "
-                + "main \(window.isMainWindow) drawn key \(KeyAppearance.showsKey(window)) "
-                + "drawn main \(KeyAppearance.showsMain(window)); window \(named(window)), key window \(named(app.keyWindow)), "
+                + "main \(window.isMainWindow) drawn key \(KeyAppearance.shows(.key, window)) "
+                + "drawn main \(KeyAppearance.shows(.main, window)); window \(named(window)), key window \(named(app.keyWindow)), "
                 + "main window \(named(app.mainWindow)), app active \(app.isActive)"
         )
     }
 
     /// Wait for the window's top alert or layer, or the last sheet hung from
     /// that one, to draw as key and the window under it as main
-    /// (`KeyAppearance`), giving each again whenever AppKit takes the key
-    /// appearance away:
-    /// AppKit and the window server draw controls, a title bar and a toolbar
-    /// as inactive otherwise, which the app never shows in use. No window is
+    /// (`KeyAppearance`), giving each again whenever AppKit takes it away: AppKit and the
+    /// window server draw controls, a title bar and a toolbar as inactive
+    /// otherwise, which the app never shows in use. No window is
     /// made key or main here, so window tests on the same Mac keep the
     /// keyboard and their menus. Fails when the windows never draw so by
     /// `deadline`.
@@ -202,10 +206,20 @@ extension ShotRenderer {
             ) {
                 let keyed = keyHolder(of: window, dressing: dressing)
                 let windows = drawnInUse(window, dressing: dressing)
-                KeyAppearance.giveKey(to: keyed, from: windows)
-                if keyed !== window {
-                    KeyAppearance.giveMain(to: window, from: windows)
-                }
+                try KeyAppearance.give(
+                    .key,
+                    to: keyed,
+                    from: windows,
+                    scene: scene.id
+                )
+                // AppKit keeps no main appearance on a window that draws as
+                // key.
+                try KeyAppearance.give(
+                    .main,
+                    to: keyed === window ? nil : window,
+                    from: windows,
+                    scene: scene.id
+                )
                 return isInUse(window, dressing: dressing)
             }
         }
@@ -233,21 +247,35 @@ extension ShotRenderer {
     /// key. macOS activates the app as it launches, and a scene that needs
     /// the key focus activates it during its turn. `deactivate` can leave the
     /// app active while no other app takes the focus, so the app hides, which
-    /// makes macOS activate another, and shows again without activating.
-    static func leaveKeyFocus(by deadline: ContinuousClock.Instant) async throws
-    {
+    /// makes macOS activate another, and shows again without activating,
+    /// however the wait ends. Fails when the app is still active by
+    /// `deadline`, naming `scene`, whose turn ends, and carrying `failure`,
+    /// why that scene was not captured, when it was not.
+    static func leaveKeyFocus(
+        after scene: ShotScene?,
+        failure: (any Error)?,
+        by deadline: ContinuousClock.Instant
+    ) async throws {
         let app = NSApplication.shared
-        try await Wait.until(
-            notices: [
-                Wait.Notice(NSApplication.didResignActiveNotification, of: nil),
-                Wait.Notice(NSApplication.didHideNotification, of: nil),
-            ],
-            by: deadline
-        ) {
-            if app.isActive, !app.isHidden { app.hide(nil) }
-            return !app.isActive
+        defer { if app.isHidden { app.unhideWithoutActivation() } }
+        do {
+            try await Wait.until(
+                notices: [
+                    Wait.Notice(
+                        NSApplication.didResignActiveNotification,
+                        of: nil
+                    ),
+                    Wait.Notice(NSApplication.didHideNotification, of: nil),
+                ],
+                by: deadline
+            ) {
+                if app.isActive, !app.isHidden { app.hide(nil) }
+                return !app.isActive
+            }
         }
-        if app.isHidden { app.unhideWithoutActivation() }
+        catch is Wait.TimedOut {
+            throw ShotError.keyFocusKept(after: scene?.id, failure: failure)
+        }
     }
 
     /// Activates the app and makes `window`'s key holder key, during a turn
@@ -311,16 +339,18 @@ extension ShotRenderer {
 
     /// Whether the key holder alone draws as key and, under an alert, layer
     /// or sheet, `window` alone as main, as the app's front window in use.
+    /// A window that holds the key itself may also be main, as it is when
+    /// it holds the Mac's key focus during a turn, and no other window is.
     private static func isInUse(
         _ window: NSWindow,
         dressing: any ShotDressing
     ) -> Bool {
         let keyed = keyHolder(of: window, dressing: dressing)
-        let main = keyed === window ? nil : window
         return drawnInUse(window, dressing: dressing)
             .allSatisfy {
-                KeyAppearance.showsKey($0) == ($0 === keyed)
-                    && KeyAppearance.showsMain($0) == ($0 === main)
+                KeyAppearance.shows(.key, $0) == ($0 === keyed)
+                    && ($0 === keyed && $0 === window
+                        || KeyAppearance.shows(.main, $0) == ($0 === window))
             }
     }
 

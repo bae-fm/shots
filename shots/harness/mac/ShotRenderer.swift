@@ -99,7 +99,7 @@ enum ShotRenderer {
         }
         if let windowScene {
             try place(window, on: windowScene.display, scene: scene)
-            show(window, inactive: windowScene.inactive)
+            try show(window, inactive: windowScene.inactive, scene: scene)
         }
         else {
             window.orderFront(nil)
@@ -218,7 +218,12 @@ enum ShotRenderer {
             // ended.
             tearDown(window, overlays: dressing.overlays.map(\.panel))
             CATransaction.flush()
+            let failure: (any Error)? =
+                if case .failure(let error) = result { error }
+                else { nil }
             try await leaveKeyFocus(
+                after: scene,
+                failure: failure,
                 by: clock.now.advanced(by: HangGuard.duration)
             )
             return try result.get()
