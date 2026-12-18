@@ -204,6 +204,13 @@ impl<'de> Deserialize<'de> for Hex {
     }
 }
 
+/// A move right by `dx` and down by `dy`, as a record gives it.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Shift {
+    dx: f64,
+    dy: f64,
+}
+
 /// An element as a record names it.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Element {
@@ -281,18 +288,16 @@ pub(crate) enum What {
     TextColourUnavailable {
         element: Element,
     },
-    /// `dx` and `dy` are the move by which alone the area differs, when it
-    /// does (regions.rs `Region`).
+    /// `moved` is the move by which alone the area differs, when it does
+    /// (regions.rs `Region`).
     Region {
         x: f64,
         y: f64,
         width: f64,
         height: f64,
         delta: f64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        dx: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        dy: Option<f64>,
+        #[serde(flatten)]
+        moved: Option<Shift>,
     },
     WindowCorners,
 }
@@ -403,8 +408,10 @@ impl From<&Warning> for What {
                 width: tenth(bounds.width),
                 height: tenth(bounds.height),
                 delta: *delta,
-                dx: moved.map(|(dx, _)| tenth(dx)),
-                dy: moved.map(|(_, dy)| tenth(dy)),
+                moved: moved.map(|(dx, dy)| Shift {
+                    dx: tenth(dx),
+                    dy: tenth(dy),
+                }),
             },
             Warning::WindowCorners => Self::WindowCorners,
         }

@@ -170,6 +170,40 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
 }
 
 #[test]
+fn a_region_s_move_is_its_record_s_dx_and_dy_and_reads_back() {
+    let region = |moved| {
+        crate::findings_file::What::from(&Warning::Region(Region {
+            bounds: Bounds {
+                x: 96.0,
+                y: 80.0,
+                width: 32.0,
+                height: 16.0,
+            },
+            shot: Bounds {
+                x: 96.0,
+                y: 72.0,
+                width: 32.0,
+                height: 16.0,
+            },
+            moved,
+            delta: 9.0,
+            cells: vec![(6, 5), (7, 5)],
+        }))
+    };
+    let moved = serde_json::to_value(region(Some((0.0, -8.04)))).unwrap();
+    assert_eq!(
+        (&moved["dx"], &moved["dy"]),
+        (&serde_json::json!(0.0), &serde_json::json!(-8.0))
+    );
+    let unmoved = serde_json::to_value(region(None)).unwrap();
+    assert!(unmoved.get("dx").is_none() && unmoved.get("dy").is_none());
+    for record in [moved, unmoved] {
+        let read: crate::findings_file::What = serde_json::from_value(record.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), record);
+    }
+}
+
+#[test]
 fn the_file_is_written_beside_the_report() {
     let dir = tempfile::tempdir().unwrap();
     let checked = vec![checked(
