@@ -248,6 +248,12 @@ impl Bounds {
         x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
 
+    /// Whether the middle of the box lies within <outer>, edges included.
+    pub(crate) fn middle_within(&self, outer: Bounds) -> bool {
+        let (x, y) = (self.x + self.width / 2.0, self.y + self.height / 2.0);
+        x >= outer.x && x <= outer.x + outer.width && y >= outer.y && y <= outer.y + outer.height
+    }
+
     /// Whether the box has no width or no height, so nothing of it shows.
     pub(crate) fn is_empty(&self) -> bool {
         self.width <= 0.0 || self.height <= 0.0

@@ -35,12 +35,14 @@ pub(super) struct Buttons {
     shot: Vec<Button>,
 }
 
-/// The fills of each side's buttons, where the two differ.
-pub(super) struct Fills {
-    pub(super) board: Vec<Rgb>,
-    pub(super) shot: Vec<Rgb>,
+/// The fills of each side's buttons from left to right, where the two
+/// differ.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Fills {
+    pub(crate) board: Vec<Rgb>,
+    pub(crate) shot: Vec<Rgb>,
     /// The largest CIEDE2000 difference between two buttons in one place.
-    pub(super) delta: f64,
+    pub(crate) delta: f64,
 }
 
 impl Buttons {

@@ -452,10 +452,10 @@ impl From<&Warning> for What {
                 }),
             },
             Warning::WindowCorners => Self::WindowCorners,
-            Warning::WindowButtons { board, shot, delta } => Self::WindowButtons {
-                board: board.iter().copied().map(Hex).collect(),
-                shot: shot.iter().copied().map(Hex).collect(),
-                delta: *delta,
+            Warning::WindowButtons(fills) => Self::WindowButtons {
+                board: fills.board.iter().copied().map(Hex).collect(),
+                shot: fills.shot.iter().copied().map(Hex).collect(),
+                delta: fills.delta,
             },
         }
     }

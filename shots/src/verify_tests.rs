@@ -164,7 +164,7 @@ fn grey_window_buttons_where_the_board_draws_coloured_ones_warn() {
         ),
         with_buttons(window_picture(2, 16, [0, 0, 0, 0], false), 2, &grey),
     );
-    let [warning @ Warning::WindowButtons { .. }] = &pair.warnings[..] else {
+    let [warning @ Warning::WindowButtons(_)] = &pair.warnings[..] else {
         panic!(
             "expected one window buttons warning, found {:?}",
             pair.warnings

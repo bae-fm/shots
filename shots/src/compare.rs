@@ -227,8 +227,11 @@ pub(crate) fn compare<'a>(
     let outside = |list: &'a [Element]| {
         let covered = &covered;
         move |entry: &Entry| {
+            // A shot's real content can reach past the slot's box (a pane
+            // taller than the board's frame), so the middle decides, not the
+            // whole box.
             let at = entry.bounds(list);
-            !covered.iter().any(|s| within(at, *s))
+            !covered.iter().any(|s| at.middle_within(*s))
         }
     };
     let kept = outside(boards);
@@ -250,14 +253,6 @@ fn shot_is_cancelless_sheet(shot: &[Element]) -> bool {
         && !shot
             .iter()
             .any(|e| e.role == Role::Button && e.label.as_deref() == Some("Cancel"))
-}
-
-/// Whether the middle of `inner` lies within `outer`. A shot's real content
-/// can reach past the slot's box (a pane taller than the board's frame), so
-/// the middle decides, not the whole box.
-fn within(inner: Bounds, outer: Bounds) -> bool {
-    let (x, y) = (inner.x + inner.width / 2.0, inner.y + inner.height / 2.0);
-    x >= outer.x && x <= outer.x + outer.width && y >= outer.y && y <= outer.y + outer.height
 }
 
 /// Compares the entries of the two lists that `keep_board` and `keep_shot`
@@ -552,12 +547,8 @@ pub(crate) enum Warning {
     Region(regions::Region),
     WindowCorners,
     /// The window buttons, in the same places on both sides, fill with
-    /// these colours from left to right, which differ by up to `delta`.
-    WindowButtons {
-        board: Vec<Rgb>,
-        shot: Vec<Rgb>,
-        delta: f64,
-    },
+    /// other colours.
+    WindowButtons(buttons::Fills),
 }
 
 /// The window the picture comparison reads inside, when the platform's shots
@@ -736,7 +727,7 @@ pub(crate) fn warnings(
         .filter(|(_, s)| {
             !materials
                 .iter()
-                .any(|material| within(s.bounds(shot.elements), *material))
+                .any(|material| s.bounds(shot.elements).middle_within(*material))
         })
         .cloned()
         .collect();
@@ -749,11 +740,7 @@ pub(crate) fn warnings(
         .as_ref()
         .and_then(window::Window::button_fills_differ)
     {
-        found.push(Warning::WindowButtons {
-            board: fills.board,
-            shot: fills.shot,
-            delta: fills.delta,
-        });
+        found.push(Warning::WindowButtons(fills));
     }
     let unshot: Vec<Bounds> = shot.unshot.iter().chain(materials).copied().collect();
     let shot = &Side {
@@ -894,7 +881,7 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Region(_) | Self::WindowCorners | Self::WindowButtons { .. } => None,
+            Self::Region(_) | Self::WindowCorners | Self::WindowButtons(_) => None,
         }
     }
 
@@ -1021,10 +1008,10 @@ impl Warning {
             Self::WindowCorners => {
                 "The board and shot show different window corner shapes".to_string()
             }
-            Self::WindowButtons { board, shot, .. } => format!(
+            Self::WindowButtons(fills) => format!(
                 "The window buttons are {} on the board and {} in the shot",
-                listed(board),
-                listed(shot)
+                listed(&fills.board),
+                listed(&fills.shot)
             ),
         }
     }

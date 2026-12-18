@@ -917,18 +917,11 @@ async fn boxes(
     selector: &str,
     origin: (f64, f64),
 ) -> Result<Vec<Bounds>, ReadError> {
-    let selector = serde_json::to_string(selector).expect("a string serializes");
-    let bounds: Vec<Bounds> = page
-        .evaluate(format!(
-            "[...{scope}.querySelectorAll({selector})].map(e => {{ \
-             const r = e.getBoundingClientRect(); \
-             return {{x: r.x, y: r.y, width: r.width, height: r.height}}; }})"
-        ))
-        .await
-        .map_err(protocol)?
-        .into_value()
-        .map_err(protocol)?;
-    Ok(bounds.into_iter().map(|b| relative_to(b, origin)).collect())
+    Ok(marks(page, scope, selector, origin)
+        .await?
+        .into_iter()
+        .map(|mark| mark.bounds)
+        .collect())
 }
 
 /// The boxes of the parts of a board that the app draws no counterpart for,
@@ -988,24 +981,18 @@ impl FieldMarks {
     /// focus, a field has it or not, and a field holds the words of its
     /// selection mark.
     pub(crate) fn apply(&self, elements: &mut [Element]) {
-        let inside = |mark: &Mark, field: Bounds| {
-            let (x, y) = (
-                mark.bounds.x + mark.bounds.width / 2.0,
-                mark.bounds.y + mark.bounds.height / 2.0,
-            );
-            x >= field.x
-                && x <= field.x + field.width
-                && y >= field.y
-                && y <= field.y + field.height
-        };
         for field in elements.iter_mut().filter(|e| e.role == Role::Field) {
             if let Some(focus) = &self.focus {
-                field.focused = Some(focus.iter().any(|mark| inside(mark, field.bounds)));
+                field.focused = Some(
+                    focus
+                        .iter()
+                        .any(|mark| mark.bounds.middle_within(field.bounds)),
+                );
             }
             field.selection = self
                 .selection
                 .iter()
-                .find(|mark| inside(mark, field.bounds))
+                .find(|mark| mark.bounds.middle_within(field.bounds))
                 .map(|mark| words(&mark.text))
                 .filter(|selected| !selected.is_empty());
         }
