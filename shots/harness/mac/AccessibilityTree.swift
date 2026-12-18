@@ -20,11 +20,17 @@ private let treeLogger = ShotLog("AccessibilityTree")
 /// service draws in it. They are not this window's to read: the full read and
 /// the lookup of one control leave each out, with the elements it holds.
 struct AccessibilityTree: Sendable {
-    /// The words' look as the tree gives it: the font's name (whose last part
-    /// is the weight), its size in points and the colour as sRGB, 0 to 1.
+    /// The words' look as the tree gives it: the font's name (which names
+    /// the weight), its size in points, and the colour, which words that set
+    /// none of their own leave out.
     struct TextStyle: Sendable {
         let fontName: String
         let size: Double
+        let color: Color?
+    }
+
+    /// A colour as sRGB, each channel 0 to 1.
+    struct Color: Sendable {
         let red: Double
         let green: Double
         let blue: Double
@@ -453,24 +459,32 @@ struct AccessibilityTree: Sendable {
                 let font = attributes[NSAttributedString.Key("AXFont")]
                     as? [String: Any],
                 let name = font["AXFontName"] as? String,
-                let size = (font["AXFontSize"] as? NSNumber)?.doubleValue,
-                let color = attributes[
-                    NSAttributedString.Key("AXForegroundColor")
-                ],
-                CFGetTypeID(color as CFTypeRef) == CGColor.typeID,
-                let srgb = CGColorSpace(name: CGColorSpace.sRGB),
-                let rgb = unsafeDowncast(color as AnyObject, to: CGColor.self)
-                    .converted(to: srgb, intent: .defaultIntent, options: nil),
-                let c = rgb.components, c.count == 4
+                let size = (font["AXFontSize"] as? NSNumber)?.doubleValue
             else { return nil }
             return TextStyle(
                 fontName: name,
                 size: size,
-                red: c[0],
-                green: c[1],
-                blue: c[2],
-                alpha: c[3]
+                color: color(
+                    attributes[NSAttributedString.Key("AXForegroundColor")]
+                )
             )
+        }
+
+        /// The colour of `attribute` as sRGB; nil when the words set none,
+        /// and draw in their control's own colour.
+        private static func color(_ attribute: Any?) -> Color? {
+            guard
+                let attribute,
+                CFGetTypeID(attribute as CFTypeRef) == CGColor.typeID,
+                let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+                let rgb = unsafeDowncast(
+                    attribute as AnyObject,
+                    to: CGColor.self
+                )
+                .converted(to: srgb, intent: .defaultIntent, options: nil),
+                let c = rgb.components, c.count == 4
+            else { return nil }
+            return Color(red: c[0], green: c[1], blue: c[2], alpha: c[3])
         }
     }
 }

@@ -56,10 +56,10 @@ struct ShotElementList: Encodable {
     /// The style a text element draws its words in.
     struct TextStyle: Encodable, Equatable {
         let size: Double
-        /// 100 to 900.
-        let weight: Int
-        /// `#RRGGBBAA`, sRGB.
-        let color: String
+        /// 100 to 900; absent when the font's name names no weight.
+        let weight: Int?
+        /// `#RRGGBBAA`, sRGB; absent when the words set no colour.
+        let color: String?
     }
 
     struct Element: Encodable {
@@ -264,7 +264,7 @@ extension ShotElementList.Element {
             selected: role == "radio"
                 ? Self.radioChecked(node.value) : node.selected,
             focused: node.focused,
-            text: role == "text" ? node.style.flatMap(Self.textStyle) : nil,
+            text: role == "text" ? node.style.map(Self.textStyle) : nil,
             parent: node.parent
         )
     }
@@ -352,34 +352,48 @@ extension ShotElementList.Element {
         NSAccessibility.Role.busyIndicator.rawValue: "progress",
     ]
 
-    /// The look the tree reports, nil when its font's weight is not one of
-    /// the nine named weights.
-    private static func textStyle(
+    /// The look the tree reports.
+    static func textStyle(
         _ style: AccessibilityTree.TextStyle
-    ) -> ShotElementList.TextStyle? {
-        let part = style.fontName.split(separator: "-").last.map(String.init)
-        let named = (part ?? "").replacingOccurrences(of: "Italic", with: "")
-        guard let weight = weights[named.isEmpty ? "Regular" : named] else {
-            return nil
-        }
+    ) -> ShotElementList.TextStyle {
         func byte(_ value: Double) -> Int { Int((value * 255).rounded()) }
         return ShotElementList.TextStyle(
             size: style.size,
-            weight: weight,
-            color: String(
-                format: "#%02X%02X%02X%02X",
-                byte(style.red),
-                byte(style.green),
-                byte(style.blue),
-                byte(style.alpha)
-            )
+            weight: weight(ofFont: style.fontName),
+            color: style.color.map {
+                String(
+                    format: "#%02X%02X%02X%02X",
+                    byte($0.red),
+                    byte($0.green),
+                    byte($0.blue),
+                    byte($0.alpha)
+                )
+            }
         )
     }
 
-    /// The weight names a font name ends in, on the 100 to 900 scale.
+    /// The weight, 100 to 900, that a font's name names: SwiftUI names the
+    /// system font `.SFNS-Semibold`, with the weight after the last dash, and
+    /// AppKit `.AppleSystemUIFontDemi`, with the weight after the family and
+    /// none for the regular weight. Nil for a name that names none of the
+    /// nine weights.
+    static func weight(ofFont name: String) -> Int? {
+        let named =
+            name.hasPrefix(appKitSystemFont)
+            ? String(name.dropFirst(appKitSystemFont.count))
+            : name.split(separator: "-").last.map(String.init) ?? ""
+        let weight = named.replacingOccurrences(of: "Italic", with: "")
+        return weights[weight.isEmpty ? "regular" : weight.lowercased()]
+    }
+
+    /// The family name AppKit gives its system font.
+    private static let appKitSystemFont = ".AppleSystemUIFont"
+
+    /// The weight names a font name ends in, lowercased, on the 100 to 900
+    /// scale. AppKit names semibold `Demi`.
     private static let weights: [String: Int] = [
-        "Ultralight": 100, "Thin": 200, "Light": 300, "Regular": 400,
-        "Medium": 500, "Semibold": 600, "Bold": 700, "Heavy": 800,
-        "Black": 900,
+        "ultralight": 100, "thin": 200, "light": 300, "regular": 400,
+        "medium": 500, "semibold": 600, "demi": 600, "bold": 700,
+        "heavy": 800, "black": 900,
     ]
 }

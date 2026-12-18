@@ -33,7 +33,8 @@ impl What {
             | Self::FontWeight { element, .. }
             | Self::Colour { element, .. }
             | Self::ForegroundColour { element, .. }
-            | Self::TextColourUnavailable { element } => Some(element),
+            | Self::TextColourUnavailable { element }
+            | Self::FontUnavailable { element } => Some(element),
             _ => None,
         }
     }
@@ -133,7 +134,10 @@ impl What {
             (
                 Self::TextColourUnavailable { element },
                 Self::TextColourUnavailable { element: now },
-            ) => element == now,
+            )
+            | (Self::FontUnavailable { element }, Self::FontUnavailable { element: now }) => {
+                element == now
+            }
             (
                 Self::Region {
                     x,

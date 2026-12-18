@@ -12,6 +12,7 @@ extension AccessibilityTree.Node {
         y: Double = 0,
         width: Double = 100,
         height: Double = 20,
+        style: AccessibilityTree.TextStyle? = nil,
         parent: Int? = nil
     ) -> Self {
         Self(
@@ -28,7 +29,7 @@ extension AccessibilityTree.Node {
             enabled: true,
             selected: nil,
             focused: nil,
-            style: nil,
+            style: style,
             parent: parent
         )
     }

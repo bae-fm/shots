@@ -576,8 +576,12 @@ fn styled(size: Option<f64>, weight: Option<u32>) -> Element {
 }
 
 fn font_warnings(board: &[Element], shot: &[Element]) -> Vec<String> {
-    let pairs = compare(Platform::Android, board, shot, Slots::NONE).pairs;
-    fonts(board, shot, &pairs)
+    platform_font_warnings(Platform::Android, board, shot)
+}
+
+fn platform_font_warnings(platform: Platform, board: &[Element], shot: &[Element]) -> Vec<String> {
+    let pairs = compare(platform, board, shot, Slots::NONE).pairs;
+    fonts(platform, board, shot, &pairs)
         .iter()
         .map(Warning::sentence)
         .collect()
@@ -600,4 +604,26 @@ fn font_size_warns_past_half_a_point_and_weight_on_any_difference() {
 fn a_font_part_only_one_side_gives_is_not_compared() {
     let board = [styled(Some(13.0), None)];
     assert!(font_warnings(&board, &[styled(None, Some(700))]).is_empty());
+}
+
+#[test]
+fn a_mac_text_whose_shot_gives_no_font_says_its_font_was_not_compared() {
+    // mac.welcome.reset.unfinished-failed: the board sets the title at 22 pt,
+    // weight 700, and the shot's element gives no style.
+    let board = [styled(Some(22.0), Some(700))];
+    let mut unstyled = styled(None, None);
+    unstyled.text = None;
+    assert_eq!(
+        platform_font_warnings(Platform::Mac, &board, &[unstyled.clone()]),
+        ["The checker could not read the font of the text “Word” in the shot"]
+    );
+    assert_eq!(
+        platform_font_warnings(Platform::Mac, &board, &[styled(Some(22.0), None)]),
+        ["The checker could not read the font of the text “Word” in the shot"]
+    );
+    assert!(
+        platform_font_warnings(Platform::Mac, &board, &[styled(Some(22.0), Some(700))]).is_empty()
+    );
+    // iOS shots give no text's font.
+    assert!(platform_font_warnings(Platform::Ios, &board, &[unstyled]).is_empty());
 }

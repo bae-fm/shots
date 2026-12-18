@@ -32,6 +32,10 @@ pub(crate) struct Reading {
     /// speaks (VoiceOver's accessibility value), rather than its number. A
     /// progress bar's shot value is a number on every platform.
     pub(crate) range_value_is_spoken: bool,
+    /// Whether the platform's shots give each text's font size and weight,
+    /// so that a text whose shot gives no font is one the checker could not
+    /// compare. iOS gives no text's font, and Compose leaves some weights out.
+    pub(crate) shot_reads_fonts: bool,
 }
 
 /// What the board of a component's preview row takes in, which is the frame
@@ -149,6 +153,7 @@ impl Backend for Mac {
             },
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
+            shot_reads_fonts: true,
         }
     }
     fn allowances(&self) -> Allowances {
@@ -198,6 +203,7 @@ impl Backend for Ios {
             // A preview row's cell can be wider than the simulator's screen.
             row_board: RowBoard::Contents,
             range_value_is_spoken: true,
+            shot_reads_fonts: false,
         }
     }
     // The web row's allowances, which hold with no platform branch, but
@@ -241,6 +247,7 @@ impl Backend for Android {
             secure_value: plain_bullets,
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
+            shot_reads_fonts: false,
         }
     }
     fn allowances(&self) -> Allowances {
@@ -283,6 +290,7 @@ impl Backend for Web {
             secure_value: plain_bullets,
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
+            shot_reads_fonts: false,
         }
     }
     fn allowances(&self) -> Allowances {

@@ -52,4 +52,39 @@ struct ShotElementTests {
         #expect(flush.bounds.width == 70)
         #expect(flush.bounds.height == 17)
     }
+
+    /// AppKit names its system font by family and weight, with none for the
+    /// regular weight and `Demi` for semibold; SwiftUI names it with the
+    /// weight after a dash. Both read as the weight on the 100 to 900 scale.
+    @Test
+    func readsTheWeightOfAppKitsAndSwiftUIsSystemFontNames() {
+        let weight = ShotElementList.Element.weight(ofFont:)
+        #expect(weight(".AppleSystemUIFont") == 400)
+        #expect(weight(".AppleSystemUIFontBold") == 700)
+        #expect(weight(".AppleSystemUIFontDemi") == 600)
+        #expect(weight(".AppleSystemUIFontUltraLight") == 100)
+        #expect(weight(".SFNS-Semibold") == 600)
+        #expect(weight(".SFNS-Regular") == 400)
+        #expect(weight("Helvetica") == nil)
+    }
+
+    /// A text whose words set no colour of their own, as an AppKit label's
+    /// that draws in its field's colour, keeps its font's size and weight.
+    @Test
+    func aStyleWithNoColourKeepsItsFont() {
+        // mac.welcome.reset.unfinished-failed: the title, 22 pt bold.
+        let node = AccessibilityTree.Node.fixture(
+            role: NSAccessibility.Role.staticText.rawValue,
+            value: .text("Finish reset from cloud?"),
+            style: AccessibilityTree.TextStyle(
+                fontName: ".AppleSystemUIFontBold",
+                size: 22,
+                color: nil
+            )
+        )
+        let text = ShotElementList.Element(node: node).text
+        #expect(
+            text == ShotElementList.TextStyle(size: 22, weight: 700, color: nil)
+        )
+    }
 }

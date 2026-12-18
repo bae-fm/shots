@@ -8,6 +8,8 @@
 use super::ink::{Ink, Unmeasured, edges, inked};
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
+use crate::backend;
+use crate::names::Platform;
 use crate::shots::{Bounds, Element, Role};
 
 /// Where the shot draws a matched element, against the board: its box on
@@ -256,14 +258,32 @@ pub(crate) fn drawn_places(
 }
 
 /// The font warnings of the text pairs: size past the tolerance, and any
-/// weight difference, where both sides give them.
-pub(crate) fn fonts(board: &[Element], shot: &[Element], pairs: &[(Entry, Entry)]) -> Vec<Warning> {
+/// weight difference, where both sides give them. On a platform whose shots
+/// give each text's font (`Reading::shot_reads_fonts`), a text whose board
+/// gives a size or a weight that its shot does not is one the checker could
+/// not compare, and says so.
+pub(crate) fn fonts(
+    platform: Platform,
+    board: &[Element],
+    shot: &[Element],
+    pairs: &[(Entry, Entry)],
+) -> Vec<Warning> {
+    let reads_fonts = backend::of(platform).reading().shot_reads_fonts;
     let mut warnings = Vec::new();
     for (b, s) in pairs {
-        let (Some(from), Some(to)) = (&board[b.index].text, &shot[s.index].text) else {
+        let Some(from) = &board[b.index].text else {
             continue;
         };
-        if let (Some(from), Some(to)) = (from.size, to.size)
+        let to = shot[s.index].text.as_ref();
+        let (size, weight) = (to.and_then(|t| t.size), to.and_then(|t| t.weight));
+        if reads_fonts
+            && b.kind == Role::Text
+            && ((from.size.is_some() && size.is_none())
+                || (from.weight.is_some() && weight.is_none()))
+        {
+            warnings.push(Warning::FontUnavailable { entry: b.clone() });
+        }
+        if let (Some(from), Some(to)) = (from.size, size)
             && (from - to).abs() > FONT_SIZE_TOLERANCE
         {
             warnings.push(Warning::FontSize {
@@ -272,7 +292,7 @@ pub(crate) fn fonts(board: &[Element], shot: &[Element], pairs: &[(Entry, Entry)
                 shot: to,
             });
         }
-        if let (Some(from), Some(to)) = (from.weight, to.weight)
+        if let (Some(from), Some(to)) = (from.weight, weight)
             && from != to
         {
             warnings.push(Warning::FontWeight {

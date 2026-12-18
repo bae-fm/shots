@@ -290,6 +290,9 @@ pub(crate) enum What {
     TextColourUnavailable {
         element: Element,
     },
+    FontUnavailable {
+        element: Element,
+    },
     /// `moved` is the move by which alone the area differs, when it does
     /// (regions.rs `Region`).
     Region {
@@ -328,6 +331,7 @@ impl What {
             Self::Colour { .. } => Some(WarningKind::Colour),
             Self::ForegroundColour { .. } => Some(WarningKind::ForegroundColour),
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
+            Self::FontUnavailable { .. } => Some(WarningKind::FontUnavailable),
             Self::Region { .. } => Some(WarningKind::Region),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
             Self::WindowButtons { .. } => Some(WarningKind::WindowButtons),
@@ -426,6 +430,9 @@ impl From<&Warning> for What {
                 colour: Hex(*colour),
             },
             Warning::TextColourUnavailable { entry, .. } => Self::TextColourUnavailable {
+                element: entry.into(),
+            },
+            Warning::FontUnavailable { entry } => Self::FontUnavailable {
                 element: entry.into(),
             },
             Warning::Region(Region {

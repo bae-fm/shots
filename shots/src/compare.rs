@@ -498,6 +498,11 @@ pub(crate) enum Warning {
         board: u32,
         shot: u32,
     },
+    /// The board gives the text's font and the shot does not, so the checker
+    /// could not compare it.
+    FontUnavailable {
+        entry: Entry,
+    },
     Colour {
         entry: Entry,
         part: Part,
@@ -692,7 +697,12 @@ pub(crate) fn warnings(
     pairs: &[(Entry, Entry)],
 ) -> Vec<Warning> {
     let (moves, mut found) = geometry_of(platform, board, shot, pairs);
-    found.extend(geometry::fonts(board.elements, shot.elements, pairs));
+    found.extend(geometry::fonts(
+        platform,
+        board.elements,
+        shot.elements,
+        pairs,
+    ));
     // The system's material takes its colours from what is behind it, which a
     // board does not draw, so nothing inside it is compared by colour or by
     // picture. <materials> are boxes of the shot.
@@ -833,6 +843,7 @@ impl Warning {
             | Self::Resized { entry, .. }
             | Self::FontSize { entry, .. }
             | Self::FontWeight { entry, .. }
+            | Self::FontUnavailable { entry }
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
@@ -881,6 +892,10 @@ impl Warning {
             Self::FontWeight { entry, board, shot } => format!(
                 "{} is set at weight {shot} in the shot and {board} on the board",
                 quoted_words(entry)
+            ),
+            Self::FontUnavailable { entry } => format!(
+                "The checker could not read the font of {} in the shot",
+                the(entry)
             ),
             Self::Colour {
                 entry,
