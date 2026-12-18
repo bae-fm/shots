@@ -65,6 +65,15 @@ struct AccessibilityTree: Sendable {
     /// assistive client reads them. The window itself is not one.
     let nodes: [Node]
 
+    /// The subroles of a window's close, minimise, zoom and full screen
+    /// buttons.
+    static let windowButtons: Set<String> = [
+        NSAccessibility.Subrole.closeButton.rawValue,
+        NSAccessibility.Subrole.minimizeButton.rawValue,
+        NSAccessibility.Subrole.zoomButton.rawValue,
+        NSAccessibility.Subrole.fullScreenButton.rawValue,
+    ]
+
     /// The tree of `window`.
     @MainActor
     static func read(of window: NSWindow, subject: String) throws -> Self {
@@ -85,16 +94,6 @@ struct AccessibilityTree: Sendable {
 
         mutating func add(children: [AXUIElement], parent: Int?) throws {
             for child in children {
-                // A list can name an element the API reads nothing of, not
-                // even the names of its attributes, such as one the track
-                // list holds while its tracks are picked. It has nothing to
-                // list.
-                if Self.answersNothing(child) {
-                    treeLogger.info(
-                        "Left out an element of \(subject) that answers no read"
-                    )
-                    continue
-                }
                 // An element the tree gives an infinite position has no box
                 // to list, and JSON has no infinity to write one as.
                 // The elements it holds are listed under its parent.
@@ -106,18 +105,24 @@ struct AccessibilityTree: Sendable {
                     continue
                 }
                 let index = nodes.count
-                nodes.append(try node(of: child, parent: parent))
+                let node = try node(of: child, parent: parent)
+                nodes.append(node)
+                // The full-screen button holds the view of its menu, which
+                // the window-button service draws. That service answers for
+                // the view's elements, and before it answers it may ask this
+                // process's main thread, where the read runs: each would then
+                // wait for the other until the API's timeout. The tree lists
+                // each window button and nothing it holds.
+                if node.subrole.map(AccessibilityTree.windowButtons.contains)
+                    == true
+                {
+                    continue
+                }
                 try add(
                     children: Self.children(of: child, subject: subject),
                     parent: index
                 )
             }
-        }
-
-        private static func answersNothing(_ element: AXUIElement) -> Bool {
-            var names: CFArray?
-            return AXUIElementCopyAttributeNames(element, &names)
-                == .apiDisabled
         }
 
         private func node(of element: AXUIElement, parent: Int?) throws -> Node
@@ -471,6 +476,9 @@ extension AccessibilityTree {
             var description: String {
                 "the accessibility API failed to give \(attribute) of "
                     + "\(element) (error \(status))"
+                    + (status == AXError.cannotComplete.rawValue
+                        ? ": the element's process gave no answer within "
+                            + "the API's messaging timeout" : "")
             }
         }
 

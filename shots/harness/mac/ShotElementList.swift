@@ -153,7 +153,8 @@ struct ShotElementList: Encodable {
         // board, which crops its window, draws none. A stepper's arrow buttons
         // belong to the platform's control: the stepper is the one element.
         tree = tree.leavingOut { node in
-            node.subrole.map(windowButtons.contains) == true
+            node.subrole.map(AccessibilityTree.windowButtons.contains)
+                == true
                 || node.subrole.map(stepperArrows.contains) == true
                 || node.role == NSAccessibility.Role.scrollBar.rawValue
         }
@@ -231,15 +232,6 @@ struct ShotElementList: Encodable {
     private static let stepperArrows: Set<String> = [
         NSAccessibility.Subrole.incrementArrow.rawValue,
         NSAccessibility.Subrole.decrementArrow.rawValue,
-    ]
-
-    /// The subroles of a window's close, minimise, zoom and full screen
-    /// buttons.
-    private static let windowButtons: Set<String> = [
-        NSAccessibility.Subrole.closeButton.rawValue,
-        NSAccessibility.Subrole.minimizeButton.rawValue,
-        NSAccessibility.Subrole.zoomButton.rawValue,
-        NSAccessibility.Subrole.fullScreenButton.rawValue,
     ]
 
     /// The JSON the list is written as.
