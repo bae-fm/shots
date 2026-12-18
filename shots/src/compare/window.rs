@@ -1,7 +1,7 @@
 //! What a macOS window's own frame draws that the picture comparison leaves
 //! to a shape check: the outer corners and the three buttons.
 
-use super::buttons::Buttons;
+use super::buttons::{Buttons, Fills};
 use super::corners::Corners;
 use super::{PictureSide, Side};
 use crate::shots::WindowShape;
@@ -25,6 +25,12 @@ impl Window {
 
     pub(super) fn corners_differ(&self) -> bool {
         self.corners.differ()
+    }
+
+    /// The fills of the buttons, when both sides draw them in the same places
+    /// and in other colours, as a window that is not key draws them grey.
+    pub(super) fn button_fills_differ(&self) -> Option<Fills> {
+        self.buttons.as_ref().and_then(Buttons::fills_differ)
     }
 
     /// Whether the picture comparison reads a sample in the side's own frame:

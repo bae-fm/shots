@@ -521,6 +521,13 @@ pub(crate) enum Warning {
     /// A region of the board's frame where the pictures differ.
     Region(regions::Region),
     WindowCorners,
+    /// The window buttons, in the same places on both sides, fill with
+    /// these colours from left to right, which differ by up to `delta`.
+    WindowButtons {
+        board: Vec<Rgb>,
+        shot: Vec<Rgb>,
+        delta: f64,
+    },
 }
 
 /// The window the picture comparison reads inside, when the platform's shots
@@ -703,6 +710,16 @@ pub(crate) fn warnings(
     if window.as_ref().is_some_and(window::Window::corners_differ) {
         found.push(Warning::WindowCorners);
     }
+    if let Some(fills) = window
+        .as_ref()
+        .and_then(window::Window::button_fills_differ)
+    {
+        found.push(Warning::WindowButtons {
+            board: fills.board,
+            shot: fills.shot,
+            delta: fills.delta,
+        });
+    }
     let unshot: Vec<Bounds> = shot.unshot.iter().chain(materials).copied().collect();
     let shot = &Side {
         unshot: &unshot,
@@ -819,7 +836,7 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Region(_) | Self::WindowCorners => None,
+            Self::Region(_) | Self::WindowCorners | Self::WindowButtons { .. } => None,
         }
     }
 
@@ -942,7 +959,21 @@ impl Warning {
             Self::WindowCorners => {
                 "The board and shot show different window corner shapes".to_string()
             }
+            Self::WindowButtons { board, shot, .. } => format!(
+                "The window buttons are {} on the board and {} in the shot",
+                listed(board),
+                listed(shot)
+            ),
         }
+    }
+}
+
+/// "#FF5F57, #FEBC2E and #28C840": <colours> as hex, in a list.
+fn listed(colours: &[Rgb]) -> String {
+    let hexes: Vec<String> = colours.iter().map(|c| hex(*c)).collect();
+    match hexes.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => hexes.concat(),
     }
 }
 

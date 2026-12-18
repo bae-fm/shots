@@ -1,13 +1,15 @@
 //! The close, minimise and zoom buttons of a macOS window, found in each
 //! picture. The shot's element list leaves the system's buttons out and a
-//! board draws its own, so only the pictures show where each side has them.
+//! board draws its own, so only the pictures show where each side has them
+//! and what colour each fills with: red, yellow and green on the key window,
+//! grey on a window that is not.
 
 use std::collections::HashMap;
 
-use super::colour::{Lab, Rgb, background_of, is_foreground, pixel};
+use super::colour::{Lab, Rgb, background_of, delta_e, is_foreground, pixel};
 use super::components::components;
 use super::corners::Corners;
-use super::{EDGE_TOLERANCE, PictureSide, Side};
+use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, Side};
 use crate::shots::Bounds;
 
 /// The window's top left, in points, where the buttons sit.
@@ -20,10 +22,25 @@ const FILL: f64 = 0.6;
 /// the anti-aliased edge.
 const MARGIN: f64 = 1.0;
 
-/// Each side's buttons, as boxes in the side's own frame, from left to right.
+/// A button a picture draws: its box in the side's own frame, and the colour
+/// most of its pixels have, which is its fill.
+struct Button {
+    bounds: Bounds,
+    fill: Rgb,
+}
+
+/// Each side's buttons, from left to right.
 pub(super) struct Buttons {
-    board: Vec<Bounds>,
-    shot: Vec<Bounds>,
+    board: Vec<Button>,
+    shot: Vec<Button>,
+}
+
+/// The fills of each side's buttons, where the two differ.
+pub(super) struct Fills {
+    pub(super) board: Vec<Rgb>,
+    pub(super) shot: Vec<Rgb>,
+    /// The largest CIEDE2000 difference between two buttons in one place.
+    pub(super) delta: f64,
 }
 
 impl Buttons {
@@ -40,10 +57,28 @@ impl Buttons {
         let middle = |b: &Bounds| (b.x + b.width / 2.0, b.y + b.height / 2.0);
         self.board.len() != self.shot.len()
             || self.board.iter().zip(&self.shot).any(|(board, shot)| {
-                let (board, shot) = (middle(board), middle(shot));
+                let (board, shot) = (middle(&board.bounds), middle(&shot.bounds));
                 (board.0 - shot.0).abs() > EDGE_TOLERANCE
                     || (board.1 - shot.1).abs() > EDGE_TOLERANCE
             })
+    }
+
+    /// The fills of the buttons, when a button in one place fills with a
+    /// colour more than [`DELTA_E_TOLERANCE`] from the other side's. Read it
+    /// only of buttons that do not [`differ`](Self::differ) in place.
+    pub(super) fn fills_differ(&self) -> Option<Fills> {
+        let delta = self
+            .board
+            .iter()
+            .zip(&self.shot)
+            .map(|(board, shot)| delta_e(Lab::of(board.fill), Lab::of(shot.fill)))
+            .fold(0.0, f64::max);
+        let fills = |buttons: &[Button]| buttons.iter().map(|b| b.fill).collect();
+        (delta > DELTA_E_TOLERANCE).then(|| Fills {
+            board: fills(&self.board),
+            shot: fills(&self.shot),
+            delta,
+        })
     }
 
     /// Whether a sample in the picture's own frame lands on a button.
@@ -52,7 +87,7 @@ impl Buttons {
             PictureSide::Board => &self.board,
             PictureSide::Shot => &self.shot,
         };
-        boxes.iter().any(|b| {
+        boxes.iter().map(|button| button.bounds).any(|b| {
             x >= b.x - MARGIN
                 && x < b.x + b.width + MARGIN
                 && y >= b.y - MARGIN
@@ -63,7 +98,7 @@ impl Buttons {
 
 /// The round marks in the top left of the window that a side draws over its
 /// backdrop, the colour most of the strip's window pixels have.
-fn find(picture: PictureSide, side: &Side, corners: &Corners) -> Vec<Bounds> {
+fn find(picture: PictureSide, side: &Side, corners: &Corners) -> Vec<Button> {
     let scale = side.scale;
     let wide = ((STRIP.0 * scale) as usize).min(side.picture.width as usize);
     let high = ((STRIP.1 * scale) as usize).min(side.picture.height as usize);
@@ -105,9 +140,17 @@ fn find(picture: PictureSide, side: &Side, corners: &Corners) -> Vec<Bounds> {
             && SIZE.contains(&bounds.height)
             && component.cells.len() as f64 >= FILL * area as f64
         {
-            found.push(bounds);
+            let mut counts: HashMap<Rgb, usize> = HashMap::new();
+            for (x, y) in &component.cells {
+                *counts.entry(colour(*x, *y)).or_default() += 1;
+            }
+            let (fill, _) = counts
+                .into_iter()
+                .max_by_key(|(colour, count)| (*count, *colour))
+                .expect("a component holds a cell");
+            found.push(Button { bounds, fill });
         }
     }
-    found.sort_by(|a, b| a.x.total_cmp(&b.x));
+    found.sort_by(|a, b| a.bounds.x.total_cmp(&b.bounds.x));
     found
 }

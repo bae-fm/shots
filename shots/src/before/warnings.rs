@@ -159,6 +159,12 @@ impl What {
                     && *now_delta <= delta + DELTA_E_TOLERANCE
             }
             (Self::WindowCorners, Self::WindowCorners) => true,
+            (
+                Self::WindowButtons { delta, .. },
+                Self::WindowButtons {
+                    delta: now_delta, ..
+                },
+            ) => *now_delta <= delta + DELTA_E_TOLERANCE,
             _ => false,
         }
     }

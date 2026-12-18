@@ -68,9 +68,9 @@
 //! - `shots-failing <app> <kind>...`: the warning kinds that fail the app's
 //!   scenes, each named as findings.json names it: `moved`, `resized`,
 //!   `font-size`, `font-weight`, `colour`, `foreground-colour`,
-//!   `text-colour-unavailable`, `region` or `window-corners`. A warning of
-//!   such a kind counts as a finding (failing.rs). Every other warning stays
-//!   a warning.
+//!   `text-colour-unavailable`, `region`, `window-corners` or
+//!   `window-buttons`. A warning of such a kind counts as a finding
+//!   (failing.rs). Every other warning stays a warning.
 
 use crate::backend;
 use crate::failing::{Failing, WarningKind};

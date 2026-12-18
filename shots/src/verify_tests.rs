@@ -136,7 +136,8 @@ fn an_android_picture_compares_its_corners() {
 }
 
 #[test]
-fn window_buttons_at_the_same_places_compare_equal_whatever_they_are_drawn_as() {
+fn window_buttons_at_the_same_places_in_the_same_colours_compare_equal() {
+    // mac.settings.people.invite-waiting: both sides draw coloured buttons.
     let pair = compare_window(
         "mac.welcome.a",
         with_buttons(
@@ -147,6 +148,32 @@ fn window_buttons_at_the_same_places_compare_equal_whatever_they_are_drawn_as() 
         with_buttons(window_picture(2, 16, [0, 0, 0, 0], false), 2, &SHOT_BUTTONS),
     );
     assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
+}
+
+#[test]
+fn grey_window_buttons_where_the_board_draws_coloured_ones_warn() {
+    // mac.welcome.add-this-device.waiting: the shot's window is not key, so
+    // its buttons are grey where the board's are red, yellow and green.
+    let grey = SHOT_BUTTONS.map(|(x, y, _)| (x, y, [179, 179, 179]));
+    let pair = compare_window(
+        "mac.welcome.a",
+        with_buttons(
+            window_picture(2, 16, [255, 255, 255, 255], false),
+            2,
+            &BOARD_BUTTONS,
+        ),
+        with_buttons(window_picture(2, 16, [0, 0, 0, 0], false), 2, &grey),
+    );
+    let [warning @ Warning::WindowButtons { .. }] = &pair.warnings[..] else {
+        panic!(
+            "expected one window buttons warning, found {:?}",
+            pair.warnings
+        );
+    };
+    assert_eq!(
+        warning.sentence(),
+        "The window buttons are #F45348, #FDBA01 and #00BD00 on the board and #B3B3B3, #B3B3B3 and #B3B3B3 in the shot"
+    );
 }
 
 #[test]
@@ -214,15 +241,15 @@ fn a_difference_beside_the_window_buttons_still_marks_its_region() {
 /// Where a 10 pt button's middle sits, in points, and its colour.
 type Button = (f64, f64, [u8; 3]);
 const BOARD_BUTTONS: [Button; 3] = [
-    (17.0, 20.0, [255, 95, 87]),
-    (31.0, 20.0, [254, 188, 46]),
-    (45.0, 20.0, [40, 200, 64]),
+    (17.0, 20.0, [244, 83, 72]),
+    (31.0, 20.0, [253, 186, 1]),
+    (45.0, 20.0, [0, 189, 0]),
 ];
-/// The system's buttons: the same places, with a shaded look.
+/// The system's buttons: the same places, in colours a level or a few off.
 const SHOT_BUTTONS: [Button; 3] = [
-    (17.0, 20.0, [160, 20, 20]),
-    (31.0, 20.0, [200, 120, 0]),
-    (45.0, 20.0, [0, 110, 0]),
+    (17.0, 20.0, [244, 82, 72]),
+    (31.0, 20.0, [252, 182, 0]),
+    (45.0, 20.0, [0, 188, 0]),
 ];
 
 fn with_buttons(mut picture: Picture, scale: u32, buttons: &[Button]) -> Picture {

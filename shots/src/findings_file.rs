@@ -302,6 +302,12 @@ pub(crate) enum What {
         moved: Option<Shift>,
     },
     WindowCorners,
+    /// The fills of the window buttons from left to right.
+    WindowButtons {
+        board: Vec<Hex>,
+        shot: Vec<Hex>,
+        delta: f64,
+    },
 }
 
 impl What {
@@ -324,6 +330,7 @@ impl What {
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
             Self::Region { .. } => Some(WarningKind::Region),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
+            Self::WindowButtons { .. } => Some(WarningKind::WindowButtons),
         }
     }
 
@@ -438,6 +445,11 @@ impl From<&Warning> for What {
                 }),
             },
             Warning::WindowCorners => Self::WindowCorners,
+            Warning::WindowButtons { board, shot, delta } => Self::WindowButtons {
+                board: board.iter().copied().map(Hex).collect(),
+                shot: shot.iter().copied().map(Hex).collect(),
+                delta: *delta,
+            },
         }
     }
 }

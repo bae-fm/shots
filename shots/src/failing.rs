@@ -22,6 +22,7 @@ pub(crate) enum WarningKind {
     TextColourUnavailable,
     Region,
     WindowCorners,
+    WindowButtons,
 }
 
 impl WarningKind {
