@@ -307,7 +307,24 @@ pub(crate) enum What {
 impl What {
     /// The kind of warning the record is of; none for a finding's kind.
     pub(crate) fn warning_kind(&self) -> Option<WarningKind> {
-        WarningKind::named(&self.kind())
+        // No wildcard arm, so the compiler makes a new record kind say
+        // whether it is a warning.
+        match self {
+            Self::Missing { .. }
+            | Self::Extra { .. }
+            | Self::OutOfOrder { .. }
+            | Self::RoleDiffers { .. }
+            | Self::StateDiffers { .. } => None,
+            Self::Moved { .. } => Some(WarningKind::Moved),
+            Self::Resized { .. } => Some(WarningKind::Resized),
+            Self::FontSize { .. } => Some(WarningKind::FontSize),
+            Self::FontWeight { .. } => Some(WarningKind::FontWeight),
+            Self::Colour { .. } => Some(WarningKind::Colour),
+            Self::ForegroundColour { .. } => Some(WarningKind::ForegroundColour),
+            Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
+            Self::Region { .. } => Some(WarningKind::Region),
+            Self::WindowCorners => Some(WarningKind::WindowCorners),
+        }
     }
 
     /// The kind's word, as a record's `kind` field names it.
