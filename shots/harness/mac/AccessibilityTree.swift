@@ -658,6 +658,22 @@ extension AccessibilityTree {
 }
 
 extension AccessibilityTree.Reader {
+    /// The process that supplies an element. For a view that another process
+    /// draws in a window, such as the window sharing indicator that macOS
+    /// adds to a recorded window's title bar, `AXUIElementGetPid` gives the
+    /// window's process, and this private function of HIServices gives the
+    /// one that draws.
+    private static let actualProcess: ActualProcess = {
+        let everyLibrary = UnsafeMutableRawPointer(bitPattern: -2)
+        guard
+            let symbol = dlsym(everyLibrary, "_AXUIElementGetActualPid")
+        else { fatalError("HIServices exports no _AXUIElementGetActualPid") }
+        return unsafeBitCast(symbol, to: ActualProcess.self)
+    }()
+
+    private typealias ActualProcess =
+        @convention(c) (AXUIElement, UnsafeMutablePointer<pid_t>) -> AXError
+
     /// The elements `element` holds, in the order VoiceOver reads them:
     /// the navigation order where the element gives one, which differs
     /// from the plain list of children for a titled window. A window lists
@@ -685,7 +701,7 @@ extension AccessibilityTree.Reader {
     static func ofThisProcess(_ elements: [AXUIElement]) -> [AXUIElement] {
         elements.filter { element in
             var process: pid_t = 0
-            guard AXUIElementGetPid(element, &process) == .success,
+            guard actualProcess(element, &process) == .success,
                 process != getpid()
             else { return true }
             treeLogger.debug(
