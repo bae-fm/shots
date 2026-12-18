@@ -1253,6 +1253,46 @@ async fn a_board_has_only_the_slots_glyph_boxes_and_window_that_the_apps_lines_m
     );
 }
 
+/// A board with two fields, the second drawn with the focus, and a field
+/// drawn by hand that selects its whole text.
+const FOCUS_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0}
+input,div[role=textbox]{position:absolute;left:10px;width:200px;height:24px;border:0;padding:0}</style></helmet>
+<input aria-label="Access key ID" style="top:10px">
+<input aria-label="Secret access key" class="demo-focused" style="top:50px">
+<div role="textbox" aria-label="Email" class="demo-focused" style="top:90px"><span class="demo-selection">dan@example.com</span></div>
+</x-dc>"##;
+
+#[tokio::test]
+async fn a_boards_fields_have_the_focus_and_selection_its_apps_lines_mark() {
+    let root = fixture::tree(&[("fixture.focus", FOCUS_BOARD)]);
+    let settings =
+        Settings::parse("shots-focus mac .demo-focused\nshots-selection mac .demo-selection\n")
+            .unwrap();
+    let elements = fixture::with_browser(root.path(), async |server, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        let url = server.board_url("fixture.focus");
+        let rendered = render(&page, "fixture.focus", &url, Frame { w: 300, h: 200 })
+            .await
+            .unwrap();
+        let markers = settings.markers(&App::named_for(Platform::Mac));
+        crate::render::read_page(&page, markers, rendered.frame, Platform::Mac)
+            .await
+            .unwrap()
+            .elements
+    })
+    .await;
+    let state = |name: &str| {
+        let field = find(&elements, Role::Field, name);
+        (field.focused, field.selection.clone())
+    };
+    assert_eq!(state("Access key ID"), (Some(false), None));
+    assert_eq!(state("Secret access key"), (Some(true), None));
+    assert_eq!(
+        state("Email"),
+        (Some(true), Some("dan@example.com".to_string()))
+    );
+}
+
 #[test]
 fn a_corner_shape_reads_as_the_exponent_of_its_curve() {
     assert_eq!(curve_exponent("round").unwrap(), 2.0);
@@ -1443,4 +1483,43 @@ async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
         .collect();
     assert_eq!(spoken, [Role::Other], "{elements:#?}");
     assert!(texts.contains(&"Drawn heading"), "{texts:?}");
+}
+
+fn mark(x: f64, y: f64, width: f64, height: f64, text: &str) -> Mark {
+    Mark {
+        bounds: Bounds {
+            x,
+            y,
+            width,
+            height,
+        },
+        text: text.to_string(),
+    }
+}
+
+#[test]
+fn a_field_has_the_focus_and_the_selection_whose_marks_lie_in_its_box() {
+    let field = |y: f64| Element {
+        bounds: Bounds {
+            x: 132.0,
+            y,
+            width: 710.0,
+            height: 32.0,
+        },
+        ..crate::compare::normalize::tests::element(Role::Field, Some("Key"), None)
+    };
+    let mut elements = vec![field(0.0), field(42.0)];
+    FieldMarks {
+        focus: Some(vec![mark(128.0, 38.0, 718.0, 40.0, "")]),
+        selection: vec![mark(140.0, 50.0, 100.0, 16.0, " Music ")],
+    }
+    .apply(&mut elements);
+    assert_eq!(elements[0].focused, Some(false));
+    assert_eq!(elements[1].focused, Some(true));
+    assert_eq!(elements[0].selection, None);
+    assert_eq!(elements[1].selection.as_deref(), Some("Music"));
+
+    let mut unmarked = vec![field(0.0)];
+    FieldMarks::default().apply(&mut unmarked);
+    assert_eq!(unmarked[0].focused, None);
 }

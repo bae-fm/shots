@@ -36,6 +36,9 @@ pub(crate) struct Reading {
     /// so that a text whose shot gives no font is one the checker could not
     /// compare. iOS gives no text's font, and Compose leaves some weights out.
     pub(crate) shot_reads_fonts: bool,
+    /// Whether the platform's shots give each field's text selection, so that
+    /// a field whose shot gives none selects none.
+    pub(crate) shot_reads_text_selection: bool,
 }
 
 /// What the board of a component's preview row takes in, which is the frame
@@ -154,6 +157,7 @@ impl Backend for Mac {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             shot_reads_fonts: true,
+            shot_reads_text_selection: true,
         }
     }
     fn allowances(&self) -> Allowances {
@@ -204,6 +208,7 @@ impl Backend for Ios {
             row_board: RowBoard::Contents,
             range_value_is_spoken: true,
             shot_reads_fonts: false,
+            shot_reads_text_selection: false,
         }
     }
     // The web row's allowances, which hold with no platform branch, but
@@ -248,6 +253,7 @@ impl Backend for Android {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             shot_reads_fonts: false,
+            shot_reads_text_selection: false,
         }
     }
     fn allowances(&self) -> Allowances {
@@ -291,6 +297,7 @@ impl Backend for Web {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             shot_reads_fonts: false,
+            shot_reads_text_selection: false,
         }
     }
     fn allowances(&self) -> Allowances {

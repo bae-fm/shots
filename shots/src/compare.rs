@@ -74,14 +74,25 @@ pub(crate) enum Aspect {
     Value,
     Enabled,
     Selected,
+    /// A field's keyboard focus.
+    Focused,
+    /// The words a field's text selection holds.
+    Selection,
 }
 
 impl Aspect {
     /// The state of <entry> in this aspect: its value, `enabled` or
-    /// `disabled`, `selected` or `not selected`.
+    /// `disabled`, `selected` or `not selected`, `focused` or `not focused`,
+    /// the words it selects or none.
     pub(crate) fn of(self, entry: &Entry) -> String {
         let word = match self {
             Self::Value => return entry.value.clone(),
+            Self::Selection => return entry.selection.clone().unwrap_or_default(),
+            Self::Focused => match entry.focused {
+                Some(true) => "focused",
+                Some(false) => "not focused",
+                None => unreachable!("a focus finding holds two focus states"),
+            },
             Self::Enabled => match entry.enabled {
                 Some(true) => "enabled",
                 Some(false) => "disabled",
@@ -198,6 +209,7 @@ pub(crate) fn compare<'a>(
 ) -> Comparison {
     let allowances = backend::of(platform).allowances();
     let joints = allowances.text_joints;
+    let reads_selection = backend::of(platform).reading().shot_reads_text_selection;
     // A confirmation dialog the system draws as a sheet has no Cancel button
     // (a tap outside it cancels), though the board draws one under it.
     let omits_cancel = allowances.sheet_omits_cancel && shot_is_cancelless_sheet(shot);
@@ -217,7 +229,14 @@ pub(crate) fn compare<'a>(
     };
     let kept = outside(boards);
     let kept_board = |entry: &Entry| kept(entry) && without_cancel(entry);
-    compare_kept(joints, boards, shot, kept_board, outside(shot))
+    compare_kept(
+        joints,
+        reads_selection,
+        boards,
+        shot,
+        kept_board,
+        outside(shot),
+    )
 }
 
 /// Whether the shot shows a sheet (a confirmation dialog the system draws)
@@ -238,9 +257,11 @@ fn within(inner: Bounds, outer: Bounds) -> bool {
 }
 
 /// Compares the entries of the two lists that `keep_board` and `keep_shot`
-/// keep, folding a run of the board's texts joined with one of `joints`.
+/// keep, folding a run of the board's texts joined with one of `joints`. With
+/// `reads_selection`, the shot's fields give their text selections.
 fn compare_kept(
     joints: &[&str],
+    reads_selection: bool,
     boards: &[Element],
     shot: &[Element],
     keep_board: impl Fn(&Entry) -> bool,
@@ -269,7 +290,7 @@ fn compare_kept(
             Step::Match(b, s) => {
                 gap += 1;
                 pairs.push((board[b].clone(), shot[s].clone()));
-                for aspect in differences(&board[b], &shot[s]) {
+                for aspect in differences(&board[b], &shot[s], reads_selection) {
                     found.push((
                         at,
                         Finding::StateDiffers {
@@ -744,7 +765,12 @@ pub(crate) fn warnings(
     found
 }
 
-fn differences(board: &Entry, shot: &Entry) -> Vec<Aspect> {
+/// The aspects in which a matched pair differs. A field's focus differs where
+/// both lists state it, and its text selection where the board states its
+/// focus and `reads_selection` says the shot gives its selection: a field
+/// draws a selection only while it has the focus, and a board that marks the
+/// focus marks the selection too (`shots-selection`).
+fn differences(board: &Entry, shot: &Entry, reads_selection: bool) -> Vec<Aspect> {
     let mut differing = Vec::new();
     if board.value != shot.value {
         differing.push(Aspect::Value);
@@ -754,6 +780,14 @@ fn differences(board: &Entry, shot: &Entry) -> Vec<Aspect> {
     }
     if board.selected != shot.selected {
         differing.push(Aspect::Selected);
+    }
+    if let (Some(on_board), Some(in_shot)) = (board.focused, shot.focused)
+        && on_board != in_shot
+    {
+        differing.push(Aspect::Focused);
+    }
+    if reads_selection && board.focused.is_some() && board.selection != shot.selection {
+        differing.push(Aspect::Selection);
     }
     differing
 }
@@ -817,11 +851,22 @@ impl Finding {
                         quoted(&aspect.of(board)),
                         quoted(&aspect.of(shot))
                     ),
-                    Aspect::Enabled | Aspect::Selected => format!(
+                    Aspect::Enabled | Aspect::Selected | Aspect::Focused => format!(
                         "{subject} is {} on the board and {} in the shot",
                         aspect.of(board),
                         aspect.of(shot)
                     ),
+                    Aspect::Selection => {
+                        let selected = |entry: &Entry| match &entry.selection {
+                            Some(words) => format!("“{words}”"),
+                            None => "no text".to_string(),
+                        };
+                        format!(
+                            "{subject} has {} selected on the board and {} in the shot",
+                            selected(board),
+                            selected(shot)
+                        )
+                    }
                 }
             }
         }

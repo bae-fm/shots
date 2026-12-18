@@ -295,7 +295,7 @@ pub(crate) async fn render_row(
         });
     }
     let rendered = capture(page, CaptureArea::Frame(rect)).await?;
-    let elements = read::elements_in(
+    let mut elements = read::elements_in(
         page,
         *described.result.node.backend_node_id.inner(),
         rendered.frame,
@@ -304,6 +304,9 @@ pub(crate) async fn render_row(
     )
     .await?;
     let origin = (rendered.frame.x, rendered.frame.y);
+    read::field_marks(page, markers.focus, markers.selection, &cell, origin)
+        .await?
+        .apply(&mut elements);
     let slots = read::slots(page, markers.slot, &cell, origin).await?;
     let unshot = read::unshot(page, markers.unshot, &cell, origin).await?;
     let window = read::window(page, markers.window, &cell, rendered.frame).await?;

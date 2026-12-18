@@ -351,8 +351,14 @@ pub(crate) struct Element {
     pub(crate) bounds: Bounds,
     pub(crate) enabled: bool,
     pub(crate) selected: Option<bool>,
+    /// Whether the element has the keyboard focus. A board states it for a
+    /// field when its app's boards mark the focus (`shots-focus`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) focused: Option<bool>,
+    /// The words of a field's text selection; absent when the field selects
+    /// none, or the platform's tree gives no selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) selection: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) text: Option<TextStyle>,
     /// The index in the list of the element that holds this one.

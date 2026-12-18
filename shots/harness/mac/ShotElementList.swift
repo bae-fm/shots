@@ -5,7 +5,7 @@ import Foundation
 /// answer.
 private enum ElementKey: String, CodingKey {
     case role, native, label, value, placeholder, bounds, enabled, selected,
-        focused
+        focused, selection
     case text, parent
 }
 
@@ -75,6 +75,9 @@ struct ShotElementList: Encodable {
         let enabled: Bool
         let selected: Bool?
         let focused: Bool?
+        /// The words a field's text selection holds; absent when it selects
+        /// none.
+        let selection: String?
         /// Absent when the tree gives no style for the element's words.
         let text: TextStyle?
         /// The index in the list of the element that holds this one.
@@ -91,6 +94,7 @@ struct ShotElementList: Encodable {
             try container.encode(enabled, forKey: .enabled)
             try container.encode(selected, forKey: .selected)
             try container.encode(focused, forKey: .focused)
+            try container.encodeIfPresent(selection, forKey: .selection)
             try container.encodeIfPresent(text, forKey: .text)
             try container.encode(parent, forKey: .parent)
         }
@@ -264,6 +268,9 @@ extension ShotElementList.Element {
             selected: role == "radio"
                 ? Self.radioChecked(node.value) : node.selected,
             focused: node.focused,
+            // A secure field's selection would give the typed words, which
+            // its value never shows.
+            selection: role == "field" && !isSecure ? node.selection : nil,
             text: role == "text" ? node.style.map(Self.textStyle) : nil,
             parent: node.parent
         )

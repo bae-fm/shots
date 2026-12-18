@@ -62,6 +62,9 @@ struct AccessibilityTree: Sendable {
         let enabled: Bool
         let selected: Bool?
         let focused: Bool?
+        /// The words a text field's selection holds; nil when it selects
+        /// none, and for every other role.
+        let selection: String?
         let style: TextStyle?
         /// The index in `nodes` of the element that holds this one.
         let parent: Int?
@@ -320,6 +323,8 @@ struct AccessibilityTree: Sendable {
                 enabled: try Self.enabled(element),
                 selected: try Self.bool(element, kAXSelectedAttribute),
                 focused: try Self.bool(element, kAXFocusedAttribute),
+                selection: Self.textFieldRoles.contains(role)
+                    ? try Self.string(element, kAXSelectedTextAttribute) : nil,
                 style: try Self.style(
                     of: element,
                     role: role,
@@ -331,6 +336,12 @@ struct AccessibilityTree: Sendable {
                     .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
             )
         }
+
+        /// The roles of the fields a person types text into, which can hold a
+        /// text selection.
+        private static let textFieldRoles: Set<String> = [
+            kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole,
+        ]
 
         static func frame(of element: AXUIElement) throws -> CGRect? {
             var point = CGPoint.zero
@@ -986,6 +997,7 @@ extension AccessibilityTree.Node {
             enabled: enabled,
             selected: selected,
             focused: focused,
+            selection: selection,
             style: style,
             parent: parent,
             wordsBox: wordsBox?.offsetBy(dx: dx, dy: dy)

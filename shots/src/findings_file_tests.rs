@@ -23,6 +23,8 @@ fn entry(words: &str, kind: Role) -> Entry {
         value: String::new(),
         enabled: enabled_state(kind, true),
         selected: false,
+        focused: None,
+        selection: None,
     }
 }
 

@@ -189,6 +189,63 @@ fn a_matched_pair_whose_state_differs_says_which_part() {
     );
 }
 
+fn mac_sentences(board: &[Element], shot: &[Element]) -> Vec<String> {
+    compare(Platform::Mac, board, shot, Slots::NONE)
+        .findings
+        .iter()
+        .map(Finding::sentence)
+        .collect()
+}
+
+/// A field with the focus state `focused` and the selection `selection`.
+fn focus_field(words: &str, focused: Option<bool>, selection: Option<&str>) -> Element {
+    let mut field = field(words);
+    field.focused = focused;
+    field.selection = selection.map(str::to_string);
+    field
+}
+
+#[test]
+fn a_field_with_the_focus_on_one_side_alone_differs_in_its_focus() {
+    // mac.component.s3-key-fields.empty: the board draws the focus on
+    // "Secret access key" and the shot's "Access key ID" has it.
+    let board = [
+        focus_field("Access key ID", Some(false), None),
+        focus_field("Secret access key", Some(true), None),
+    ];
+    let shot = [
+        focus_field("Access key ID", Some(true), None),
+        focus_field("Secret access key", Some(false), None),
+    ];
+    assert_eq!(
+        mac_sentences(&board, &shot),
+        [
+            "The field “Access key ID” is not focused on the board and focused in the shot",
+            "The field “Secret access key” is focused on the board and not focused in the shot"
+        ]
+    );
+}
+
+#[test]
+fn a_field_whose_text_the_shot_selects_and_the_board_does_not_differs_in_its_selection() {
+    // mac.settings.invite.dropbox: the shot selects all of the address in
+    // the focused field; the board draws no selection.
+    let board = [focus_field("Email", Some(true), None)];
+    let shot = [focus_field("Email", Some(true), Some("dan@example.com"))];
+    assert_eq!(
+        mac_sentences(&board, &shot),
+        ["The field “Email” has no text selected on the board and “dan@example.com” in the shot"]
+    );
+    assert!(mac_sentences(&shot, &shot).is_empty());
+}
+
+#[test]
+fn a_board_that_marks_no_focus_compares_no_focus_or_selection() {
+    let board = [focus_field("Email", None, None)];
+    let shot = [focus_field("Email", Some(true), Some("dan@example.com"))];
+    assert!(mac_sentences(&board, &shot).is_empty());
+}
+
 #[test]
 fn enablement_differences_report_the_button_and_keep_static_text_matched() {
     let board = [text("Reading file"), button("Save")];

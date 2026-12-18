@@ -15,6 +15,8 @@
 //! shots-slot .preview-slot
 //! shots-glyph svg.glyph
 //! shots-window mac .window, .sheet
+//! shots-focus mac .input-focused
+//! shots-selection mac .selection
 //! shots-body-class android preview-android
 //! shots-failing android moved
 //! ```
@@ -48,7 +50,7 @@
 //!   counterpart for, such as an on-screen keyboard, which the picture
 //!   comparison leaves out (render/read.rs).
 //!
-//! Four lines mark what the repo's design system draws that the checker must
+//! Six lines mark what the repo's design system draws that the checker must
 //! tell apart. A selector is the rest of its line, one CSS selector or a
 //! selector list. A repo with no such line has none of what the line marks.
 //!
@@ -61,6 +63,14 @@
 //! - `shots-window <app> <selector>`: the elements of the app's boards that
 //!   draw a window, whose shape the comparison reads the corners of the
 //!   app's native window against (render/read.rs).
+//! - `shots-focus <app> <selector>`: the elements of the app's boards that
+//!   draw a field's keyboard focus, such as its focus ring. The board of an
+//!   app with this line states each field's focus: a field has it when the
+//!   middle of an element the selector matches lies in the field's box
+//!   (render/read.rs).
+//! - `shots-selection <app> <selector>`: the elements of the app's boards
+//!   that draw a field's text selection, whose text is the selected words,
+//!   in a field as `shots-focus` places them.
 //! - `shots-body-class <app> <class>`: the class the body of a component
 //!   preview's page gets when it is drawn for the app, so that a preview that
 //!   several apps shoot draws on each one's own surface (render/preview.rs).
@@ -143,6 +153,10 @@ pub(crate) struct Settings {
     pub(crate) glyph: Option<String>,
     /// Each app's window selector, in the order written.
     pub(crate) window: Vec<(App, String)>,
+    /// Each app's focus selector, in the order written.
+    pub(crate) focus: Vec<(App, String)>,
+    /// Each app's text selection selector, in the order written.
+    pub(crate) selection: Vec<(App, String)>,
     /// Each app's preview body class, in the order written.
     pub(crate) body_class: Vec<(App, String)>,
     /// The warning kinds that fail each app's scenes.
@@ -157,6 +171,10 @@ pub(crate) struct Markers<'a> {
     pub(crate) slot: Option<&'a str>,
     pub(crate) glyph: Option<&'a str>,
     pub(crate) window: Option<&'a str>,
+    /// What draws a field's keyboard focus (`shots-focus`).
+    pub(crate) focus: Option<&'a str>,
+    /// What draws a field's text selection (`shots-selection`).
+    pub(crate) selection: Option<&'a str>,
     pub(crate) body_class: Option<&'a str>,
 }
 
@@ -218,7 +236,7 @@ impl Settings {
                         return Err(bad(repeats));
                     }
                 }
-                "shots-window" | "shots-body-class" => {
+                "shots-window" | "shots-focus" | "shots-selection" | "shots-body-class" => {
                     let [name, value @ ..] = rest.as_slice() else {
                         return Err(bad("names no app"));
                     };
@@ -226,26 +244,39 @@ impl Settings {
                     if value.is_empty() {
                         return Err(bad("names its app and nothing else"));
                     }
-                    let (markers, marker) = if keyword == "shots-window" {
-                        (
+                    let selector = after(after(line, keyword), name).to_string();
+                    let (markers, marker, second) = match keyword {
+                        "shots-window" => (
                             &mut settings.window,
-                            after(after(line, keyword), name).to_string(),
-                        )
-                    } else {
-                        let [class] = value else {
-                            return Err(bad("gives more than one class"));
-                        };
-                        if class.starts_with('.') {
-                            return Err(bad("gives a selector where a class's name goes"));
+                            selector,
+                            "gives an app a second window selector",
+                        ),
+                        "shots-focus" => (
+                            &mut settings.focus,
+                            selector,
+                            "gives an app a second focus selector",
+                        ),
+                        "shots-selection" => (
+                            &mut settings.selection,
+                            selector,
+                            "gives an app a second selection selector",
+                        ),
+                        _ => {
+                            let [class] = value else {
+                                return Err(bad("gives more than one class"));
+                            };
+                            if class.starts_with('.') {
+                                return Err(bad("gives a selector where a class's name goes"));
+                            }
+                            (
+                                &mut settings.body_class,
+                                class.clone(),
+                                "gives an app a second body class",
+                            )
                         }
-                        (&mut settings.body_class, class.clone())
                     };
                     if of_app(markers, &app).is_some() {
-                        return Err(bad(if keyword == "shots-window" {
-                            "gives an app a second window selector"
-                        } else {
-                            "gives an app a second body class"
-                        }));
+                        return Err(bad(second));
                     }
                     markers.push((app, marker));
                 }
@@ -329,6 +360,8 @@ impl Settings {
             slot: self.slot.as_deref(),
             glyph: self.glyph.as_deref(),
             window: of_app(&self.window, app).map(String::as_str),
+            focus: of_app(&self.focus, app).map(String::as_str),
+            selection: of_app(&self.selection, app).map(String::as_str),
             body_class: of_app(&self.body_class, app).map(String::as_str),
         }
     }

@@ -261,9 +261,19 @@ pub(crate) async fn read_page(
     frame: crate::shots::Bounds,
     platform: names::Platform,
 ) -> Result<Read, String> {
-    let elements = read::elements(page, frame, markers.glyph, platform)
+    let mut elements = read::elements(page, frame, markers.glyph, platform)
         .await
         .map_err(|e| e.to_string())?;
+    read::field_marks(
+        page,
+        markers.focus,
+        markers.selection,
+        "document",
+        (frame.x, frame.y),
+    )
+    .await
+    .map_err(|e| e.to_string())?
+    .apply(&mut elements);
     let unshot = read::unshot(page, markers.unshot, "document", (0.0, 0.0))
         .await
         .map_err(|e| e.to_string())?;

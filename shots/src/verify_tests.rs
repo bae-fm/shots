@@ -446,6 +446,8 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
         value: String::new(),
         enabled: None,
         selected: false,
+        focused: None,
+        selection: None,
     });
     let list = crate::shots::ElementList::parse(crate::shots::tests::LIST).unwrap();
     Checked {

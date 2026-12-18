@@ -17,6 +17,7 @@ pub(crate) fn element(role: Role, label: Option<&str>, parent: Option<usize>) ->
         enabled: true,
         selected: None,
         focused: None,
+        selection: None,
         text: None,
         parent,
         component: None,

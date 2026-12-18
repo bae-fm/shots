@@ -465,6 +465,7 @@ fn element(
         },
         parent,
         focused: node.focused.then_some(true),
+        selection: None,
         component: geometry.component.clone(),
         cover: geometry.cover,
         placeholder: match &geometry.node {
@@ -962,6 +963,103 @@ pub(crate) async fn slots(
         Some(slot) => boxes(page, scope, slot, origin).await,
         None => Ok(Vec::new()),
     }
+}
+
+/// An element a marker selects: its box, measured from the frame's origin,
+/// and its text.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Mark {
+    pub(crate) bounds: Bounds,
+    pub(crate) text: String,
+}
+
+/// What a board draws of its fields' focus and text selection: the elements
+/// its app's `shots-focus` and `shots-selection` select.
+#[derive(Debug, Default)]
+pub(crate) struct FieldMarks {
+    /// None when the app's boards mark no focus, and so state none.
+    pub(crate) focus: Option<Vec<Mark>>,
+    pub(crate) selection: Vec<Mark>,
+}
+
+impl FieldMarks {
+    /// Gives each field of <elements> the focus and the text selection the
+    /// marks whose middle lies in its box draw: when the boards mark the
+    /// focus, a field has it or not, and a field holds the words of its
+    /// selection mark.
+    pub(crate) fn apply(&self, elements: &mut [Element]) {
+        let inside = |mark: &Mark, field: Bounds| {
+            let (x, y) = (
+                mark.bounds.x + mark.bounds.width / 2.0,
+                mark.bounds.y + mark.bounds.height / 2.0,
+            );
+            x >= field.x
+                && x <= field.x + field.width
+                && y >= field.y
+                && y <= field.y + field.height
+        };
+        for field in elements.iter_mut().filter(|e| e.role == Role::Field) {
+            if let Some(focus) = &self.focus {
+                field.focused = Some(focus.iter().any(|mark| inside(mark, field.bounds)));
+            }
+            field.selection = self
+                .selection
+                .iter()
+                .find(|mark| inside(mark, field.bounds))
+                .map(|mark| words(&mark.text))
+                .filter(|selected| !selected.is_empty());
+        }
+    }
+}
+
+/// The marks <selector> selects inside <scope> (a JavaScript expression for
+/// the node to search under), measured from `origin`.
+async fn marks(
+    page: &DrawPage,
+    scope: &str,
+    selector: &str,
+    origin: (f64, f64),
+) -> Result<Vec<Mark>, ReadError> {
+    let selector = serde_json::to_string(selector).expect("a string serializes");
+    let marks: Vec<Mark> = page
+        .evaluate(format!(
+            "[...{scope}.querySelectorAll({selector})].map(e => {{ \
+             const r = e.getBoundingClientRect(); \
+             return {{bounds: {{x: r.x, y: r.y, width: r.width, height: r.height}}, \
+             text: e.textContent}}; }})"
+        ))
+        .await
+        .map_err(protocol)?
+        .into_value()
+        .map_err(protocol)?;
+    Ok(marks
+        .into_iter()
+        .map(|mark| Mark {
+            bounds: relative_to(mark.bounds, origin),
+            ..mark
+        })
+        .collect())
+}
+
+/// The focus and text selection marks inside <scope> (a JavaScript
+/// expression for a node, such as `document`), measured from `origin`, that
+/// <focus> and <selection> select (`shots-focus`, `shots-selection`).
+pub(crate) async fn field_marks(
+    page: &DrawPage,
+    focus: Option<&str>,
+    selection: Option<&str>,
+    scope: &str,
+    origin: (f64, f64),
+) -> Result<FieldMarks, ReadError> {
+    let focus = match focus {
+        Some(selector) => Some(marks(page, scope, selector, origin).await?),
+        None => None,
+    };
+    let selection = match selection {
+        Some(selector) => marks(page, scope, selector, origin).await?,
+        None => Vec::new(),
+    };
+    Ok(FieldMarks { focus, selection })
 }
 
 /// What Chrome reports of a window element.

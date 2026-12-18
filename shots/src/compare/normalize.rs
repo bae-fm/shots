@@ -24,6 +24,13 @@ pub(crate) struct Entry {
     /// Static text has no enabled state of its own.
     pub(crate) enabled: Option<bool>,
     pub(crate) selected: bool,
+    /// A field's keyboard focus, when its list states it; none for every
+    /// other role.
+    #[serde(default)]
+    pub(crate) focused: Option<bool>,
+    /// The words of a field's text selection; none when it selects none.
+    #[serde(default)]
+    pub(crate) selection: Option<String>,
 }
 
 impl Entry {
@@ -129,6 +136,12 @@ pub(crate) fn entries(list: &[Element]) -> Vec<Entry> {
                 .unwrap_or_default(),
             enabled: enabled_state(element.role, element.enabled),
             selected: element.selected.unwrap_or(false),
+            focused: element.focused.filter(|_| element.role == Role::Field),
+            selection: element
+                .selection
+                .as_deref()
+                .filter(|_| element.role == Role::Field)
+                .map(keyed),
         });
     }
     entries

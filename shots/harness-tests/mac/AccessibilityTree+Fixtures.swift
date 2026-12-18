@@ -29,6 +29,7 @@ extension AccessibilityTree.Node {
             enabled: true,
             selected: nil,
             focused: nil,
+            selection: nil,
             style: style,
             parent: parent
         )

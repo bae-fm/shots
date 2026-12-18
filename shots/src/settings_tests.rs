@@ -74,6 +74,27 @@ fn a_marker_lines_selector_is_the_rest_of_the_line() {
 }
 
 #[test]
+fn an_apps_focus_and_selection_selectors_mark_its_boards_alone() {
+    let settings = Settings::parse(
+        "shots-focus mac .bae-m-input-focused\n\
+         shots-selection mac .bae-m-selection\n",
+    )
+    .unwrap();
+    let mac = settings.markers(&App::named_for(Platform::Mac));
+    assert_eq!(
+        (mac.focus, mac.selection),
+        (Some(".bae-m-input-focused"), Some(".bae-m-selection"))
+    );
+    let ios = settings.markers(&App::named_for(Platform::Ios));
+    assert_eq!((ios.focus, ios.selection), (None, None));
+    let repeated = Settings::parse("shots-focus mac .a\nshots-focus mac .b\n").unwrap_err();
+    assert!(
+        repeated.to_string().contains("second focus selector"),
+        "{repeated}"
+    );
+}
+
+#[test]
 fn a_window_selector_may_hold_its_apps_name() {
     let settings = Settings::parse("shots-window mac mac-window, .mac\n").unwrap();
     assert_eq!(
