@@ -15,6 +15,10 @@ private let treeLogger = ShotLog("AccessibilityTree")
 /// request on the calling thread, so the read runs on the main actor, where
 /// SwiftUI evaluates view bodies (a body that is main-actor isolated traps
 /// when evaluated anywhere else).
+///
+/// A window can hold elements of another process, such as the views a system
+/// service draws in it. They are not this window's to read: the full read and
+/// the lookup of one control leave each out, with the elements it holds.
 struct AccessibilityTree: Sendable {
     /// The words' look as the tree gives it: the font's name (whose last part
     /// is the weight), its size in points and the colour as sRGB, 0 to 1.
@@ -79,11 +83,34 @@ struct AccessibilityTree: Sendable {
     static func read(of window: NSWindow, subject: String) throws -> Self {
         let listed = try listedWindow(window, subject: subject)
         var reader = Reader(origin: listed.origin, subject: subject)
-        try reader.add(
-            children: Reader.children(of: listed.element, subject: subject),
-            parent: nil
-        )
+        try reader.add(heldBy: listed.element)
         return Self(nodes: reader.nodes)
+    }
+
+    /// The first enabled control of `role` in `window`, in the order of
+    /// `read`, for which `matches` holds of one of its names: its title,
+    /// its description or the words of its title element; nil when the
+    /// window lists none. The control's `parent` is nil, since the lookup
+    /// lists no other element.
+    ///
+    /// The lookup reads of each element it passes its role, the elements it
+    /// holds and, of one of `role`, its names, and stops at the control: an
+    /// element that refuses anything else, such as its position, fails
+    /// `read` but not the lookup.
+    @MainActor
+    static func control(
+        of window: NSWindow,
+        role: String,
+        subject: String,
+        named matches: (String) -> Bool
+    ) throws -> Node? {
+        let listed = try listedWindow(window, subject: subject)
+        var reader = Reader(origin: listed.origin, subject: subject)
+        return try reader.control(
+            heldBy: listed.element,
+            role: role,
+            named: matches
+        )
     }
 
     struct Reader {
@@ -92,47 +119,170 @@ struct AccessibilityTree: Sendable {
         let subject: String
         var nodes: [Node] = []
 
-        mutating func add(children: [AXUIElement], parent: Int?) throws {
-            for child in children {
+        /// Lists the elements `top` holds, at any depth.
+        mutating func add(heldBy top: AXUIElement) throws {
+            try Self.walk(
+                heldBy: top,
+                under: [],
+                passing: Int?.none,
+                subject: subject
+            ) { element, parents, parent in
                 // An element the tree gives an infinite position has no box
                 // to list, and JSON has no infinity to write one as.
                 // The elements it holds are listed under its parent.
-                if let frame = try Self.frame(of: child), !frame.isFinite {
-                    try add(
-                        children: Self.children(of: child, subject: subject),
-                        parent: parent
-                    )
-                    continue
+                if let frame = try Self.frame(of: element), !frame.isFinite {
+                    return .enter(parent)
                 }
                 let index = nodes.count
-                let node = try node(of: child, parent: parent)
-                nodes.append(node)
-                // The full-screen button holds the view of its menu, which
-                // the window-button service draws. That service answers for
-                // the view's elements, and before it answers it may ask this
-                // process's main thread, where the read runs: each would then
-                // wait for the other until the API's timeout. The tree lists
-                // each window button and nothing it holds.
-                if node.subrole.map(AccessibilityTree.windowButtons.contains)
-                    == true
-                {
-                    continue
-                }
-                try add(
-                    children: Self.children(of: child, subject: subject),
-                    parent: index
+                let node = try node(
+                    of: element,
+                    under: parents,
+                    parent: parent
                 )
+                nodes.append(node)
+                return Self.isWindowButton(subrole: node.subrole)
+                    ? .leaveHeld : .enter(index)
             }
         }
 
-        private func node(of element: AXUIElement, parent: Int?) throws -> Node
-        {
+        /// The first control under `top` that
+        /// `AccessibilityTree.control(of:role:subject:named:)` looks up.
+        mutating func control(
+            heldBy top: AXUIElement,
+            role wanted: String,
+            named matches: (String) -> Bool
+        ) throws -> Node? {
+            var found: Node?
+            try Self.walk(
+                heldBy: top,
+                under: [],
+                passing: (),
+                subject: subject
+            ) { element, parents, _ in
+                let role = try Self.string(element, kAXRoleAttribute)
+                if role == wanted,
+                    try Self.names(of: element).contains(where: matches),
+                    try Self.enabled(element),
+                    // As in `add`, an infinite position is no box.
+                    try Self.frame(of: element)?.isFinite != false
+                {
+                    found = try node(of: element, under: parents, parent: nil)
+                    return .stop
+                }
+                // Only a button can be a window button.
+                if role == kAXButtonRole,
+                    Self.isWindowButton(
+                        subrole: try Self.string(element, kAXSubroleAttribute)
+                    )
+                {
+                    return .leaveHeld
+                }
+                return .enter(())
+            }
+            return found
+        }
+
+        /// What a walk does after it visits an element.
+        enum Step<Passed> {
+            /// Visits the elements it holds, and passes them `Passed`.
+            case enter(Passed)
+            case leaveHeld
+            case stop
+        }
+
+        /// Visits the elements `element` holds, each before the ones it
+        /// holds, until `visit` stops the walk; true when it did. `visit`
+        /// takes an element, the elements that hold it from the window down,
+        /// and what the visit of the one that holds it passed. A read that
+        /// fails names the element it was made of.
+        @discardableResult
+        private static func walk<Passed>(
+            heldBy element: AXUIElement,
+            under parents: [AXUIElement],
+            passing passed: Passed,
+            subject: String,
+            _ visit: (AXUIElement, [AXUIElement], Passed) throws -> Step<Passed>
+        ) throws -> Bool {
+            let held = try naming(element, under: parents, subject: subject) {
+                try children(of: element, subject: subject)
+            }
+            let path = parents + [element]
+            for child in held {
+                let step = try naming(child, under: path, subject: subject) {
+                    try visit(child, path, passed)
+                }
+                switch step {
+                case .enter(let next):
+                    if try walk(
+                        heldBy: child,
+                        under: path,
+                        passing: next,
+                        subject: subject,
+                        visit
+                    ) {
+                        return true
+                    }
+                case .leaveHeld: continue
+                case .stop: return true
+                }
+            }
+            return false
+        }
+
+        /// What `read` gives. When a read of an attribute fails in it, the
+        /// error names `element`, which `parents` hold.
+        static func naming<Result>(
+            _ element: AXUIElement,
+            under parents: [AXUIElement],
+            subject: String,
+            _ read: () throws -> Result
+        ) throws -> Result {
+            do {
+                return try read()
+            }
+            catch var failure as AccessibilityTree.ReadError.AttributeFailure {
+                failure.element = described(element, under: parents)
+                failure.subject = subject
+                throw failure
+            }
+        }
+
+        /// The full-screen button holds the view of its menu, which the
+        /// window-button service draws. That service answers for the view's
+        /// elements, and before it answers it may ask this process's main
+        /// thread, where the read runs: each would then wait for the other
+        /// until the API's timeout. A walk enters no window button.
+        private static func isWindowButton(subrole: String?) -> Bool {
+            subrole.map(AccessibilityTree.windowButtons.contains) == true
+        }
+
+        /// The names an element goes by, which a lookup matches.
+        private static func names(of element: AXUIElement) throws -> [String] {
+            [
+                try string(element, kAXTitleAttribute),
+                try string(element, kAXDescriptionAttribute),
+                try titleElementWords(of: element),
+            ]
+            .compactMap { $0 }
+        }
+
+        /// An element with no enabled attribute, such as a group, cannot be
+        /// turned off, and VoiceOver reads it as enabled.
+        private static func enabled(_ element: AXUIElement) throws -> Bool {
+            try bool(element, kAXEnabledAttribute) ?? true
+        }
+
+        private func node(
+            of element: AXUIElement,
+            under parents: [AXUIElement],
+            parent: Int?
+        ) throws -> Node {
             guard let frame = try Self.frame(of: element),
                 let role = try Self.string(element, kAXRoleAttribute)
             else {
                 throw AccessibilityTree.ReadError.noFrameOrRole(
                     subject,
-                    element: Self.described(element)
+                    element: Self.described(element, under: parents)
                 )
             }
             let value = try Self.value(element)
@@ -161,24 +311,17 @@ struct AccessibilityTree: Sendable {
                 y: frame.minY - origin.y,
                 width: frame.width,
                 height: frame.height,
-                // An element with no enabled attribute, such as a group,
-                // cannot be turned off, and VoiceOver reads it as enabled.
-                enabled: try Self.bool(element, kAXEnabledAttribute) ?? true,
+                enabled: try Self.enabled(element),
                 selected: try Self.bool(element, kAXSelectedAttribute),
                 focused: try Self.bool(element, kAXFocusedAttribute),
                 style: try Self.style(
                     of: element,
                     role: role,
-                    words: words,
-                    subject: subject
+                    words: words
                 ),
                 parent: parent,
                 wordsBox:
-                    try Self.wordsBox(
-                        of: element,
-                        words: words,
-                        subject: subject
-                    )
+                    try Self.wordsBox(of: element, words: words)
                     .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
             )
         }
@@ -290,8 +433,7 @@ struct AccessibilityTree: Sendable {
         private static func style(
             of element: AXUIElement,
             role: String,
-            words: String?,
-            subject: String
+            words: String?
         ) throws -> TextStyle? {
             let attributed =
                 role == kAXHeadingRole
@@ -300,8 +442,7 @@ struct AccessibilityTree: Sendable {
                     of: element,
                     attribute:
                         kAXAttributedStringForRangeParameterizedAttribute,
-                    words: words,
-                    subject: subject
+                    words: words
                 )
             guard
                 let text = attributed as? NSAttributedString,
@@ -347,13 +488,23 @@ extension AccessibilityTree.Reader {
     {
         guard
             let named = try attribute(element, kAXTitleUIElementAttribute),
-            CFGetTypeID(named) == AXUIElementGetTypeID(),
-            let words = try string(
-                unsafeDowncast(named, to: AXUIElement.self),
-                kAXValueAttribute
-            )
+            CFGetTypeID(named) == AXUIElementGetTypeID()
         else { return nil }
-        return words.hasSuffix(":") ? String(words.dropLast()) : words
+        do {
+            guard
+                let words = try string(
+                    unsafeDowncast(named, to: AXUIElement.self),
+                    kAXValueAttribute
+                )
+            else { return nil }
+            return words.hasSuffix(":") ? String(words.dropLast()) : words
+        }
+        catch var failure as AccessibilityTree.ReadError.AttributeFailure {
+            // The error names the element the label titles, so it says that
+            // the failed value is the label's.
+            failure.attribute = "the value of the title element"
+            throw failure
+        }
     }
 
     /// What the tree gives under the parameterized `attribute` for the whole
@@ -362,14 +513,12 @@ extension AccessibilityTree.Reader {
     fileprivate static func wholeRange(
         of element: AXUIElement,
         attribute: String,
-        words: String?,
-        subject: String
+        words: String?
     ) throws -> CFTypeRef? {
         guard let words else { return nil }
         var range = CFRange(location: 0, length: words.utf16.count)
         guard let rangeValue = AXValueCreate(.cfRange, &range) else {
-            throw AccessibilityTree.ReadError.attributeFailed(
-                subject,
+            throw AccessibilityTree.ReadError.AttributeFailure(
                 element: described(element),
                 attribute: attribute,
                 status: AXError.illegalArgument.rawValue
@@ -396,8 +545,7 @@ extension AccessibilityTree.Reader {
             )
             return nil
         default:
-            throw AccessibilityTree.ReadError.attributeFailed(
-                subject,
+            throw AccessibilityTree.ReadError.AttributeFailure(
                 element: described(element),
                 attribute: attribute,
                 status: status.rawValue
@@ -409,15 +557,13 @@ extension AccessibilityTree.Reader {
     /// in the tree's coordinates.
     fileprivate static func wordsBox(
         of element: AXUIElement,
-        words: String?,
-        subject: String
+        words: String?
     ) throws -> CGRect? {
         guard
             let bounds = try wholeRange(
                 of: element,
                 attribute: kAXBoundsForRangeParameterizedAttribute,
-                words: words,
-                subject: subject
+                words: words
             )
         else { return nil }
         var box = CGRect.zero
@@ -428,8 +574,7 @@ extension AccessibilityTree.Reader {
                 &box
             ), box.isFinite
         else {
-            throw AccessibilityTree.ReadError.attributeFailed(
-                subject,
+            throw AccessibilityTree.ReadError.AttributeFailure(
                 element: described(element),
                 attribute: kAXBoundsForRangeParameterizedAttribute,
                 status: AXError.failure.rawValue
@@ -453,12 +598,6 @@ extension AccessibilityTree {
         case unavailable(String, Int32)
         case listsNoWindow(String)
         case windowNotListed(String, wanted: CGRect, listed: [CGRect])
-        case attributeFailed(
-            String,
-            element: String,
-            attribute: String,
-            status: Int32
-        )
         case noFrameOrRole(String, element: String)
         case scrollAreaWithNoScrollView(
             String,
@@ -466,16 +605,21 @@ extension AccessibilityTree {
             scrollViews: [CGRect]
         )
 
-        /// A failed read of one attribute, which the reader of a tree knows
-        /// nothing more of than the element.
+        /// A failed read of one attribute.
         struct AttributeFailure: Error, CustomStringConvertible {
-            let element: String
-            let attribute: String
+            /// The element, as far as it says what it is; a walk adds the
+            /// elements that hold it.
+            var element: String
+            var attribute: String
             let status: Int32
+            /// What the walk that reached the element read its window for.
+            var subject: String?
 
             var description: String {
                 "the accessibility API failed to give \(attribute) of "
-                    + "\(element) (error \(status))"
+                    + "\(element)"
+                    + (subject.map { " in \($0)'s window" } ?? "")
+                    + " (error \(status))"
                     + (status == AXError.cannotComplete.rawValue
                         ? ": the element's process gave no answer within "
                             + "the API's messaging timeout" : "")
@@ -496,14 +640,6 @@ extension AccessibilityTree {
                 "the accessibility tree lists no window with the identifier "
                     + "of \(subject)'s window, at \(wanted); it lists windows "
                     + "at \(listed)"
-            case .attributeFailed(
-                let subject,
-                let element,
-                let attribute,
-                let status
-            ):
-                "the accessibility API failed to give \(attribute) of "
-                    + "\(element) in \(subject)'s window (error \(status))"
             case .noFrameOrRole(let subject, let element):
                 "the accessibility tree gives no frame or no role for "
                     + "\(element) in \(subject)'s window"
@@ -528,15 +664,29 @@ extension AccessibilityTree.Reader {
     /// its content first and its title bar's buttons, toolbar and title
     /// after it, and reads them title bar first. An element that has
     /// neither list holds nothing; any other failure to read one throws.
+    /// An element of another process is left out (`ofThisProcess`).
     static func children(
         of element: AXUIElement,
         subject: String
     ) throws -> [AXUIElement] {
         let navigation = NSAccessibility.Attribute
             .childrenInNavigationOrderAttribute.rawValue
-        return try elementList(element, navigation, subject: subject)
+        let held =
+            try elementList(element, navigation, subject: subject)
             ?? elementList(element, kAXChildrenAttribute, subject: subject)
             ?? []
+        return ofThisProcess(held)
+    }
+
+    /// `elements` without those of another process. An element gives its
+    /// process without asking that process; one that gives none stays, for
+    /// its reads to say what is wrong with it.
+    static func ofThisProcess(_ elements: [AXUIElement]) -> [AXUIElement] {
+        elements.filter { element in
+            var process: pid_t = 0
+            return AXUIElementGetPid(element, &process) != .success
+                || process == getpid()
+        }
     }
 
     /// The elements `element`'s attribute `name` lists, or nil when the
@@ -561,19 +711,23 @@ extension AccessibilityTree.Reader {
         default:
             break
         }
-        throw AccessibilityTree.ReadError.attributeFailed(
-            subject,
+        throw AccessibilityTree.ReadError.AttributeFailure(
             element: described(element),
             attribute: name,
-            status: status.rawValue
+            status: status.rawValue,
+            subject: subject
         )
     }
 
-    /// The element as an error names it: its role and its box, each as far
-    /// as the element gives it. It reads them itself, since a failed read is
-    /// what it may be naming.
-    fileprivate static func described(_ element: AXUIElement) -> String {
-        func read(_ name: String) -> CFTypeRef? {
+    /// The element as an error names it: its role, subrole, title or
+    /// description and position, each as far as the element gives it, and the
+    /// roles of `parents`, which hold it, from the window down. It reads them
+    /// itself, since a failed read is what it may be naming.
+    static func described(
+        _ element: AXUIElement,
+        under parents: [AXUIElement] = []
+    ) -> String {
+        func read(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
             var result: CFTypeRef?
             let status = AXUIElementCopyAttributeValue(
                 element,
@@ -582,17 +736,36 @@ extension AccessibilityTree.Reader {
             )
             return status == .success ? result : nil
         }
-        let role = read(kAXRoleAttribute) as? String ?? "an element"
+        func text(_ element: AXUIElement, _ name: String) -> String? {
+            (read(element, name) as? String).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        func role(_ element: AXUIElement) -> String {
+            text(element, kAXRoleAttribute) ?? "an element"
+        }
+        var words = role(element)
+        if let subrole = text(element, kAXSubroleAttribute) {
+            words += " (\(subrole))"
+        }
+        if let name = text(element, kAXTitleAttribute)
+            ?? text(element, kAXDescriptionAttribute)
+        {
+            words += " \"\(name)\""
+        }
         var point = CGPoint.zero
-        guard let position = read(kAXPositionAttribute),
+        if let position = read(element, kAXPositionAttribute),
             CFGetTypeID(position) == AXValueGetTypeID(),
             AXValueGetValue(
                 unsafeDowncast(position, to: AXValue.self),
                 .cgPoint,
                 &point
             )
-        else { return role }
-        return "\(role) at \(point)"
+        {
+            words += " at \(point)"
+        }
+        if !parents.isEmpty {
+            words += " under " + parents.map(role).joined(separator: " > ")
+        }
+        return words
     }
 }
 
