@@ -671,6 +671,31 @@ fn blocks_picture(blocks: &[(u32, u32)]) -> Picture {
     }
 }
 
+const GREY: [u8; 4] = [40, 40, 40, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+/// A picture of 64 pt square, one pixel to the point, in <background>, with
+/// an 8 pt square in <mark> in the middle of each grid cell of <marks>: what a
+/// text of `cells_list` draws there.
+fn marks_picture(background: [u8; 4], mark: [u8; 4], marks: &[(u32, u32)]) -> Picture {
+    let pixels = (0..64 * 64)
+        .flat_map(|at| {
+            let (x, y) = (at % 64, at / 64);
+            let middle = |pixel: u32| (4..12).contains(&(pixel % 16));
+            if marks.contains(&(x / 16, y / 16)) && middle(x) && middle(y) {
+                mark
+            } else {
+                background
+            }
+        })
+        .collect();
+    Picture {
+        width: 64,
+        height: 64,
+        pixels,
+    }
+}
+
 /// The element list of a 64 pt square screen with a text at each grid cell of
 /// <texts>.
 fn cells_list(texts: &[(u32, u32)]) -> ElementList {
@@ -925,17 +950,26 @@ fn pixels_that_stayed_in_place_are_held_when_the_texts_around_them_moved() {
 }
 
 /// Whether a moved element of the branch's pair is new: a board with three
-/// texts, a base that draws each of them one cell low, and a branch whose
+/// texts, a base that has each of them one cell low, and a branch whose
 /// first two texts are where the board has them and whose third is at
-/// <third>. The base draws a block at (2, 2), and the branch draws one at
-/// <block>.
-fn a_move_is_new(third: (u32, u32), block: (u32, u32)) -> bool {
-    let board = || (blocks_picture(&[]), &[(0, 0), (0, 1), (2, 1)][..]);
+/// <third>. The third text draws its mark in its cell on the board, at (2, 2)
+/// in the base, and at <mark> in the branch. The result is whether the
+/// branch's pair has a moved element, and whether one is new.
+fn a_move_is_new(third: (u32, u32), mark: (u32, u32)) -> (bool, bool) {
+    let board = || {
+        (
+            marks_picture(GREY, WHITE, &[(2, 1)]),
+            &[(0, 0), (0, 1), (2, 1)][..],
+        )
+    };
     let dir = tempfile::tempdir().unwrap();
     let report = base_report(
         dir.path(),
         board(),
-        (blocks_picture(&[(2, 2)]), &[(0, 1), (0, 2), (2, 2)]),
+        (
+            marks_picture(GREY, WHITE, &[(2, 2)]),
+            &[(0, 1), (0, 2), (2, 2)],
+        ),
     );
     let shot = [(0, 0), (0, 1), third];
     let pair = judged(
@@ -943,45 +977,48 @@ fn a_move_is_new(third: (u32, u32), block: (u32, u32)) -> bool {
         &report,
         board(),
         "board",
-        (blocks_picture(&[block]), &shot),
+        (marks_picture(GREY, WHITE, &[mark]), &shot),
     );
     let moved = |w: &Warning| matches!(w, Warning::Moved { .. });
-    assert!(pair.analysis.warnings.iter().any(moved));
-    pair.new_warnings().any(moved)
+    (
+        pair.analysis.warnings.iter().any(moved),
+        pair.new_warnings().any(moved),
+    )
 }
 
 #[test]
 fn an_element_that_stayed_in_the_window_has_no_new_move_when_the_others_moved_back() {
-    assert!(!a_move_is_new((2, 2), (2, 2)));
+    assert_eq!(a_move_is_new((2, 2), (2, 2)), (true, false));
 }
 
 #[test]
 fn an_element_that_moved_in_the_window_away_from_the_board_has_a_new_move() {
-    assert!(a_move_is_new((2, 3), (2, 3)));
+    assert_eq!(a_move_is_new((2, 3), (2, 3)), (true, true));
 }
 
 #[test]
-fn an_element_that_moved_under_pixels_that_did_not_change_has_no_new_move() {
-    // The element's box moves and the picture stays, as for one under a sheet.
-    assert!(!a_move_is_new((2, 3), (2, 2)));
+fn an_element_whose_box_moved_off_its_unchanged_drawing_has_no_new_move() {
+    // The element's box moves and its mark stays, as for one under a sheet:
+    // its new box draws nothing.
+    assert!(!a_move_is_new((2, 3), (2, 2)).1);
 }
 
-/// The warnings of a screen with three texts, whose shot draws white where
-/// the board draws grey and has the third text a cell lower, with the system's
-/// material in <materials>.
+/// The warnings of a screen with three texts, whose shot draws in grey on
+/// white what the board draws in white on grey and has the third text a cell
+/// lower, with the system's material in <materials>.
 fn warnings_with_material(materials: Vec<crate::shots::Bounds>) -> Vec<Warning> {
-    let every_cell: Vec<(u32, u32)> = (0..16).map(|at| (at % 4, at / 4)).collect();
-    let mut list = cells_list(&[(0, 0), (0, 1), (2, 2)]);
+    let (board, shot) = ([(0, 0), (0, 1), (2, 1)], [(0, 0), (0, 1), (2, 2)]);
+    let mut list = cells_list(&shot);
     list.materials = materials;
     let shot = Shot {
         list,
-        picture: blocks_picture(&every_cell),
+        picture: marks_picture(WHITE, GREY, &shot),
     };
     compare_pair(
         &name("ios.welcome.a"),
         Drawn {
-            list: cells_list(&[(0, 0), (0, 1), (2, 1)]),
-            picture: blocks_picture(&[]),
+            list: cells_list(&board),
+            picture: marks_picture(GREY, WHITE, &board),
             png: "board.png".into(),
             hash: "board".to_string(),
         },

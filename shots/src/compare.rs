@@ -8,6 +8,7 @@ pub(crate) mod colour;
 mod components;
 mod corners;
 pub(crate) mod geometry;
+mod ink;
 pub(crate) mod normalize;
 pub(crate) mod regions;
 mod window;
@@ -23,6 +24,10 @@ use std::collections::BTreeSet;
 
 /// A box edge may differ by this many points before it warns.
 pub(crate) const EDGE_TOLERANCE: f64 = 2.0;
+/// An edge of what an element draws may differ by this many points before it
+/// warns. Drawings that agree by eye agree within 0.7 pt, and every
+/// difference past 1.5 pt that the reviews of iPhone shots measured was real.
+pub(crate) const INK_TOLERANCE: f64 = 1.5;
 /// A font size may differ by this many points before it warns.
 pub(crate) const FONT_SIZE_TOLERANCE: f64 = 0.5;
 /// A CIEDE2000 difference past this warns.
@@ -30,10 +35,10 @@ pub(crate) const DELTA_E_TOLERANCE: f64 = 3.0;
 /// The side of a cell of the region grid, in points.
 pub(crate) const REGION_CELL: f64 = 16.0;
 
-/// <length>, or none when it is within [`EDGE_TOLERANCE`]: an edge's move or
-/// a box's growth as a warning gives it.
+/// <length>, or none when it is within [`INK_TOLERANCE`]: a drawn edge's move
+/// or a drawing's growth as a warning gives it.
 pub(crate) fn past_tolerance(length: f64) -> f64 {
-    if length.abs() > EDGE_TOLERANCE {
+    if length.abs() > INK_TOLERANCE {
         length
     } else {
         0.0
@@ -44,6 +49,7 @@ pub(crate) fn past_tolerance(length: f64) -> f64 {
 pub(crate) fn tolerances() -> Vec<String> {
     vec![
         format!("box edges {EDGE_TOLERANCE} pt"),
+        format!("drawn edges {INK_TOLERANCE} pt"),
         format!("font size {FONT_SIZE_TOLERANCE} pt"),
         format!("colour ΔE {DELTA_E_TOLERANCE}"),
         format!(
@@ -530,8 +536,9 @@ fn window_of(
         .flatten()
 }
 
-/// Each pair's move and the geometry warnings of the pairs, with the slack
-/// the platform's text layout takes.
+/// Each pair's move and the geometry warnings of the pairs, from what each
+/// draws ([`geometry::drawn_places`]), with the slack the platform's text
+/// layout takes.
 fn geometry_of(
     platform: Platform,
     board: &Side,
@@ -543,9 +550,9 @@ fn geometry_of(
         .glyph_advance_pixels
         .map_or(0.0, |pixels| pixels / shot.scale)
         + allowances.board_font_advance_points.unwrap_or(0.0);
-    geometry::boxes(
-        board.elements,
-        shot.elements,
+    geometry::drawn_places(
+        board,
+        shot,
         pairs,
         glyph_slack,
         allowances.board_font_advance_points.is_some(),

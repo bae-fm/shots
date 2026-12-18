@@ -9,7 +9,7 @@ use super::components::components;
 use super::geometry::Move;
 use super::normalize::entries;
 use super::window::Window;
-use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
+use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Element, Picture, Role};
 use serde::{Deserialize, Serialize};
 
@@ -658,7 +658,7 @@ pub(super) fn regions(
     // A cell whose content moved with a group by no more than the tolerance
     // is no difference, as such a move of an element is no warning; another
     // difference beside it stays its own.
-    let within = |(dx, dy): &(f64, f64)| dx.abs() <= EDGE_TOLERANCE && dy.abs() <= EDGE_TOLERANCE;
+    let within = |(dx, dy): &(f64, f64)| past_tolerance(*dx) == 0.0 && past_tolerance(*dy) == 0.0;
     let small: Vec<Placement> = placement
         .groups
         .iter()

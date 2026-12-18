@@ -452,11 +452,11 @@ fn content_of_no_element_that_moved_with_a_group_is_a_region_with_its_move() {
 
 #[test]
 fn content_that_moved_with_a_group_within_the_tolerance_is_no_region() {
-    // Every square moves 2 pt right, the element's and one no element names.
+    // Every square moves 1 pt right, the element's and one no element names.
     let board = picture(64, 64, &[(20, 20, 8), (44, 20, 8)]);
-    let shot = picture(64, 64, &[(22, 20, 8), (46, 20, 8)]);
+    let shot = picture(64, 64, &[(21, 20, 8), (45, 20, 8)]);
     let board = side(&[], &board, 1.0);
-    let placement = measured(&board, SQUARE_AT_16, (0.0, 0.0), (2.0, 0.0));
+    let placement = measured(&board, SQUARE_AT_16, (0.0, 0.0), (1.0, 0.0));
     let found = regions(&board, &side(&[], &shot, 1.0), &placement, None);
     assert!(found.is_empty(), "{found:?}");
 }

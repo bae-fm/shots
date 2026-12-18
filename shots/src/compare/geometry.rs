@@ -1,14 +1,18 @@
-//! Geometry: where the pairs are in their frames, and how their text is set.
-//! Each side's frame is its picture, so the checker measures each element
-//! against the board's: it names each element that moved with its own move,
-//! and no element that stayed, whatever share of the elements moved.
+//! Geometry: where the pairs draw in their frames, and how their text is set.
+//! Each side's frame is its picture, so the checker measures what each element
+//! draws against what the board's draws: it names each element that moved
+//! with its own move, and no element that stayed, whatever share of the
+//! elements moved. A box is a touch area or a layout slot as often as it is
+//! the drawing, so two boxes around one drawing say nothing.
 
+use super::ink::{self, Inked};
 use super::normalize::Entry;
-use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, Warning, past_tolerance};
+use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use crate::shots::{Bounds, Element, Role};
 
 /// Where the shot draws a matched element, against the board: its box on
-/// each side, and how far right and down of the board's box the shot draws it.
+/// each side, and how far right and down of what the board draws there the
+/// shot draws it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Move {
     pub(crate) board: Bounds,
@@ -18,12 +22,13 @@ pub(crate) struct Move {
     /// The move its moved warning gives: past the tolerance, or none.
     pub(crate) by: (f64, f64),
     /// The move as measured, within the tolerance too: the shift both edges
-    /// of an axis share, on each axis that says where the element is.
+    /// of the drawing share, on each axis.
     pub(crate) shift: (f64, f64),
 }
 
-/// The part of the shift of a box's axis that both its edges share, however
-/// little: a box that grew on one side or about its middle has none.
+/// The part of the shift of an axis of a drawing that both its edges share,
+/// however little: a drawing that grew on one side or about its middle has
+/// none.
 fn shared_shift(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64) -> f64 {
     let start = shot_start - board_start;
     let end = (shot_start + shot_len) - (board_start + board_len);
@@ -34,32 +39,26 @@ fn shared_shift(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64
     }
 }
 
-/// Whether two text boxes have the same width within the tolerance and
-/// <slack> points more.
-fn widths_agree(board: &Bounds, shot: &Bounds, slack: f64) -> bool {
-    (shot.width - board.width).abs() <= EDGE_TOLERANCE + slack
-}
-
-/// How one axis of a box differs: the shift of its start, and how much longer
-/// it is.
+/// How one axis of a drawing differs: the shift of its start, and how much
+/// longer it is.
 struct Axis {
     shift: f64,
     grow: f64,
 }
 
 impl Axis {
-    /// All of the box: each edge may move by the tolerance.
+    /// Both ends of the drawing: each edge may move by the tolerance.
     fn edges(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64) -> Option<Self> {
         let start = shot_start - board_start;
         let end = (shot_start + shot_len) - (board_start + board_len);
-        if start.abs() <= EDGE_TOLERANCE && end.abs() <= EDGE_TOLERANCE {
+        if start.abs() <= INK_TOLERANCE && end.abs() <= INK_TOLERANCE {
             return None;
         }
         let grow = end - start;
         let common = shared_shift(board_start, board_len, shot_start, shot_len);
         // An edge past the tolerance that neither a size change nor a shared
         // shift explains is read as a shift.
-        let shift = if grow.abs() <= EDGE_TOLERANCE && common.abs() <= EDGE_TOLERANCE {
+        let shift = if grow.abs() <= INK_TOLERANCE && common.abs() <= INK_TOLERANCE {
             if start.abs() >= end.abs() { start } else { end }
         } else {
             common
@@ -71,49 +70,18 @@ impl Axis {
     /// <width> left out.
     fn within(self, width: f64, place: f64) -> Self {
         Self {
-            shift: if self.shift.abs() <= EDGE_TOLERANCE + place {
+            shift: if self.shift.abs() <= INK_TOLERANCE + place {
                 0.0
             } else {
                 self.shift
             },
-            grow: if self.grow.abs() <= EDGE_TOLERANCE + width {
+            grow: if self.grow.abs() <= INK_TOLERANCE + width {
                 0.0
             } else {
                 self.grow
             },
         }
     }
-
-    /// A text's start and its length.
-    fn start_and_length(
-        board_start: f64,
-        board_len: f64,
-        shot_start: f64,
-        shot_len: f64,
-    ) -> Option<Self> {
-        let shift = shot_start - board_start;
-        let grow = shot_len - board_len;
-        (shift.abs() > EDGE_TOLERANCE || grow.abs() > EDGE_TOLERANCE)
-            .then_some(Self { shift, grow })
-    }
-}
-
-/// Whether a pair of images is a symbol the Mac boxes by the glyph it draws:
-/// no larger than the board's box, which is as high as the line the symbol
-/// sits in. The glyph's place in that box is the platform's, so the sides
-/// share only that the glyph lies inside the box.
-fn is_glyph_in_box(kind: Role, board: &Bounds, shot: &Bounds) -> bool {
-    kind == Role::Image
-        && shot.width <= board.width + EDGE_TOLERANCE
-        && shot.height <= board.height + EDGE_TOLERANCE
-}
-
-/// Whether `shot` lies inside `board`, each edge within the tolerance.
-fn lies_inside(board: &Bounds, shot: &Bounds) -> bool {
-    shot.x >= board.x - EDGE_TOLERANCE
-        && shot.y >= board.y - EDGE_TOLERANCE
-        && shot.x + shot.width <= board.x + board.width + EDGE_TOLERANCE
-        && shot.y + shot.height <= board.y + board.height + EDGE_TOLERANCE
 }
 
 /// Whether the text <board> or its pair <shot> is set on more than one line:
@@ -127,14 +95,18 @@ fn has_several_lines(board: &Element, shot: &Element) -> bool {
     })
 }
 
-/// The glyphs of the labels of <pairs> that start at or left of the left edge
-/// of <at>, a box of <board>, and share most of its height: its own label and
-/// those before it on its line.
-fn glyphs_up_to(board: &[Element], pairs: &[(Entry, Entry)], at: &Bounds) -> usize {
+/// The glyphs of the labels of <pairs> other than <entry>'s that start at or
+/// left of the left edge of <entry>'s box in <board> and share most of its
+/// height: those before it on its line.
+fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> usize {
+    let at = entry.bounds(board);
     pairs
         .iter()
         .map(|(other, _)| other)
         .filter(|other| {
+            if other.index == entry.index {
+                return false;
+            }
             let there = other.bounds(board);
             let shared = (at.y + at.height).min(there.y + there.height) - at.y.max(there.y);
             there.x <= at.x && shared > at.height.min(there.height) / 2.0
@@ -143,100 +115,128 @@ fn glyphs_up_to(board: &[Element], pairs: &[(Entry, Entry)], at: &Bounds) -> usi
         .sum()
 }
 
-/// Whether `shot` is a container of the board's text box: wider, and holding
-/// it on every side, each edge within the tolerance, with its middle height
-/// the board's within the tolerance.
-fn spans_container(board: &Bounds, shot: &Bounds) -> bool {
-    let middle = |b: &Bounds| b.y + b.height / 2.0;
-    lies_inside(shot, board)
-        && shot.width > board.width + EDGE_TOLERANCE
-        && (middle(shot) - middle(board)).abs() <= EDGE_TOLERANCE
+/// The pictures of <board> and <shot> as the ink measure reads them, each
+/// with the areas that either side hides ([`ink::hidden`]) left out: a hidden
+/// area hides the same part of the drawing on both sides.
+fn inked<'a>(board: &'a Side<'a>, shot: &'a Side<'a>) -> (Inked<'a>, Inked<'a>) {
+    let hidden: Vec<Bounds> = ink::hidden(board).chain(ink::hidden(shot)).collect();
+    (Inked::new(board, &hidden), Inked::new(shot, &hidden))
 }
 
-/// Each pair's move, and the geometry warnings of the pairs.
+/// The span of one axis in which a side measures a pair's drawing, as start
+/// and length, from its own box's span <own> and the other side's <other>.
+/// Where one span holds the other, within the box tolerance, it is the union
+/// of the two, the same on both sides: a box may be smaller than what it
+/// draws, as a slider's box of its track is smaller than its knob, or hold a
+/// text that the other side's box hugs, aligned to either end. Where neither
+/// holds the other, the element moved, and the span is the side's own, grown
+/// about its middle to the other's length: the gap between the two boxes holds
+/// other elements.
+fn measured_span(own: (f64, f64), other: (f64, f64)) -> (f64, f64) {
+    let end = |span: (f64, f64)| span.0 + span.1;
+    let holds = |outer: (f64, f64), inner: (f64, f64)| {
+        outer.0 <= inner.0 + EDGE_TOLERANCE && end(outer) >= end(inner) - EDGE_TOLERANCE
+    };
+    if holds(own, other) || holds(other, own) {
+        let start = own.0.min(other.0);
+        (start, end(own).max(end(other)) - start)
+    } else {
+        let grow = (other.1 - own.1).max(0.0) / 2.0;
+        (own.0 - grow, own.1 + 2.0 * grow)
+    }
+}
+
+/// The area of one side in which a pair's drawing is measured, from the
+/// side's box <own> and the other side's <other> ([`measured_span`]).
+fn measured_area(own: Bounds, other: Bounds) -> Bounds {
+    let (x, width) = measured_span((own.x, own.width), (other.x, other.width));
+    let (y, height) = measured_span((own.y, own.height), (other.y, other.height));
+    Bounds {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+/// Each pair's move and the moved and resized warnings of the pairs, from
+/// what each draws: its ink ([`Inked::ink`]) on each side, measured in an
+/// area of its two boxes ([`measured_area`]). A pair that
+/// draws nothing on a side has no move and warns of no place or size: the
+/// colour and region checks speak for a drawing that one side lacks, and a
+/// note names the pair.
+///
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
 /// each glyph that sets them: a width by the glyphs of its label, a place by
-/// the glyphs of the labels before it on its line and its own. It holds for
+/// the glyphs of the labels before it on its line. Its own glyphs move one of
+/// its edges, or both apart, so they move no part of it that both edges
+/// share. It holds for
 /// every element with a label, a text and a control alike (a chip's width and
 /// place come from its label), also for a control that no label sizes, which
 /// the checker cannot tell from a chip.
 ///
 /// When `wraps_by_font` (the board's font differs from the shot's, so
 /// `glyph_slack` is the font's), a text of several lines on either side may
-/// wrap at another word, so its height is not compared: no board or app change
-/// closes a line count that the two fonts set apart.
-pub(crate) fn boxes(
-    board: &[Element],
-    shot: &[Element],
+/// wrap at another word, so its size is not compared: no board or app change
+/// closes a line count or a line length that the two fonts set apart.
+pub(crate) fn drawn_places(
+    board: &Side,
+    shot: &Side,
     pairs: &[(Entry, Entry)],
     glyph_slack: f64,
     wraps_by_font: bool,
 ) -> (Vec<Move>, Vec<Warning>) {
+    let (board_ink, shot_ink) = inked(board, shot);
     let (mut moves, mut warnings) = (Vec::new(), Vec::new());
     for (b, s) in pairs {
-        let (from, to) = (b.bounds(board), &shot[s.index]);
-        let to_bounds = to.bounds;
-        let width_slack = glyph_slack * b.words.chars().count() as f64;
-        let place_slack = glyph_slack * glyphs_up_to(board, pairs, &from) as f64;
-        // How far the element moved, on each axis that says where it is.
-        let mut shift = (0.0, 0.0);
-        let (horizontal, vertical) = if b.kind == Role::Text {
-            let same_width = widths_agree(&from, &to_bounds, width_slack);
-            let in_container = spans_container(&from, &to_bounds);
-            if same_width {
-                shift.0 = shared_shift(from.x, from.width, to_bounds.x, to_bounds.width);
+        let (board_box, shot_box) = (b.bounds(board.elements), s.bounds(shot.elements));
+        let (from, to) = match (
+            board_ink.ink(measured_area(board_box, shot_box)),
+            shot_ink.ink(measured_area(shot_box, board_box)),
+        ) {
+            (Some(from), Some(to)) => (from, to),
+            (from, to) => {
+                crate::log::note(format_args!(
+                    "place and size of {:?} “{}” not compared: {} in its area",
+                    b.kind,
+                    b.words,
+                    match (from, to) {
+                        (None, None) => "neither side draws",
+                        (None, Some(_)) => "the board draws nothing",
+                        _ => "the shot draws nothing",
+                    }
+                ));
+                continue;
             }
-            if !in_container {
-                shift.1 = shared_shift(from.y, from.height, to_bounds.y, to_bounds.height);
-            }
-            // A platform's text box may span its container, so its left edge
-            // and width say something only where the two widths agree.
-            (
-                same_width
-                    .then(|| {
-                        Axis::start_and_length(from.x, from.width, to_bounds.x, to_bounds.width)
-                    })
-                    .flatten()
-                    .map(|axis| axis.within(width_slack, place_slack)),
-                // A text box that spans its container, as the Mac's window
-                // title spans its bar, holds the board's box and shares its
-                // middle height: the text sits where the board draws it.
-                (!in_container)
-                    .then(|| {
-                        Axis::start_and_length(from.y, from.height, to_bounds.y, to_bounds.height)
-                    })
-                    .flatten()
-                    .map(|axis| {
-                        if wraps_by_font && has_several_lines(&board[b.index], to) {
-                            Axis { grow: 0.0, ..axis }
-                        } else {
-                            axis
-                        }
-                    }),
-            )
-        } else if is_glyph_in_box(b.kind, &from, &to_bounds) && lies_inside(&from, &to_bounds) {
-            (None, None)
-        } else {
-            shift = (
-                shared_shift(from.x, from.width, to_bounds.x, to_bounds.width),
-                shared_shift(from.y, from.height, to_bounds.y, to_bounds.height),
-            );
-            (
-                Axis::edges(from.x, from.width, to_bounds.x, to_bounds.width)
-                    .map(|axis| axis.within(width_slack, place_slack)),
-                Axis::edges(from.y, from.height, to_bounds.y, to_bounds.height),
-            )
         };
+        let width_slack = glyph_slack * b.words.chars().count() as f64;
+        let place_slack = glyph_slack * glyphs_before(board.elements, pairs, b) as f64;
+        let rewraps = b.kind == Role::Text
+            && wraps_by_font
+            && has_several_lines(&board.elements[b.index], &shot.elements[s.index]);
+        let sized = |axis: Axis| {
+            if rewraps {
+                Axis { grow: 0.0, ..axis }
+            } else {
+                axis
+            }
+        };
+        let horizontal = Axis::edges(from.x, from.width, to.x, to.width)
+            .map(|axis| sized(axis).within(width_slack, place_slack));
+        let vertical = Axis::edges(from.y, from.height, to.y, to.height).map(sized);
         let moved = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.shift));
         let grown = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.grow));
         let (dx, dy) = (moved(&horizontal), moved(&vertical));
         moves.push(Move {
-            board: from,
-            shot: to_bounds,
+            board: board_box,
+            shot: shot_box,
             shot_index: s.index,
             by: (dx, dy),
-            shift,
+            shift: (
+                shared_shift(from.x, from.width, to.x, to.width),
+                shared_shift(from.y, from.height, to.y, to.height),
+            ),
         });
         if dx != 0.0 || dy != 0.0 {
             warnings.push(Warning::Moved {

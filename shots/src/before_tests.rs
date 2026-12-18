@@ -521,8 +521,11 @@ fn a_measured_warning_holds_while_it_is_no_farther_from_the_board_than_the_befor
         before.against("s", &[], &[what(warning)], None) == Against::Held { old_board: false }
     };
     assert!(held(moved("Songs", 0.0, 4.0)), "closer to the board");
-    assert!(held(moved("Songs", 0.0, 12.0)), "within the box tolerance");
-    assert!(!held(moved("Songs", 0.0, 13.0)), "farther");
+    assert!(
+        held(moved("Songs", 0.0, 11.5)),
+        "within the drawn-edge tolerance"
+    );
+    assert!(!held(moved("Songs", 0.0, 12.0)), "farther");
     assert!(!held(moved("Songs", 0.0, -10.0)), "to the other side");
     assert!(!held(moved("Songs", 6.0, 10.0)), "along another axis");
     assert!(!held(moved("Albums", 0.0, 4.0)), "another element");

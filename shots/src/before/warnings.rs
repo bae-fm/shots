@@ -12,7 +12,7 @@
 //! no element, so one before region covers every region inside it.
 
 use crate::compare::colour::{Lab, delta_e};
-use crate::compare::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, FONT_SIZE_TOLERANCE};
+use crate::compare::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE};
 use crate::findings_file::{Element, What};
 
 /// Whether <now>, a signed difference of the shot from the board, is no
@@ -62,8 +62,8 @@ impl What {
                 },
             ) => {
                 element == now
-                    && no_farther(*now_dx, *dx, EDGE_TOLERANCE)
-                    && no_farther(*now_dy, *dy, EDGE_TOLERANCE)
+                    && no_farther(*now_dx, *dx, INK_TOLERANCE)
+                    && no_farther(*now_dy, *dy, INK_TOLERANCE)
             }
             (
                 Self::FontSize {

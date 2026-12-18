@@ -232,16 +232,46 @@ fn an_element_with_no_words_is_described_as_unlabelled() {
     );
 }
 
-fn flat(width: u32, height: u32) -> Picture {
-    Picture {
-        width,
-        height,
-        pixels: [40, 40, 48, 255].repeat((width * height) as usize),
-    }
+/// A picture <width> by <height> points, one pixel to the point, in which each
+/// of <elements> draws its box.
+fn drawn(elements: &[Element], width: f64, height: f64) -> Picture {
+    let boxes: Vec<_> = elements
+        .iter()
+        .map(|e| (e.bounds, ink::tests::WHITE))
+        .collect();
+    ink::tests::painted(width, height, 1.0, &boxes)
 }
 
-/// The sentences of the warnings of four buttons in a column on a flat
-/// picture, whose shot moves button <i> by <moves>(<i>).
+/// The Mac warnings of the lists <board> and <shot>, each element drawing its
+/// box on a picture <width> by <height> points.
+fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) -> Vec<String> {
+    let found = compare(Platform::Android, board, shot, Slots::NONE);
+    let (board_picture, shot_picture) = (drawn(board, width, height), drawn(shot, width, height));
+    warnings(
+        Platform::Mac,
+        &Side {
+            elements: board,
+            picture: &board_picture,
+            scale: 1.0,
+            unshot: &[],
+        },
+        &Side {
+            elements: shot,
+            picture: &shot_picture,
+            scale: 1.0,
+            unshot: &[],
+        },
+        None,
+        &[],
+        &found.pairs,
+    )
+    .iter()
+    .map(Warning::sentence)
+    .collect()
+}
+
+/// The sentences of the warnings of four buttons in a column, each drawing
+/// its box, whose shot moves button <i> by <moves>(<i>).
 fn moved_buttons(moves: impl Fn(usize) -> (f64, f64)) -> Vec<String> {
     let board: Vec<Element> = (0..4)
         .map(|i| {
@@ -266,29 +296,7 @@ fn moved_buttons(moves: impl Fn(usize) -> (f64, f64)) -> Vec<String> {
             e
         })
         .collect();
-    let picture = flat(120, 200);
-    let found = compare(Platform::Android, &board, &shot, Slots::NONE);
-    warnings(
-        Platform::Mac,
-        &Side {
-            elements: &board,
-            picture: &picture,
-            scale: 1.0,
-            unshot: &[],
-        },
-        &Side {
-            elements: &shot,
-            picture: &picture,
-            scale: 1.0,
-            unshot: &[],
-        },
-        None,
-        &[],
-        &found.pairs,
-    )
-    .iter()
-    .map(Warning::sentence)
-    .collect()
+    drawn_warnings(&board, &shot, 120.0, 200.0)
 }
 
 #[test]
@@ -316,7 +324,7 @@ fn elements_that_all_moved_are_each_named_with_their_move() {
 }
 
 #[test]
-fn an_offset_under_the_tolerance_is_not_reported() {
+fn a_move_within_the_tolerance_is_not_reported() {
     let mut board = button("Go");
     board.bounds = crate::shots::Bounds {
         x: 10.0,
@@ -325,31 +333,9 @@ fn an_offset_under_the_tolerance_is_not_reported() {
         height: 30.0,
     };
     let mut shot = board.clone();
-    shot.bounds.x += 2.0;
-    let picture = flat(120, 60);
-    let (board, shot) = ([board], [shot]);
-    let found = compare(Platform::Android, &board, &shot, Slots::NONE);
-    assert!(
-        warnings(
-            Platform::Mac,
-            &Side {
-                elements: &board,
-                picture: &picture,
-                scale: 1.0,
-                unshot: &[]
-            },
-            &Side {
-                elements: &shot,
-                picture: &picture,
-                scale: 1.0,
-                unshot: &[]
-            },
-            None,
-            &[],
-            &found.pairs,
-        )
-        .is_empty()
-    );
+    // One pixel to the point: a move of whole pixels within the tolerance.
+    shot.bounds.x += 1.0;
+    assert!(drawn_warnings(&[board], &[shot], 120.0, 60.0).is_empty());
 }
 
 fn field(words: &str) -> Element {

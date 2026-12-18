@@ -1,23 +1,88 @@
 use super::*;
 use crate::compare::Slots;
 use crate::compare::compare;
+use crate::compare::ink::tests::{WHITE, at, painted};
 use crate::compare::normalize::tests::element;
 use crate::names::Platform;
-use crate::shots::TextStyle;
+use crate::shots::{Picture, TextStyle};
 
 fn boxed(role: Role, words: &str, x: f64, y: f64, width: f64, height: f64) -> Element {
     let mut e = element(role, Some(words), None);
-    e.bounds = Bounds {
-        x,
-        y,
-        width,
-        height,
-    };
+    e.bounds = at(x, y, width, height);
     e
 }
 
-/// Three buttons and the pairs a comparison finds between the lists.
-fn board() -> Vec<Element> {
+/// One side of a comparison: its elements and its picture, in which each
+/// element draws a white rectangle, or nothing.
+struct Drawing {
+    elements: Vec<Element>,
+    picture: Picture,
+}
+
+const SCALE: f64 = 2.0;
+
+impl Drawing {
+    /// <elements>, each drawing the rectangle at its place in <inks>.
+    fn new(elements: Vec<Element>, inks: &[Option<Bounds>]) -> Self {
+        let shapes: Vec<(Bounds, [u8; 3])> =
+            inks.iter().flatten().map(|ink| (*ink, WHITE)).collect();
+        Self {
+            elements,
+            picture: painted(420.0, 320.0, SCALE, &shapes),
+        }
+    }
+
+    /// <elements>, each drawing its own box.
+    fn boxes(elements: Vec<Element>) -> Self {
+        let inks: Vec<Option<Bounds>> = elements.iter().map(|e| Some(e.bounds)).collect();
+        Self::new(elements, &inks)
+    }
+
+    fn side(&self) -> Side<'_> {
+        Side {
+            elements: &self.elements,
+            picture: &self.picture,
+            scale: SCALE,
+            unshot: &[],
+        }
+    }
+}
+
+/// The moves of the pairs of two sides of <platform> and their drawn-place
+/// warnings, with `slack` points of glyph rounding and, with `wraps`, the
+/// board's text in another font.
+fn places_on(
+    platform: Platform,
+    board: &Drawing,
+    shot: &Drawing,
+    slack: f64,
+    wraps: bool,
+) -> (Vec<Move>, Vec<Warning>) {
+    let pairs = compare(platform, &board.elements, &shot.elements, Slots::NONE).pairs;
+    drawn_places(&board.side(), &shot.side(), &pairs, slack, wraps)
+}
+
+/// The drawn-place warnings of two sides of <platform> ([`places_on`]).
+fn warnings_on(
+    platform: Platform,
+    board: &Drawing,
+    shot: &Drawing,
+    slack: f64,
+    wraps: bool,
+) -> Vec<String> {
+    places_on(platform, board, shot, slack, wraps)
+        .1
+        .iter()
+        .map(Warning::sentence)
+        .collect()
+}
+
+fn warnings(board: &Drawing, shot: &Drawing) -> Vec<String> {
+    warnings_on(Platform::Android, board, shot, 0.0, false)
+}
+
+/// Three buttons, each a label drawn inside its box.
+fn buttons() -> Vec<Element> {
     vec![
         boxed(Role::Button, "One", 10.0, 10.0, 100.0, 30.0),
         boxed(Role::Button, "Two", 10.0, 50.0, 100.0, 30.0),
@@ -25,11 +90,22 @@ fn board() -> Vec<Element> {
     ]
 }
 
-fn warnings(board: &[Element], shot: &[Element]) -> Vec<Warning> {
-    let pairs = compare(Platform::Android, board, shot, Slots::NONE).pairs;
-    let (_, mut all) = boxes(board, shot, &pairs, 0.0, false);
-    all.extend(fonts(board, shot, &pairs));
-    all
+/// Where the label of a button of `buttons` draws.
+fn label(button: &Element) -> Bounds {
+    at(button.bounds.x + 20.0, button.bounds.y + 8.0, 60.0, 14.0)
+}
+
+fn labelled(elements: Vec<Element>) -> Drawing {
+    let inks: Vec<Option<Bounds>> = elements.iter().map(|e| Some(label(e))).collect();
+    Drawing::new(elements, &inks)
+}
+
+/// The buttons, the label of the one at `index` drawn at `ink`.
+fn with_label(index: usize, ink: Bounds) -> Drawing {
+    let elements = buttons();
+    let mut inks: Vec<Option<Bounds>> = elements.iter().map(|e| Some(label(e))).collect();
+    inks[index] = Some(ink);
+    Drawing::new(elements, &inks)
 }
 
 fn shifted(list: &[Element], dx: f64, dy: f64) -> Vec<Element> {
@@ -45,180 +121,221 @@ fn shifted(list: &[Element], dx: f64, dy: f64) -> Vec<Element> {
 
 #[test]
 fn each_element_is_measured_against_the_board_however_many_moved_with_it() {
-    let board = board();
-    let shot = shifted(&board, 6.0, -3.0);
+    let board = labelled(buttons());
+    let shot = labelled(shifted(&buttons(), 6.0, -3.0));
     assert_eq!(
-        warnings(&board, &shot)
-            .iter()
-            .map(Warning::sentence)
-            .collect::<Vec<_>>(),
+        warnings(&board, &shot),
         ["One", "Two", "Three"]
             .map(|words| format!("“{words}” moved 6 pt right and 3 pt up in the shot"))
     );
 }
 
 #[test]
-fn two_points_pass_and_two_and_a_half_warn() {
-    let board = board();
-    let mut shot = board.clone();
-    shot[0].bounds.y += 2.0;
-    assert!(warnings(&board, &shot).is_empty());
-    shot[0].bounds.y += 0.5;
-    let found = warnings(&board, &shot);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].sentence(), "“One” moved 2.5 pt down in the shot");
-}
-
-#[test]
-fn a_box_that_grew_on_one_side_is_resized_not_moved() {
-    let board = board();
-    let mut shot = board.clone();
-    shot[1].bounds.width += 5.0;
-    let found = warnings(&board, &shot);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].sentence(), "“Two” is 5 pt wider in the shot");
-}
-
-#[test]
-fn a_box_that_grew_about_its_middle_is_only_resized() {
-    let board = board();
-    let mut shot = board.clone();
-    shot[1].bounds.x -= 3.0;
-    shot[1].bounds.width += 6.0;
-    let found = warnings(&board, &shot);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].sentence(), "“Two” is 6 pt wider in the shot");
-}
-
-fn texts() -> Vec<Element> {
-    vec![
-        boxed(Role::Text, "Title", 20.0, 10.0, 80.0, 20.0),
-        boxed(Role::Text, "Body", 20.0, 40.0, 120.0, 40.0),
-        boxed(Role::Text, "Note", 20.0, 90.0, 60.0, 16.0),
-    ]
-}
-
-#[test]
-fn a_text_box_spanning_its_container_compares_no_left_edge() {
-    let board = texts();
-    let mut shot = board.clone();
-    // Spans from the container's edge: left and width differ, top and height agree.
-    shot[1].bounds.x = 0.0;
-    shot[1].bounds.width = 300.0;
-    assert!(warnings(&board, &shot).is_empty());
-}
-
-#[test]
-fn a_text_box_of_the_same_width_compares_its_left_edge() {
-    let board = texts();
-    let mut shot = board.clone();
-    shot[1].bounds.x += 4.0;
-    let found = warnings(&board, &shot);
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].sentence(), "“Body” moved 4 pt right in the shot");
-}
-
-#[test]
-fn a_text_compares_its_top_and_height_even_when_it_spans_its_container() {
-    let board = texts();
-    let mut shot = board.clone();
-    shot[1].bounds.width = 300.0;
-    shot[1].bounds.y += 3.0;
-    shot[1].bounds.height += 4.0;
-    let found: Vec<_> = warnings(&board, &shot)
-        .iter()
-        .map(Warning::sentence)
-        .collect();
+fn a_drawing_may_sit_a_point_and_a_half_off_and_two_points_warn() {
+    let board = labelled(buttons());
+    let one = label(&buttons()[0]);
+    let lower = |by: f64| with_label(0, at(one.x, one.y + by, one.width, one.height));
+    assert!(warnings(&board, &lower(1.5)).is_empty());
     assert_eq!(
-        found,
-        [
-            "“Body” moved 3 pt down in the shot",
-            "“Body” is 4 pt taller in the shot"
-        ]
+        warnings(&board, &lower(2.0)),
+        ["“One” moved 2 pt down in the shot"]
     );
 }
 
 #[test]
-fn a_text_box_that_spans_its_container_and_is_centred_on_the_board_text_does_not_move() {
-    let board = texts();
-    let mut shot = board.clone();
-    // The shot's box is the whole 52 pt bar the title sits in, centred on the
-    // board's 20 pt line, and as wide as the bar.
-    shot[0].bounds = Bounds {
-        x: 0.0,
-        y: -6.0,
-        width: 300.0,
-        height: 52.0,
-    };
-    assert!(warnings(&board, &shot).is_empty());
+fn a_drawing_that_grew_on_one_side_is_resized_not_moved() {
+    let board = labelled(buttons());
+    let two = label(&buttons()[1]);
+    let shot = with_label(1, at(two.x, two.y, two.width + 5.0, two.height));
+    assert_eq!(warnings(&board, &shot), ["“Two” is 5 pt wider in the shot"]);
 }
 
 #[test]
-fn a_text_box_taller_than_the_board_text_and_not_centred_on_it_is_resized() {
-    let board = texts();
-    let mut shot = board.clone();
-    // Taller, with its middle 8 pt below the board's.
-    shot[0].bounds.height = 36.0;
-    shot[0].bounds.y = 10.0;
-    let found: Vec<_> = warnings(&board, &shot)
-        .iter()
-        .map(Warning::sentence)
-        .collect();
-    assert_eq!(found, ["“Title” is 16 pt taller in the shot"]);
+fn a_drawing_that_grew_about_its_middle_is_only_resized() {
+    let board = labelled(buttons());
+    let two = label(&buttons()[1]);
+    let shot = with_label(1, at(two.x - 3.0, two.y, two.width + 6.0, two.height));
+    assert_eq!(warnings(&board, &shot), ["“Two” is 6 pt wider in the shot"]);
 }
 
 #[test]
-fn a_text_box_no_wider_than_the_board_text_compares_its_height() {
-    let board = texts();
-    let mut shot = board.clone();
-    // Centred on the board's line and taller, but not wider: no container.
-    shot[0].bounds.y -= 10.0;
-    shot[0].bounds.height += 20.0;
-    let found: Vec<_> = warnings(&board, &shot)
-        .iter()
-        .map(Warning::sentence)
-        .collect();
-    assert_eq!(
-        found,
-        [
-            "“Title” moved 10 pt up in the shot",
-            "“Title” is 20 pt taller in the shot"
-        ]
-    );
-}
-
-#[test]
-fn a_text_box_of_another_width_says_nothing_of_its_left_edge() {
-    // A line of text the board shrink-wraps and the shot lays out at its full
-    // width, centred in both: the box's left edge moves 6.3 pt and the text
-    // stays where it is.
+fn boxes_of_another_size_around_the_same_drawing_say_nothing() {
+    // A slider boxed by its 6 pt track on the board and by its 34 pt touch
+    // area in the shot, a link boxed by its row on the board and by its text
+    // in the shot, and a title the shot boxes by its whole bar.
+    let track = at(20.0, 100.0, 300.0, 6.0);
+    let text = at(20.0, 140.0, 80.0, 16.0);
+    let title = at(150.0, 200.0, 100.0, 20.0);
     let board = vec![
-        boxed(Role::Text, "Scan", 46.3, 305.0, 318.3, 30.0),
-        boxed(Role::Button, "Cancel", 160.1, 364.0, 90.9, 40.0),
+        boxed(Role::Slider, "Volume", 20.0, 100.0, 300.0, 6.0),
+        boxed(Role::Link, "Musicians", 20.0, 136.0, 380.0, 24.0),
+        boxed(Role::Text, "Library", 150.0, 200.0, 100.0, 20.0),
     ];
     let shot = vec![
-        boxed(Role::Text, "Scan", 40.0, 304.9, 331.0, 30.1),
-        boxed(Role::Button, "Cancel", 160.0, 364.0, 91.0, 40.0),
+        boxed(Role::Slider, "Volume", 20.0, 86.0, 300.0, 34.0),
+        boxed(Role::Link, "Musicians", 20.0, 140.0, 80.0, 16.0),
+        boxed(Role::Text, "Library", 0.0, 184.0, 420.0, 52.0),
     ];
-    assert!(warnings(&board, &shot).is_empty());
-}
-
-/// The geometry warnings of two lists whose shot rounds each glyph advance to
-/// a whole pixel: `slack` points of error for each glyph.
-fn warnings_with_slack(board: &[Element], shot: &[Element], slack: f64) -> Vec<String> {
-    let pairs = compare(Platform::Android, board, shot, Slots::NONE).pairs;
-    boxes(board, shot, &pairs, slack, false)
-        .1
-        .iter()
-        .map(Warning::sentence)
-        .collect()
+    let inks = [Some(track), Some(text), Some(title)];
+    assert!(warnings(&Drawing::new(board, &inks), &Drawing::new(shot, &inks)).is_empty());
 }
 
 #[test]
-fn a_text_width_within_the_rounding_of_its_glyph_advances_is_the_same_layout() {
-    // 22 glyphs, each advance off by up to a quarter point: a width 4 pt
-    // wider is the same line, and its left edge is compared; a width 8 pt
-    // wider is another layout, a box that spans its container.
+fn a_drawing_that_moved_inside_a_box_that_did_not_moved() {
+    // A clock right-aligned in a wider box in the shot.
+    let mut board = buttons();
+    board.push(boxed(Role::Text, "1:42", 0.0, 200.0, 21.0, 14.0));
+    let mut shot = buttons();
+    shot.push(boxed(Role::Text, "1:42", 0.0, 200.0, 23.5, 14.0));
+    let inks = |clock: Bounds| -> Vec<Option<Bounds>> {
+        buttons()
+            .iter()
+            .map(|e| Some(label(e)))
+            .chain([Some(clock)])
+            .collect()
+    };
+    let (board, shot) = (
+        Drawing::new(board, &inks(at(0.5, 203.0, 19.0, 9.0))),
+        Drawing::new(shot, &inks(at(4.0, 203.0, 19.0, 9.0))),
+    );
+    assert_eq!(
+        warnings(&board, &shot),
+        ["“1:42” moved 3.5 pt right in the shot"]
+    );
+    // Its move is what it draws, and it covers both of its boxes.
+    let (moves, _) = places_on(Platform::Android, &board, &shot, 0.0, false);
+    let clock = moves.iter().find(|m| m.shot_index == 3).unwrap();
+    assert_eq!(clock.by, (3.5, 0.0));
+    assert_eq!(clock.shift, (3.5, 0.0));
+    assert_eq!(clock.board, at(0.0, 200.0, 21.0, 14.0));
+    assert_eq!(clock.shot, at(0.0, 200.0, 23.5, 14.0));
+}
+
+#[test]
+fn a_text_that_a_wider_box_holds_is_measured_in_that_box_on_both_sides() {
+    // The shot boxes a clock 58 pt wide, right-aligned, and the board by its
+    // text; a dot that no element names draws just right of both boxes.
+    let board = vec![boxed(Role::Text, "1:42", 100.0, 250.0, 22.0, 13.0)];
+    let shot = vec![boxed(Role::Text, "1:42", 65.0, 250.0, 58.0, 14.0)];
+    let inks = [
+        Some(at(102.0, 252.0, 18.0, 9.0)),
+        Some(at(126.0, 254.0, 5.0, 5.0)),
+    ];
+    assert!(warnings(&Drawing::new(board, &inks), &Drawing::new(shot, &inks)).is_empty());
+}
+
+#[test]
+fn a_track_drawn_thinner_is_resized() {
+    let mut board = buttons();
+    board.push(boxed(Role::Slider, "Position", 30.0, 200.0, 300.0, 6.0));
+    let mut shot = buttons();
+    shot.push(boxed(Role::Slider, "Position", 30.0, 200.0, 300.0, 4.0));
+    let drawn = |elements: Vec<Element>| {
+        Drawing::new(
+            elements.clone(),
+            &elements
+                .iter()
+                .map(|e| {
+                    Some(if e.role == Role::Slider {
+                        e.bounds
+                    } else {
+                        label(e)
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        warnings(&drawn(board), &drawn(shot)),
+        ["“Position” is 2 pt shorter in the shot"]
+    );
+}
+
+#[test]
+fn rows_whose_boxes_moved_around_the_same_drawing_did_not_move() {
+    // The board boxes each row by its content, the shot by the whole row, 6 pt
+    // higher: every row draws where the board draws it.
+    let rows = |y: f64, height: f64| -> Vec<Element> {
+        ["One", "Two", "Three"]
+            .iter()
+            .enumerate()
+            .map(|(i, words)| {
+                boxed(
+                    Role::Button,
+                    words,
+                    16.0,
+                    y + 56.0 * i as f64,
+                    370.0,
+                    height,
+                )
+            })
+            .collect()
+    };
+    let inks: Vec<Option<Bounds>> = (0..3)
+        .map(|i| Some(at(20.0, 10.0 + 56.0 * f64::from(i), 200.0, 36.0)))
+        .collect();
+    let board = Drawing::new(rows(6.0, 44.0), &inks);
+    let shot = Drawing::new(rows(0.0, 56.0), &inks);
+    assert!(warnings(&board, &shot).is_empty());
+}
+
+#[test]
+fn a_pair_that_draws_nothing_on_a_side_warns_of_no_place_or_size() {
+    let mut board = buttons();
+    board.push(boxed(Role::Image, "Cover", 200.0, 10.0, 40.0, 40.0));
+    let mut shot = buttons();
+    shot.push(boxed(Role::Image, "Cover", 200.0, 30.0, 80.0, 80.0));
+    let mut inks: Vec<Option<Bounds>> = buttons().iter().map(|e| Some(label(e))).collect();
+    let board_inks: Vec<Option<Bounds>> = inks
+        .iter()
+        .copied()
+        .chain([Some(board[3].bounds)])
+        .collect();
+    inks.push(None);
+    assert!(
+        warnings(
+            &Drawing::new(board, &board_inks),
+            &Drawing::new(shot, &inks)
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_spinner_s_drawing_says_nothing_of_where_it_or_what_holds_it_sits() {
+    // One moment of the animation on each side: a full ring on the board, a
+    // part of it in the shot, inside the Pause button that holds it.
+    let mut elements = buttons();
+    elements.push(boxed(Role::Button, "Pause", 200.0, 10.0, 44.0, 44.0));
+    elements.push(boxed(Role::Progress, "Loading", 212.0, 22.0, 20.0, 20.0));
+    let inks = |spinner: Bounds| -> Vec<Option<Bounds>> {
+        buttons()
+            .iter()
+            .map(|e| Some(label(e)))
+            .chain([None, Some(spinner)])
+            .collect()
+    };
+    let board = Drawing::new(elements.clone(), &inks(at(213.0, 23.0, 18.0, 18.0)));
+    let shot = Drawing::new(elements, &inks(at(213.0, 23.0, 9.0, 18.0)));
+    assert!(warnings(&board, &shot).is_empty());
+}
+
+/// The warnings of two sides whose shot rounds each glyph advance to a whole
+/// pixel, `slack` points of error for each glyph, each element drawing its box.
+fn warnings_with_slack(board: Vec<Element>, shot: Vec<Element>, slack: f64) -> Vec<String> {
+    warnings_on(
+        Platform::Android,
+        &Drawing::boxes(board),
+        &Drawing::boxes(shot),
+        slack,
+        false,
+    )
+}
+
+#[test]
+fn a_text_width_within_the_rounding_of_its_glyph_advances_is_the_same_text() {
+    // 22 glyphs, each advance off by up to a quarter point: a line drawn 4 pt
+    // wider is the same line.
     let board = vec![
         boxed(
             Role::Text,
@@ -233,22 +350,70 @@ fn a_text_width_within_the_rounding_of_its_glyph_advances_is_the_same_layout() {
     ];
     let mut shot = board.clone();
     shot[0].bounds.width += 4.0;
-    shot[0].bounds.x += 9.0;
-    assert!(warnings_with_slack(&board, &shot, 0.0).is_empty());
-    assert_eq!(warnings_with_slack(&board, &shot, 0.25).len(), 1);
-    shot[0].bounds.width += 4.0;
-    assert!(warnings_with_slack(&board, &shot, 0.25).is_empty());
+    assert_eq!(
+        warnings_with_slack(board.clone(), shot.clone(), 0.0).len(),
+        1
+    );
+    assert!(warnings_with_slack(board, shot, 0.25).is_empty());
 }
 
-/// The geometry warnings of two lists whose shot sets its text in another font
-/// than the board: `slack` points for each glyph, and a wrap that may differ.
-fn warnings_in_another_font(board: &[Element], shot: &[Element], slack: f64) -> Vec<String> {
-    let pairs = compare(Platform::Ios, board, shot, Slots::NONE).pairs;
-    boxes(board, shot, &pairs, slack, true)
-        .1
-        .iter()
-        .map(Warning::sentence)
-        .collect()
+#[test]
+fn a_text_after_others_on_its_line_may_sit_off_by_their_rounding_too() {
+    // Three texts in a row: the third starts after the earlier ones, so it is
+    // off by the sum of their glyph errors, 2.5 pt left, with 20 glyphs before
+    // it and 12 of its own.
+    let row = |x3: f64| {
+        vec![
+            boxed(Role::Text, "Harbor Records", 20.0, 10.0, 70.0, 16.0),
+            boxed(Role::Text, "Pinned", 100.0, 10.0, 40.0, 16.0),
+            boxed(Role::Text, "Catalog link", x3, 10.0, 60.0, 16.0),
+        ]
+    };
+    assert_eq!(warnings_with_slack(row(150.0), row(147.5), 0.0).len(), 1);
+    assert!(warnings_with_slack(row(150.0), row(147.5), 0.25).is_empty());
+    // A text alone on its line has no glyphs before it: its own move one of
+    // its edges, and a move of both is its own.
+    let alone = vec![
+        boxed(Role::Text, "Pinned", 150.0, 60.0, 40.0, 16.0),
+        boxed(Role::Button, "Save", 10.0, 200.0, 80.0, 40.0),
+        boxed(Role::Button, "Cancel", 100.0, 200.0, 80.0, 40.0),
+    ];
+    let mut moved = alone.clone();
+    moved[0].bounds.x -= 2.5;
+    assert_eq!(
+        warnings_with_slack(alone.clone(), moved, 0.25),
+        ["“Pinned” moved 2.5 pt left in the shot"]
+    );
+    // Its own glyphs may end it 2.5 pt short.
+    let mut shorter = alone.clone();
+    shorter[0].bounds.width -= 2.5;
+    assert!(warnings_with_slack(alone, shorter, 0.25).is_empty());
+}
+
+#[test]
+fn a_chip_after_others_on_its_line_may_sit_off_by_their_glyph_rounding() {
+    // Chips a label sizes, in a row: the fourth ends 2.5 pt short and starts
+    // 1.5 pt short, though no chip is more than a pixel off by itself.
+    let row = |x: f64, width: f64| {
+        vec![
+            boxed(Role::Button, "MusicBrainz ↗", 0.0, 20.0, 84.0, 19.0),
+            boxed(Role::Button, "Discogs ↗", 92.0, 20.0, 62.0, 19.0),
+            boxed(Role::Button, "Bandcamp ↗", 162.0, 20.0, 75.0, 19.0),
+            boxed(
+                Role::Button,
+                "Harbor Records catalog ↗",
+                x,
+                20.0,
+                width,
+                19.0,
+            ),
+        ]
+    };
+    assert_eq!(
+        warnings_with_slack(row(246.5, 139.5), row(245.0, 138.5), 0.0).len(),
+        1
+    );
+    assert!(warnings_with_slack(row(246.5, 139.5), row(245.0, 138.5), 0.25).is_empty());
 }
 
 fn note(width: f64, height: f64) -> Element {
@@ -271,141 +436,108 @@ fn note(width: f64, height: f64) -> Element {
 #[test]
 fn a_text_in_another_font_may_wrap_at_another_word() {
     // The board wraps the note on three lines, the shot on two, 70 pt of
-    // width apart: the fonts set that apart, so no height or width is compared.
-    let board = vec![note(320.0, 46.0)];
-    let shot = vec![note(250.0, 30.0)];
-    assert!(warnings_in_another_font(&board, &shot, 0.5).is_empty());
-    // The same heights in the same font are a difference.
+    // width apart: the fonts set that apart, so no size is compared.
+    let (board, shot) = (
+        Drawing::boxes(vec![note(320.0, 46.0)]),
+        Drawing::boxes(vec![note(250.0, 30.0)]),
+    );
+    assert!(warnings_on(Platform::Ios, &board, &shot, 0.5, true).is_empty());
+    // The same sizes in the same font are a difference.
     assert!(!warnings(&board, &shot).is_empty());
 }
 
 #[test]
 fn a_single_line_text_keeps_its_height_in_another_font() {
-    let board = vec![note(120.0, 15.0)];
-    let shot = vec![note(120.0, 18.0)];
-    assert_eq!(warnings_in_another_font(&board, &shot, 0.5).len(), 1);
+    let (board, shot) = (
+        Drawing::boxes(vec![note(120.0, 15.0)]),
+        Drawing::boxes(vec![note(120.0, 18.0)]),
+    );
+    assert_eq!(
+        warnings_on(Platform::Ios, &board, &shot, 0.5, true).len(),
+        1
+    );
 }
 
-#[test]
-fn a_text_after_others_on_its_line_may_sit_off_by_their_rounding_too() {
-    // Three texts in a row: each starts after the earlier ones, so the third
-    // is off by the sum of their glyph errors: 2.3 pt left, with 20 glyphs
-    // before it, 12 of its own and 2 pt of box tolerance.
-    let row = |x3: f64| {
-        vec![
-            boxed(Role::Text, "Harbor Records", 20.0, 10.0, 70.0, 16.0),
-            boxed(Role::Text, "Pinned", 100.0, 10.0, 40.0, 16.0),
-            boxed(Role::Text, "Catalog link", x3, 10.0, 60.0, 16.0),
-        ]
-    };
-    let board = row(150.0);
-    let shot = row(147.7);
-    assert_eq!(warnings_with_slack(&board, &shot, 0.0).len(), 1);
-    assert!(warnings_with_slack(&board, &shot, 0.25).is_empty());
-    // A text alone on its line has only its own glyphs to round.
-    let alone = vec![
-        boxed(Role::Text, "Pinned", 150.0, 60.0, 40.0, 16.0),
-        boxed(Role::Button, "Save", 10.0, 200.0, 80.0, 40.0),
-        boxed(Role::Button, "Cancel", 100.0, 200.0, 80.0, 40.0),
-    ];
-    let mut moved = alone.clone();
-    moved[0].bounds.x -= 2.3;
-    assert!(warnings_with_slack(&alone, &moved, 0.25).is_empty());
-    moved[0].bounds.x -= 3.0;
-    assert_eq!(warnings_with_slack(&alone, &moved, 0.25).len(), 1);
-}
-
-#[test]
-fn a_chip_after_others_on_its_line_may_sit_off_by_their_glyph_rounding() {
-    // Chips a label sizes, in a row: the fourth ends 2.6 pt short and starts
-    // 1.4 pt short, though no chip is more than a pixel off by itself.
-    let row = |x: f64, width: f64| {
-        vec![
-            boxed(Role::Button, "MusicBrainz ↗", 0.0, 0.0, 84.0, 19.0),
-            boxed(Role::Button, "Discogs ↗", 92.0, 0.0, 62.0, 19.0),
-            boxed(Role::Button, "Bandcamp ↗", 162.0, 0.0, 75.0, 19.0),
-            boxed(
-                Role::Button,
-                "Harbor Records catalog ↗",
-                x,
-                0.0,
-                width,
-                19.0,
-            ),
-        ]
-    };
-    let board = row(246.4, 139.7);
-    let shot = row(245.0, 138.5);
-    assert_eq!(warnings_with_slack(&board, &shot, 0.0).len(), 1);
-    assert!(warnings_with_slack(&board, &shot, 0.25).is_empty());
-}
-
-/// Three images, the first two symbols in text lines as a board boxes them
-/// (the line's height), and two buttons that fix the frame.
+/// Two symbols in text lines as a board boxes them (the line's height), each
+/// drawing a glyph in its box's trailing bottom corner, and two buttons that
+/// fix the frame.
 fn symbols() -> Vec<Element> {
     vec![
         boxed(Role::Image, "Identified", 100.0, 50.0, 13.0, 16.0),
         boxed(Role::Image, "Queued", 200.0, 50.0, 12.0, 16.0),
-        boxed(Role::Image, "Cover", 300.0, 50.0, 40.0, 40.0),
         boxed(Role::Button, "One", 10.0, 10.0, 100.0, 30.0),
         boxed(Role::Button, "Two", 10.0, 90.0, 100.0, 30.0),
     ]
 }
 
-/// The box the Mac reports for a symbol: its glyph, at the board box's
-/// trailing bottom corner.
-fn glyph_in(board: &Element, width: f64, height: f64) -> Bounds {
-    let b = board.bounds;
-    Bounds {
-        x: b.x + b.width - width,
-        y: b.y + b.height - height,
-        width,
-        height,
-    }
+/// The glyph a symbol of `symbols` draws, and the box the Mac gives it.
+fn glyph(symbol: &Element) -> Bounds {
+    let b = symbol.bounds;
+    at(b.x + b.width - 10.0, b.y + b.height - 10.0, 10.0, 10.0)
 }
 
-#[test]
-fn an_image_drawn_smaller_than_its_box_and_inside_it_matches() {
-    let board = symbols();
-    let mut shot = board.clone();
-    shot[0].bounds = glyph_in(&board[0], 10.0, 10.0);
-    shot[1].bounds = glyph_in(&board[1], 11.5, 11.5);
-    assert!(warnings(&board, &shot).is_empty());
-}
-
-#[test]
-fn an_image_drawn_smaller_than_its_box_and_outside_it_moved() {
-    let board = symbols();
-    let mut shot = board.clone();
-    shot[0].bounds = glyph_in(&board[0], 10.0, 10.0);
-    shot[0].bounds.y += 8.0;
-    let found: Vec<_> = warnings(&board, &shot)
+fn symbols_drawn(elements: Vec<Element>, glyphs: [Bounds; 2]) -> Drawing {
+    let inks: Vec<Option<Bounds>> = glyphs
         .iter()
-        .map(Warning::sentence)
+        .map(|g| Some(*g))
+        .chain(elements[2..].iter().map(|e| Some(label(e))))
         .collect();
+    Drawing::new(elements, &inks)
+}
+
+#[test]
+fn a_symbol_the_shot_boxes_by_its_glyph_matches_where_the_glyph_draws() {
+    let board = symbols();
+    let glyphs = [glyph(&board[0]), glyph(&board[1])];
+    let mut shot = board.clone();
+    shot[0].bounds = glyphs[0];
+    shot[1].bounds = glyphs[1];
+    assert!(warnings(&symbols_drawn(board, glyphs), &symbols_drawn(shot, glyphs)).is_empty());
+}
+
+#[test]
+fn a_symbol_drawn_lower_moved() {
+    let board = symbols();
+    let glyphs = [glyph(&board[0]), glyph(&board[1])];
+    let lower = [at(glyphs[0].x, glyphs[0].y + 8.0, 10.0, 10.0), glyphs[1]];
+    let mut shot = board.clone();
+    shot[0].bounds = lower[0];
+    shot[1].bounds = lower[1];
     assert_eq!(
-        found,
-        [
-            "“Identified” moved 8 pt down in the shot",
-            "“Identified” is 3 pt narrower and 6 pt shorter in the shot"
-        ]
+        warnings(&symbols_drawn(board, glyphs), &symbols_drawn(shot, lower)),
+        ["“Identified” moved 8 pt down in the shot"]
     );
 }
 
 #[test]
-fn an_image_drawn_larger_than_its_box_is_resized() {
-    let board = symbols();
-    let mut shot = board.clone();
-    shot[2].bounds.width += 10.0;
-    shot[2].bounds.height += 10.0;
-    shot[2].bounds.x -= 5.0;
-    shot[2].bounds.y -= 5.0;
-    let found = warnings(&board, &shot);
-    assert_eq!(found.len(), 1);
-    assert_eq!(
-        found[0].sentence(),
-        "“Cover” is 10 pt wider and 10 pt taller in the shot"
-    );
+fn a_folded_run_is_measured_in_the_union_of_its_boxes() {
+    let board = vec![
+        boxed(Role::Text, "Title", 10.0, 10.0, 60.0, 14.0),
+        boxed(Role::Text, "Artist", 10.0, 26.0, 40.0, 14.0),
+    ];
+    let inks = [
+        Some(at(10.0, 12.0, 58.0, 10.0)),
+        Some(at(10.0, 28.0, 38.0, 10.0)),
+    ];
+    let shot = vec![boxed(Role::Text, "Title Artist", 10.0, 10.0, 60.0, 30.0)];
+    let one_ink = [Some(at(10.0, 12.0, 58.0, 26.0))];
+    let board = Drawing::new(board, &inks);
+    assert!(warnings(&board, &Drawing::new(shot.clone(), &one_ink)).is_empty());
+    // A shot text drawn taller than the run still warns.
+    let taller = [Some(at(10.0, 12.0, 58.0, 36.0))];
+    let tall = vec![boxed(Role::Text, "Title Artist", 10.0, 10.0, 60.0, 50.0)];
+    assert_eq!(warnings(&board, &Drawing::new(tall, &taller)).len(), 1);
+}
+
+#[test]
+fn a_text_box_of_another_width_around_the_same_text_says_nothing() {
+    // A line of text the board shrink-wraps and the shot lays out at its full
+    // width, centred in both: the box's left edge moves 6.3 pt and the text
+    // draws where it did.
+    let board = vec![boxed(Role::Text, "Scan", 46.3, 205.0, 318.3, 30.0)];
+    let shot = vec![boxed(Role::Text, "Scan", 40.0, 204.9, 331.0, 30.1)];
+    let inks = [Some(at(180.0, 210.0, 50.0, 20.0))];
+    assert!(warnings(&Drawing::new(board, &inks), &Drawing::new(shot, &inks)).is_empty());
 }
 
 fn styled(size: Option<f64>, weight: Option<u32>) -> Element {
@@ -418,16 +550,20 @@ fn styled(size: Option<f64>, weight: Option<u32>) -> Element {
     e
 }
 
+fn font_warnings(board: &[Element], shot: &[Element]) -> Vec<String> {
+    let pairs = compare(Platform::Android, board, shot, Slots::NONE).pairs;
+    fonts(board, shot, &pairs)
+        .iter()
+        .map(Warning::sentence)
+        .collect()
+}
+
 #[test]
 fn font_size_warns_past_half_a_point_and_weight_on_any_difference() {
     let board = [styled(Some(13.0), Some(400))];
-    assert!(warnings(&board, &[styled(Some(13.5), Some(400))]).is_empty());
-    let found: Vec<_> = warnings(&board, &[styled(Some(13.6), Some(600))])
-        .iter()
-        .map(Warning::sentence)
-        .collect();
+    assert!(font_warnings(&board, &[styled(Some(13.5), Some(400))]).is_empty());
     assert_eq!(
-        found,
+        font_warnings(&board, &[styled(Some(13.6), Some(600))]),
         [
             "“Word” is set at 13.6 pt in the shot and 13 pt on the board",
             "“Word” is set at weight 600 in the shot and 400 on the board"
@@ -438,21 +574,5 @@ fn font_size_warns_past_half_a_point_and_weight_on_any_difference() {
 #[test]
 fn a_font_part_only_one_side_gives_is_not_compared() {
     let board = [styled(Some(13.0), None)];
-    assert!(warnings(&board, &[styled(None, Some(700))]).is_empty());
-}
-
-#[test]
-fn a_folded_run_is_compared_by_the_union_of_its_boxes() {
-    let board = vec![
-        boxed(Role::Text, "Title", 10.0, 10.0, 60.0, 14.0),
-        boxed(Role::Text, "Artist", 10.0, 26.0, 40.0, 14.0),
-    ];
-    let shot = vec![boxed(Role::Text, "Title Artist", 10.0, 10.0, 60.0, 30.0)];
-    let pairs = compare(Platform::Android, &board, &shot, Slots::NONE).pairs;
-    assert_eq!(pairs.len(), 1);
-    assert!(boxes(&board, &shot, &pairs, 0.0, false).1.is_empty());
-    // A shot text that is taller than the run still warns.
-    let tall = vec![boxed(Role::Text, "Title Artist", 10.0, 10.0, 60.0, 50.0)];
-    let pairs = compare(Platform::Android, &board, &tall, Slots::NONE).pairs;
-    assert_eq!(boxes(&board, &tall, &pairs, 0.0, false).1.len(), 1);
+    assert!(font_warnings(&board, &[styled(None, Some(700))]).is_empty());
 }

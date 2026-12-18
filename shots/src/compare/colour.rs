@@ -110,6 +110,12 @@ pub(crate) fn rgb_delta(first: Rgb, second: Rgb) -> f64 {
 /// How far from the background a colour must be to count as foreground.
 pub(crate) const FAR_FROM_BACKGROUND: f64 = 10.0;
 
+/// Whether <colour> is foreground on the background <background>: farther
+/// from it than [`FAR_FROM_BACKGROUND`].
+pub(crate) fn is_foreground(background: Lab, colour: Rgb) -> bool {
+    delta_e(background, Lab::of(colour)) > FAR_FROM_BACKGROUND
+}
+
 /// The pixel at (`x`, `y`), when the picture has it.
 pub(crate) fn pixel(picture: &Picture, x: i64, y: i64) -> Option<Rgb> {
     rgba(picture, x, y).map(|[r, g, b, _]| [r, g, b])
@@ -316,7 +322,7 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
     }
     let (background, lab) = background_of(&counts)?;
     let pixels = counts.values().sum();
-    let is_foreground = |colour: Rgb| delta_e(lab, Lab::of(colour)) > FAR_FROM_BACKGROUND;
+    let is_foreground = |colour: Rgb| is_foreground(lab, colour);
     let mut ink_counts = counts.clone();
     if ink {
         // Whether one foreground colour fills more than half of the row.
