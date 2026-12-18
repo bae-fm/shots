@@ -174,8 +174,9 @@ enum ShotRenderer {
                         scene: scene,
                         by: turnEnd
                     )
-                    // The key window draws its default button's accent,
-                    // which can move what the scene shows.
+                    // The key window draws its default button's accent and
+                    // its alert's glass as in use, which can change what the
+                    // scene shows.
                     try await settleScene(by: turnEnd)
                     return try await captureScene(by: turnEnd)
                 }
