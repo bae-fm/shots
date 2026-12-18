@@ -35,14 +35,14 @@ impl Buttons {
     }
 
     /// Whether the sides have another count of buttons, or one in another
-    /// place; the shot's frame is `offset` from the board's.
-    pub(super) fn differ(&self, offset: (f64, f64)) -> bool {
+    /// place.
+    pub(super) fn differ(&self) -> bool {
         let middle = |b: &Bounds| (b.x + b.width / 2.0, b.y + b.height / 2.0);
         self.board.len() != self.shot.len()
             || self.board.iter().zip(&self.shot).any(|(board, shot)| {
                 let (board, shot) = (middle(board), middle(shot));
-                (board.0 - (shot.0 - offset.0)).abs() > EDGE_TOLERANCE
-                    || (board.1 - (shot.1 - offset.1)).abs() > EDGE_TOLERANCE
+                (board.0 - shot.0).abs() > EDGE_TOLERANCE
+                    || (board.1 - shot.1).abs() > EDGE_TOLERANCE
             })
     }
 

@@ -244,10 +244,6 @@ pub(crate) enum What {
         board: String,
         shot: String,
     },
-    FrameOffset {
-        dx: f64,
-        dy: f64,
-    },
     Moved {
         element: Element,
         dx: f64,
@@ -284,12 +280,18 @@ pub(crate) enum What {
     TextColourUnavailable {
         element: Element,
     },
+    /// `dx` and `dy` are the move by which alone the area differs, when it
+    /// does (regions.rs `Region`).
     Region {
         x: f64,
         y: f64,
         width: f64,
         height: f64,
         delta: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dx: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dy: Option<f64>,
     },
     WindowCorners,
 }
@@ -344,10 +346,6 @@ impl From<&Finding> for What {
 impl From<&Warning> for What {
     fn from(warning: &Warning) -> Self {
         match warning {
-            Warning::FrameOffset { dx, dy } => Self::FrameOffset {
-                dx: tenth(*dx),
-                dy: tenth(*dy),
-            },
             Warning::Moved { entry, dx, dy } => Self::Moved {
                 element: entry.into(),
                 dx: tenth(*dx),
@@ -393,12 +391,19 @@ impl From<&Warning> for What {
             Warning::TextColourUnavailable { entry, .. } => Self::TextColourUnavailable {
                 element: entry.into(),
             },
-            Warning::Region { bounds, delta, .. } => Self::Region {
+            Warning::Region {
+                bounds,
+                moved,
+                delta,
+                ..
+            } => Self::Region {
                 x: bounds.x,
                 y: bounds.y,
                 width: tenth(bounds.width),
                 height: tenth(bounds.height),
                 delta: *delta,
+                dx: moved.map(|(dx, _)| tenth(dx)),
+                dy: moved.map(|(_, dy)| tenth(dy)),
             },
             Warning::WindowCorners => Self::WindowCorners,
         }

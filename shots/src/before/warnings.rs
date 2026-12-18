@@ -24,7 +24,7 @@ fn no_farther(now: f64, had: f64, tolerance: f64) -> bool {
 
 impl What {
     /// The board's element a warning names; none for a finding or a warning
-    /// about the frame or an area of the picture.
+    /// about the window or an area of the picture.
     pub(super) fn warned_element(&self) -> Option<&Element> {
         match self {
             Self::Moved { element, .. }
@@ -41,15 +41,6 @@ impl What {
     /// Whether <self>, a before run's warning, covers the warning <now>.
     fn covers_warning(&self, now: &What) -> bool {
         match (self, now) {
-            (
-                Self::FrameOffset { dx, dy },
-                Self::FrameOffset {
-                    dx: now_dx,
-                    dy: now_dy,
-                },
-            ) => {
-                no_farther(*now_dx, *dx, EDGE_TOLERANCE) && no_farther(*now_dy, *dy, EDGE_TOLERANCE)
-            }
             (
                 Self::Moved { element, dx, dy },
                 Self::Moved {
@@ -150,6 +141,7 @@ impl What {
                     width,
                     height,
                     delta,
+                    ..
                 },
                 Self::Region {
                     x: now_x,
@@ -157,6 +149,7 @@ impl What {
                     width: now_width,
                     height: now_height,
                     delta: now_delta,
+                    ..
                 },
             ) => {
                 *now_x >= x - EDGE_TOLERANCE

@@ -112,7 +112,9 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
     for warning in &pair.analysis.warnings {
         let sentence = warning.sentence();
         match warning {
-            Warning::Region { bounds, .. } => {
+            Warning::Region {
+                bounds, shot: read, ..
+            } => {
                 board.push(Mark {
                     class: "region",
                     bounds: *bounds,
@@ -120,11 +122,7 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
                 });
                 shot.push(Mark {
                     class: "region",
-                    bounds: crate::shots::Bounds {
-                        x: bounds.x + pair.analysis.offset.0,
-                        y: bounds.y + pair.analysis.offset.1,
-                        ..*bounds
-                    },
+                    bounds: *read,
                     sentence,
                 });
             }

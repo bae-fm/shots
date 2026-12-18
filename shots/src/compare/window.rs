@@ -14,18 +14,12 @@ pub(super) struct Window {
 }
 
 impl Window {
-    /// The window both pictures draw, when the shot is a native window; the
-    /// shot's frame is `offset` from the board's. The board's corners are
-    /// those of `window`, the window its page draws.
-    pub(super) fn of(
-        board: &Side,
-        shot: &Side,
-        window: Option<&WindowShape>,
-        offset: (f64, f64),
-    ) -> Option<Self> {
+    /// The window both pictures draw, when the shot is a native window. The
+    /// board's corners are those of `window`, the window its page draws.
+    pub(super) fn of(board: &Side, shot: &Side, window: Option<&WindowShape>) -> Option<Self> {
         let corners = Corners::of(board, shot, window)?;
         let buttons = Buttons::of(board, shot, &corners);
-        let buttons = (!buttons.differ(offset)).then_some(buttons);
+        let buttons = (!buttons.differ()).then_some(buttons);
         Some(Self { corners, buttons })
     }
 

@@ -240,8 +240,9 @@ fn flat(width: u32, height: u32) -> Picture {
     }
 }
 
-#[test]
-fn an_offset_frame_is_reported_once_and_not_per_element() {
+/// The sentences of the warnings of four buttons in a column on a flat
+/// picture, whose shot moves button <i> by <moves>(<i>).
+fn moved_buttons(moves: impl Fn(usize) -> (f64, f64)) -> Vec<String> {
     let board: Vec<Element> = (0..4)
         .map(|i| {
             let mut e = button(&format!("Button {i}"));
@@ -256,16 +257,18 @@ fn an_offset_frame_is_reported_once_and_not_per_element() {
         .collect();
     let shot: Vec<Element> = board
         .iter()
-        .map(|e| {
+        .enumerate()
+        .map(|(i, e)| {
             let mut e = e.clone();
-            e.bounds.x += 5.0;
-            e.bounds.y += 1.0;
+            let (dx, dy) = moves(i);
+            e.bounds.x += dx;
+            e.bounds.y += dy;
             e
         })
         .collect();
     let picture = flat(120, 200);
     let found = compare(Platform::Android, &board, &shot, Slots::NONE);
-    let warnings = warnings(
+    warnings(
         Platform::Mac,
         &Side {
             elements: &board,
@@ -282,10 +285,33 @@ fn an_offset_frame_is_reported_once_and_not_per_element() {
         None,
         &[],
         &found.pairs,
-    );
+    )
+    .iter()
+    .map(Warning::sentence)
+    .collect()
+}
+
+#[test]
+fn the_elements_that_moved_are_named_and_the_one_that_stayed_is_not() {
+    // Three of the four buttons move 8 pt down: they outnumber the one that
+    // stays, which is still where the board draws it.
     assert_eq!(
-        warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
-        ["The shot's frame is 5 pt right and 1 pt below of the board's"]
+        moved_buttons(|i| if i == 0 { (0.0, 0.0) } else { (0.0, 8.0) }),
+        [
+            "“Button 1” moved 8 pt down in the shot",
+            "“Button 2” moved 8 pt down in the shot",
+            "“Button 3” moved 8 pt down in the shot",
+        ]
+    );
+}
+
+#[test]
+fn elements_that_all_moved_are_each_named_with_their_move() {
+    assert_eq!(
+        moved_buttons(|_| (5.0, 1.0)),
+        (0..4)
+            .map(|i| format!("“Button {i}” moved 5 pt right in the shot"))
+            .collect::<Vec<_>>()
     );
 }
 

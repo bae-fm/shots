@@ -72,7 +72,6 @@ fn outcome(dir: &Path, words: &str) -> Outcome {
         analysis: crate::verify::Analysis {
             seen: crate::shots::tests::list_seen(),
             pairs: vec![(2, 2)],
-            offset: (0.0, 0.0),
             findings,
             warnings,
         },

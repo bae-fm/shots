@@ -417,7 +417,6 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
         analysis: crate::verify::Analysis {
             seen: crate::shots::tests::list_seen(),
             pairs: Vec::new(),
-            offset: (0.0, 0.0),
             findings: vec![finding],
             warnings: Vec::new(),
         },
@@ -609,13 +608,25 @@ fn a_pair_that_is_worse_by_a_warning_alone_fails_the_run() {
 
 #[test]
 fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_it() {
+    const CELL: crate::shots::Bounds = crate::shots::Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: 16.0,
+        height: 16.0,
+    };
     let mut pair = pair_with_finding(Some(Against::Worse {
         findings: false,
         warnings: vec![1],
         old_board: false,
     }));
     pair.analysis.warnings = vec![
-        Warning::FrameOffset { dx: 4.0, dy: 0.0 },
+        Warning::Region {
+            bounds: CELL,
+            shot: CELL,
+            moved: None,
+            delta: 9.0,
+            cells: vec![(0, 0)],
+        },
         Warning::WindowCorners,
     ];
     assert!(!pair.findings_fail(), "the base has the pair's finding");
@@ -894,7 +905,7 @@ fn a_redrawn_board_with_no_picture_of_the_base_s_shot_is_judged_by_the_base_s_fi
 }
 
 #[test]
-fn pixels_that_stayed_in_place_are_held_when_the_frame_s_offset_changed() {
+fn pixels_that_stayed_in_place_are_held_when_the_texts_around_them_moved() {
     // The base's texts sit one cell below the board's and the branch's do
     // not, while the block stays where it was.
     let board = || (blocks_picture(&[]), &[(0, 0), (0, 1)][..]);
@@ -908,16 +919,16 @@ fn pixels_that_stayed_in_place_are_held_when_the_frame_s_offset_changed() {
         "board",
         (block(), &[(0, 0), (0, 1)]),
     );
-    assert_eq!(pair.analysis.offset, (0.0, 0.0));
     assert_eq!(regions_of(&pair), 1);
     let against = pair.against.clone().unwrap();
     assert!(!a_region_is_new(&mut pair, against));
 }
 
 /// Whether a moved element of the branch's pair is new: a board with three
-/// texts, a base whose frame sits one cell low, and a branch whose first two
-/// texts are where the board has them and whose third is at <third>. The base
-/// draws a block at (2, 2), and the branch draws one at <block>.
+/// texts, a base that draws each of them one cell low, and a branch whose
+/// first two texts are where the board has them and whose third is at
+/// <third>. The base draws a block at (2, 2), and the branch draws one at
+/// <block>.
 fn a_move_is_new(third: (u32, u32), block: (u32, u32)) -> bool {
     let board = || (blocks_picture(&[]), &[(0, 0), (0, 1), (2, 1)][..]);
     let dir = tempfile::tempdir().unwrap();
@@ -940,7 +951,7 @@ fn a_move_is_new(third: (u32, u32), block: (u32, u32)) -> bool {
 }
 
 #[test]
-fn an_element_that_stayed_in_the_window_has_no_new_move_when_the_frame_s_offset_changed() {
+fn an_element_that_stayed_in_the_window_has_no_new_move_when_the_others_moved_back() {
     assert!(!a_move_is_new((2, 2), (2, 2)));
 }
 

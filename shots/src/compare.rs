@@ -168,10 +168,10 @@ impl<'a> Slots<'a> {
 /// Compares the board's list with the shot's, leaving out what either draws
 /// inside a preview slot of the board. An element is inside a slot when the
 /// middle of its box lies in the slot's; that drops the slot's own element
-/// too. The shot's frame may sit off the board's, so the shot's slots are the
-/// board's moved by the offset the pairs outside the slots give. This is the
-/// one place slots filter the element comparison. The shot's `platform`
-/// says how its tree reads several texts as one ([`fold_merged`]).
+/// too. Each side's frame is its picture, so the shot's slots are where the
+/// board's are. This is the one place slots filter the element comparison.
+/// The shot's `platform` says how its tree reads several texts as one
+/// ([`fold_merged`]).
 pub(crate) fn compare<'a>(
     platform: Platform,
     boards: &'a [Element],
@@ -190,28 +190,16 @@ pub(crate) fn compare<'a>(
             && inside_dialog(boards, entry.index))
     };
     let covered = slots.covered();
-    let outside = |list: &'a [Element], shift: (f64, f64)| {
-        let slots: Vec<Bounds> = covered
-            .iter()
-            .map(|s| Bounds {
-                x: s.x + shift.0,
-                y: s.y + shift.1,
-                ..*s
-            })
-            .collect();
+    let outside = |list: &'a [Element]| {
+        let covered = &covered;
         move |entry: &Entry| {
             let at = entry.bounds(list);
-            !slots.iter().any(|s| within(at, *s))
+            !covered.iter().any(|s| within(at, *s))
         }
     };
-    if covered.is_empty() {
-        return compare_kept(joints, boards, shot, without_cancel, |_| true);
-    }
-    let kept = outside(boards, (0.0, 0.0));
+    let kept = outside(boards);
     let kept_board = |entry: &Entry| kept(entry) && without_cancel(entry);
-    let rough = compare_kept(joints, boards, shot, kept_board, |_| true);
-    let offset = geometry::frame_offset(boards, shot, &rough.pairs);
-    compare_kept(joints, boards, shot, kept_board, outside(shot, offset))
+    compare_kept(joints, boards, shot, kept_board, outside(shot))
 }
 
 /// Whether the shot shows a sheet (a confirmation dialog the system draws)
@@ -470,11 +458,6 @@ pub(crate) enum PictureSide {
 /// A difference that fails a run only when the before run lacks it (before.rs).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Warning {
-    /// The shot's frame sits this far right and down of the board's.
-    FrameOffset {
-        dx: f64,
-        dy: f64,
-    },
     /// In the shot the element sits this far right and down of the board's.
     Moved {
         entry: Entry,
@@ -520,6 +503,10 @@ pub(crate) enum Warning {
     /// A region of the board's frame where the pictures differ.
     Region {
         bounds: Bounds,
+        /// The area of the shot's frame that the comparison read for it.
+        shot: Bounds,
+        /// The move by which alone the area differs (regions.rs `Region`).
+        moved: Option<(f64, f64)>,
         delta: f64,
         /// The grid cells that make it up (regions.rs).
         cells: Vec<(usize, usize)>,
@@ -534,13 +521,34 @@ fn window_of(
     board: &Side,
     shot: &Side,
     window: Option<&WindowShape>,
-    offset: (f64, f64),
 ) -> Option<window::Window> {
     backend::of(platform)
         .allowances()
         .window_corners
-        .then(|| window::Window::of(board, shot, window, offset))
+        .then(|| window::Window::of(board, shot, window))
         .flatten()
+}
+
+/// Each pair's move and the geometry warnings of the pairs, with the slack
+/// the platform's text layout takes.
+fn geometry_of(
+    platform: Platform,
+    board: &Side,
+    shot: &Side,
+    pairs: &[(Entry, Entry)],
+) -> (Vec<geometry::Move>, Vec<Warning>) {
+    let allowances = backend::of(platform).allowances();
+    let glyph_slack = allowances
+        .glyph_advance_pixels
+        .map_or(0.0, |pixels| pixels / shot.scale)
+        + allowances.board_font_advance_points.unwrap_or(0.0);
+    geometry::boxes(
+        board.elements,
+        shot.elements,
+        pairs,
+        glyph_slack,
+        allowances.board_font_advance_points.is_some(),
+    )
 }
 
 /// A shot with its elements matched to the board's.
@@ -578,8 +586,7 @@ impl Warning {
 /// Whether the element that matches the board's element <board> looks the same
 /// in the shots <now> and <base>: its box is in one place of the window, each
 /// edge within one pixel, or both shots draw the same pixels wherever either
-/// has it, as under a sheet that hides it. The frame offset of neither takes
-/// part.
+/// has it, as under a sheet that hides it.
 fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let boxed = |matched: &Matched| {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
@@ -605,18 +612,19 @@ pub(crate) fn since_base(
 ) -> SinceBase {
     let mut since = SinceBase::default();
     let place = |matched: &Matched| {
-        let offset = geometry::frame_offset(board.elements, matched.side.elements, &matched.pairs);
-        let window = window_of(platform, board, &matched.side, window, offset);
-        (offset, window)
+        let (moves, _) = geometry_of(platform, board, &matched.side, &matched.pairs);
+        let placement = regions::Placement::of(board, &moves);
+        let window = window_of(platform, board, &matched.side, window);
+        (placement, window)
     };
     let (now_at, base_at) = (place(now), place(base));
     fn placed<'a>(
         matched: &'a Matched<'a>,
-        (offset, window): &'a ((f64, f64), Option<window::Window>),
+        (placement, window): &'a (regions::Placement, Option<window::Window>),
     ) -> regions::Placed<'a> {
         regions::Placed {
             shot: &matched.side,
-            offset: *offset,
+            placement,
             window: window.as_ref(),
         }
     }
@@ -656,27 +664,7 @@ pub(crate) fn warnings(
     materials: &[Bounds],
     pairs: &[(Entry, Entry)],
 ) -> Vec<Warning> {
-    let offset = geometry::frame_offset(board.elements, shot.elements, pairs);
-    let mut found = Vec::new();
-    if offset.0.abs() > EDGE_TOLERANCE || offset.1.abs() > EDGE_TOLERANCE {
-        found.push(Warning::FrameOffset {
-            dx: offset.0,
-            dy: offset.1,
-        });
-    }
-    let allowances = backend::of(platform).allowances();
-    let glyph_slack = allowances
-        .glyph_advance_pixels
-        .map_or(0.0, |pixels| pixels / shot.scale)
-        + allowances.board_font_advance_points.unwrap_or(0.0);
-    found.extend(geometry::boxes(
-        board.elements,
-        shot.elements,
-        pairs,
-        offset,
-        glyph_slack,
-        allowances.board_font_advance_points.is_some(),
-    ));
+    let (moves, mut found) = geometry_of(platform, board, shot, pairs);
     found.extend(geometry::fonts(board.elements, shot.elements, pairs));
     // The system's material takes its colours from what is behind it, which a
     // board does not draw, so nothing inside it is compared by colour or by
@@ -691,7 +679,7 @@ pub(crate) fn warnings(
         .cloned()
         .collect();
     found.extend(colour::pairs(platform, board, shot, &outside));
-    let window = window_of(platform, board, shot, window, offset);
+    let window = window_of(platform, board, shot, window);
     if window.as_ref().is_some_and(window::Window::corners_differ) {
         found.push(Warning::WindowCorners);
     }
@@ -700,11 +688,14 @@ pub(crate) fn warnings(
         unshot: &unshot,
         ..*shot
     };
+    let placement = regions::Placement::of(board, &moves);
     found.extend(
-        regions::regions(board, shot, offset, window.as_ref())
+        regions::regions(board, shot, &placement, window.as_ref())
             .into_iter()
             .map(|r| Warning::Region {
                 bounds: r.bounds,
+                shot: r.shot,
+                moved: r.moved,
                 delta: r.delta,
                 cells: r.cells,
             }),
@@ -814,40 +805,18 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::FrameOffset { .. } | Self::Region { .. } | Self::WindowCorners => None,
+            Self::Region { .. } | Self::WindowCorners => None,
         }
     }
 
     /// The warning as a sentence for the report.
     pub(crate) fn sentence(&self) -> String {
         match self {
-            Self::FrameOffset { dx, dy } => format!(
-                "The shot's frame is {} {} and {} {} of the board's",
-                pt(*dx),
-                if *dx >= 0.0 { "right" } else { "left" },
-                pt(*dy),
-                if *dy >= 0.0 { "below" } else { "above" },
-            ),
             Self::Moved { entry, dx, dy } => {
-                let mut moves = Vec::new();
-                if *dx != 0.0 {
-                    moves.push(format!(
-                        "{} {}",
-                        pt(*dx),
-                        if *dx > 0.0 { "right" } else { "left" }
-                    ));
-                }
-                if *dy != 0.0 {
-                    moves.push(format!(
-                        "{} {}",
-                        pt(*dy),
-                        if *dy > 0.0 { "down" } else { "up" }
-                    ));
-                }
                 format!(
                     "{} moved {} in the shot",
                     quoted_words(entry),
-                    moves.join(" and ")
+                    move_words(*dx, *dy)
                 )
             }
             Self::Resized { entry, dw, dh } => {
@@ -933,18 +902,55 @@ impl Warning {
                 }
                 sentence
             }
-            Self::Region { bounds, .. } => format!(
+            Self::Region {
+                bounds,
+                moved: None,
+                ..
+            } => format!(
                 "The pictures differ in the area {} wide and {} high at ({}, {})",
                 pt(bounds.width),
                 pt(bounds.height),
                 bounds.x,
                 bounds.y
             ),
+            Self::Region {
+                bounds,
+                moved: Some((dx, dy)),
+                ..
+            } => format!(
+                "The picture in the area {} wide and {} high at ({}, {}) moved {} in the shot",
+                pt(bounds.width),
+                pt(bounds.height),
+                bounds.x,
+                bounds.y,
+                move_words(*dx, *dy)
+            ),
             Self::WindowCorners => {
                 "The board and shot show different window corner shapes".to_string()
             }
         }
     }
+}
+
+/// "4 pt right and 2 pt up": a move right by <dx> and down by <dy>, each
+/// named when it is not none.
+fn move_words(dx: f64, dy: f64) -> String {
+    let mut moves = Vec::new();
+    if dx != 0.0 {
+        moves.push(format!(
+            "{} {}",
+            pt(dx),
+            if dx > 0.0 { "right" } else { "left" }
+        ));
+    }
+    if dy != 0.0 {
+        moves.push(format!(
+            "{} {}",
+            pt(dy),
+            if dy > 0.0 { "down" } else { "up" }
+        ));
+    }
+    moves.join(" and ")
 }
 
 /// "“Set up”", the words of an entry that has some.

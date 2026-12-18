@@ -1,55 +1,37 @@
-//! Geometry: where the pairs sit in their frames, after the frames are
-//! aligned, and how their text is set.
+//! Geometry: where the pairs are in their frames, and how their text is set.
+//! Each side's frame is its picture, so the checker measures each element
+//! against the board's: it names each element that moved with its own move,
+//! and no element that stayed, whatever share of the elements moved.
 
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, Warning};
 use crate::shots::{Bounds, Element, Role};
 
-fn median(mut values: Vec<f64>) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[middle]
-    } else {
-        (values[middle - 1] + values[middle]) / 2.0
-    }
+/// Where the shot draws a matched element, against the board: its box on
+/// each side, and how far right and down of the board's box the shot draws it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Move {
+    pub(crate) board: Bounds,
+    pub(crate) shot: Bounds,
+    /// The shot element's index in the shot's list.
+    pub(crate) shot_index: usize,
+    /// The move its moved warning gives: past the tolerance, or none.
+    pub(crate) by: (f64, f64),
+    /// The move as measured, within the tolerance too: the shift both edges
+    /// of an axis share, on each axis that says where the element is.
+    pub(crate) shift: (f64, f64),
 }
 
-/// How far the shot's frame sits right and down of the board's: the median
-/// offset of the matched pairs' top-left corners. Horizontally the median
-/// takes the pairs whose left edge is where the element is drawn, and only
-/// when there are none, the texts of another width.
-pub(crate) fn frame_offset(
-    board: &[Element],
-    shot: &[Element],
-    pairs: &[(Entry, Entry)],
-) -> (f64, f64) {
-    let (mut dx, mut dy, mut other_width) = (Vec::new(), Vec::new(), Vec::new());
-    for (b, s) in pairs {
-        let (from, to) = (b.bounds(board), shot[s.index].bounds);
-        // A symbol's corner is wherever the platform puts its glyph in the
-        // box, so a symbol says nothing of the frame.
-        if is_glyph_in_box(b.kind, &from, &to) {
-            continue;
-        }
-        dy.push(to.y - from.y);
-        // A text box of another width is another line layout (the board
-        // wraps the line, the shot spans its container) and the text sits
-        // in it by its alignment, so its left edge is a worse witness of the
-        // frame than the left edge of a box that is drawn where it is.
-        if b.kind != Role::Text || widths_agree(&from, &to, 0.0) {
-            dx.push(to.x - from.x);
-        } else {
-            other_width.push(to.x - from.x);
-        }
+/// The part of the shift of a box's axis that both its edges share, however
+/// little: a box that grew on one side or about its middle has none.
+fn shared_shift(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64) -> f64 {
+    let start = shot_start - board_start;
+    let end = (shot_start + shot_len) - (board_start + board_len);
+    if start * end > 0.0 {
+        start.signum() * start.abs().min(end.abs())
+    } else {
+        0.0
     }
-    if dx.is_empty() {
-        dx = other_width;
-    }
-    (median(dx), median(dy))
 }
 
 /// Whether two text boxes have the same width within the tolerance and
@@ -74,13 +56,7 @@ impl Axis {
             return None;
         }
         let grow = end - start;
-        // The part of the shift both edges share; a box that grew on one side
-        // or about its middle has none.
-        let common = if start * end > 0.0 {
-            start.signum() * start.abs().min(end.abs())
-        } else {
-            0.0
-        };
+        let common = shared_shift(board_start, board_len, shot_start, shot_len);
         // An edge past the tolerance that neither a size change nor a shared
         // shift explains is read as a shift.
         let shift = if grow.abs() <= EDGE_TOLERANCE && common.abs() <= EDGE_TOLERANCE {
@@ -177,7 +153,7 @@ fn spans_container(board: &Bounds, shot: &Bounds) -> bool {
         && (middle(shot) - middle(board)).abs() <= EDGE_TOLERANCE
 }
 
-/// The geometry warnings of the pairs, the shot's boxes moved back by `offset`.
+/// Each pair's move, and the geometry warnings of the pairs.
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
 /// each glyph that sets them: a width by the glyphs of its label, a place by
@@ -194,25 +170,30 @@ pub(crate) fn boxes(
     board: &[Element],
     shot: &[Element],
     pairs: &[(Entry, Entry)],
-    offset: (f64, f64),
     glyph_slack: f64,
     wraps_by_font: bool,
-) -> Vec<Warning> {
-    let mut warnings = Vec::new();
+) -> (Vec<Move>, Vec<Warning>) {
+    let (mut moves, mut warnings) = (Vec::new(), Vec::new());
     for (b, s) in pairs {
         let (from, to) = (b.bounds(board), &shot[s.index]);
-        let to_bounds = Bounds {
-            x: to.bounds.x - offset.0,
-            y: to.bounds.y - offset.1,
-            ..to.bounds
-        };
+        let to_bounds = to.bounds;
         let width_slack = glyph_slack * b.words.chars().count() as f64;
         let place_slack = glyph_slack * glyphs_up_to(board, pairs, &from) as f64;
+        // How far the element moved, on each axis that says where it is.
+        let mut shift = (0.0, 0.0);
         let (horizontal, vertical) = if b.kind == Role::Text {
+            let same_width = widths_agree(&from, &to_bounds, width_slack);
+            let in_container = spans_container(&from, &to_bounds);
+            if same_width {
+                shift.0 = shared_shift(from.x, from.width, to_bounds.x, to_bounds.width);
+            }
+            if !in_container {
+                shift.1 = shared_shift(from.y, from.height, to_bounds.y, to_bounds.height);
+            }
             // A platform's text box may span its container, so its left edge
             // and width say something only where the two widths agree.
             (
-                widths_agree(&from, &to_bounds, width_slack)
+                same_width
                     .then(|| {
                         Axis::start_and_length(from.x, from.width, to_bounds.x, to_bounds.width)
                     })
@@ -221,7 +202,7 @@ pub(crate) fn boxes(
                 // A text box that spans its container, as the Mac's window
                 // title spans its bar, holds the board's box and shares its
                 // middle height: the text sits where the board draws it.
-                (!spans_container(&from, &to_bounds))
+                (!in_container)
                     .then(|| {
                         Axis::start_and_length(from.y, from.height, to_bounds.y, to_bounds.height)
                     })
@@ -237,6 +218,10 @@ pub(crate) fn boxes(
         } else if is_glyph_in_box(b.kind, &from, &to_bounds) && lies_inside(&from, &to_bounds) {
             (None, None)
         } else {
+            shift = (
+                shared_shift(from.x, from.width, to_bounds.x, to_bounds.width),
+                shared_shift(from.y, from.height, to_bounds.y, to_bounds.height),
+            );
             (
                 Axis::edges(from.x, from.width, to_bounds.x, to_bounds.width)
                     .map(|axis| axis.within(width_slack, place_slack)),
@@ -262,6 +247,13 @@ pub(crate) fn boxes(
             })
         };
         let (dx, dy) = (moved(&horizontal), moved(&vertical));
+        moves.push(Move {
+            board: from,
+            shot: to_bounds,
+            shot_index: s.index,
+            by: (dx, dy),
+            shift,
+        });
         if dx != 0.0 || dy != 0.0 {
             warnings.push(Warning::Moved {
                 entry: b.clone(),
@@ -278,7 +270,7 @@ pub(crate) fn boxes(
             });
         }
     }
-    warnings
+    (moves, warnings)
 }
 
 /// The font warnings of the text pairs: size past the tolerance, and any

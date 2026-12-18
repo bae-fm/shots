@@ -34,7 +34,6 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
         analysis: crate::verify::Analysis {
             seen: crate::shots::tests::list_seen(),
             pairs: Vec::new(),
-            offset: (0.0, 0.0),
             findings,
             warnings,
         },
@@ -68,19 +67,13 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
                     aspect: Aspect::Value,
                 },
             ],
-            vec![
-                Warning::FrameOffset {
-                    dx: 8.04,
-                    dy: -7.96,
-                },
-                Warning::Colour {
-                    entry: entry("", Role::Image),
-                    part: Part::Background,
-                    board: [0x22, 0x22, 0x30],
-                    shot: [0x1E, 0x1E, 0x1E],
-                    delta: 4.25,
-                },
-            ],
+            vec![Warning::Colour {
+                entry: entry("", Role::Image),
+                part: Part::Background,
+                board: [0x22, 0x22, 0x30],
+                shot: [0x1E, 0x1E, 0x1E],
+                delta: 4.25,
+            }],
         ),
         checked(
             "mac.welcome.b",
@@ -98,6 +91,13 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
                         width: 80.0,
                         height: 16.0,
                     },
+                    shot: Bounds {
+                        x: 16.0,
+                        y: 32.0,
+                        width: 80.0,
+                        height: 16.0,
+                    },
+                    moved: None,
                     delta: 9.0,
                     cells: (1..6).map(|column| (column, 2)).collect(),
                 },
@@ -151,8 +151,6 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
              "element": {"role": "toggle", "words": "Sync"}, "aspect": "value",
              "board": "on", "shot": "off",
              "sentence": "The toggle “Sync” has the value “on” on the board and “off” in the shot"},
-            {"scene": "mac.welcome.a", "level": "warning", "kind": "frame-offset", "dx": 8.0, "dy": -8.0,
-             "sentence": "The shot's frame is 8 pt right and 8 pt above of the board's"},
             {"scene": "mac.welcome.a", "level": "warning", "kind": "colour", "component": "MacRow",
              "element": {"role": "image", "words": ""}, "part": "background",
              "board": "#222230", "shot": "#1E1E1E", "delta": 4.25,
@@ -205,7 +203,7 @@ fn a_later_run_compares_with_the_file_as_its_before_run() {
     let checked = vec![checked(
         "mac.welcome.a",
         vec![beta.clone()],
-        vec![Warning::FrameOffset { dx: 1.0, dy: 0.0 }],
+        vec![Warning::WindowCorners],
     )];
     let before = crate::before::Before::parse(
         &text(

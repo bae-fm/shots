@@ -2,6 +2,16 @@ use super::*;
 use crate::compare::normalize::tests::element;
 use crate::shots::Role;
 
+/// Every point compared in place.
+static IN_PLACE: Placement = Placement {
+    columns: 0,
+    rows: 0,
+    at: Vec::new(),
+    shot: Vec::new(),
+    rest: (0.0, 0.0),
+    groups: Vec::new(),
+};
+
 const GREY: [u8; 3] = [40, 40, 48];
 const WHITE: [u8; 3] = [240, 240, 240];
 
@@ -58,7 +68,7 @@ fn a_colour_off_by_a_few_levels_under_the_same_ink_marks_no_region() {
     let found = regions(
         &side(&[], &board, 1.0),
         &side(&[], &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert!(found.is_empty(), "{found:?}");
@@ -82,7 +92,7 @@ fn the_same_square_with_differently_antialiased_edges_marks_no_region() {
     let found = regions(
         &side(&[], &board, 1.0),
         &side(&[], &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert!(found.is_empty(), "{found:?}");
@@ -95,7 +105,7 @@ fn a_one_pixel_move_at_two_pixels_to_the_point_marks_no_region() {
     let found = regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert!(found.is_empty(), "{found:?}");
@@ -110,7 +120,7 @@ fn a_move_of_one_point_marks_no_region() {
     let found = regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert!(found.is_empty(), "{found:?}");
@@ -125,7 +135,7 @@ fn a_shape_drawn_a_point_larger_marks_no_region() {
     let found = regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert!(found.is_empty(), "{found:?}");
@@ -140,7 +150,7 @@ fn moved_past_one_point(grey: [u8; 3]) -> Vec<Region> {
     regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     )
 }
@@ -178,7 +188,7 @@ fn another_word_in_the_same_box_marks_its_region() {
     let found = regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1, "{found:?}");
@@ -196,7 +206,7 @@ fn the_same_shape_in_another_colour_marks_its_region() {
     let found = regions(
         &side(&[], &board, 2.0),
         &side(&[], &shot, 2.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1, "{found:?}");
@@ -205,7 +215,7 @@ fn the_same_shape_in_another_colour_marks_its_region() {
 #[test]
 fn equal_pictures_have_no_regions() {
     let p = picture(64, 64, &[(20, 20, 8)]);
-    assert!(regions(&side(&[], &p, 1.0), &side(&[], &p, 1.0), (0.0, 0.0), None).is_empty());
+    assert!(regions(&side(&[], &p, 1.0), &side(&[], &p, 1.0), &IN_PLACE, None).is_empty());
 }
 
 #[test]
@@ -215,7 +225,7 @@ fn a_changed_icon_marks_its_cell() {
     let found = regions(
         &side(&[], &board, 1.0),
         &side(&[], &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1);
@@ -238,7 +248,7 @@ fn neighbouring_cells_merge_into_one_rectangle() {
     let found = regions(
         &side(&[], &board, 1.0),
         &side(&[], &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1);
@@ -260,7 +270,7 @@ fn cells_apart_are_separate_regions() {
     let found = regions(
         &side(&[], &board, 1.0),
         &side(&[], &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 2);
@@ -287,7 +297,7 @@ fn regions_inside(role: Role) -> Vec<Region> {
     regions(
         &side(&list, &board, 1.0),
         &side(&list, &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     )
 }
@@ -315,7 +325,7 @@ fn a_difference_inside_a_text_box_in_a_control_is_left_to_the_text_checks() {
     let found = regions(
         &side(&list, &board, 1.0),
         &side(&list, &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     let [only] = found.as_slice() else {
@@ -334,7 +344,7 @@ fn a_text_folded_into_a_named_control_is_compared() {
     let found = regions(
         &side(&list, &board, 1.0),
         &side(&list, &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1, "{found:?}");
@@ -355,25 +365,121 @@ fn an_image_element_is_compared() {
     let found = regions(
         &side(&list, &board, 1.0),
         &side(&list, &shot, 1.0),
-        (0.0, 0.0),
+        &IN_PLACE,
         None,
     );
     assert_eq!(found.len(), 1);
 }
 
+/// The placement of a board whose element at <at> the shot draws moved by
+/// <by>, past the tolerance, and of no other element.
+fn one_moved(board: &Side, at: Bounds, by: (f64, f64)) -> Placement {
+    measured(board, at, by, by)
+}
+
+/// The placement of a board whose element at <at> the shot draws <shift>
+/// away, a move whose warning gives <by>, and of no other element.
+fn measured(board: &Side, at: Bounds, by: (f64, f64), shift: (f64, f64)) -> Placement {
+    let shot = Bounds {
+        x: at.x + shift.0,
+        y: at.y + shift.1,
+        ..at
+    };
+    Placement::of(
+        board,
+        &[Move {
+            board: at,
+            shot,
+            shot_index: 0,
+            by,
+            shift,
+        }],
+    )
+}
+
+const SQUARE_AT_16: Bounds = Bounds {
+    x: 16.0,
+    y: 16.0,
+    width: 16.0,
+    height: 16.0,
+};
+
 #[test]
-fn the_frames_are_aligned_by_the_offset_and_pictures_by_their_scale() {
-    // The board's square at (20, 20) pt; the shot draws it 4 pt right and
-    // 4 pt down at two pixels to the point.
+fn a_moved_element_is_compared_where_the_shot_draws_it_and_pictures_by_their_scale() {
+    // The board's square at (20, 20) pt; the shot draws its element 4 pt
+    // right and 4 pt down at two pixels to the point.
     let board = picture(64, 64, &[(20, 20, 8)]);
     let shot = picture(128, 128, &[(48, 48, 16)]);
-    let found = regions(
-        &side(&[], &board, 1.0),
-        &side(&[], &shot, 2.0),
-        (4.0, 4.0),
-        None,
-    );
+    let board = side(&[], &board, 1.0);
+    let placement = one_moved(&board, SQUARE_AT_16, (4.0, 4.0));
+    let found = regions(&board, &side(&[], &shot, 2.0), &placement, None);
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn what_stayed_beside_a_moved_element_is_compared_where_it_is() {
+    // The element's square moves 4 pt right and down, and the square at
+    // (44, 44) pt, of no element, stays.
+    let board = picture(64, 64, &[(20, 20, 8), (44, 44, 8)]);
+    let shot = picture(64, 64, &[(24, 24, 8), (44, 44, 8)]);
+    let board = side(&[], &board, 1.0);
+    let placement = one_moved(&board, SQUARE_AT_16, (4.0, 4.0));
+    let found = regions(&board, &side(&[], &shot, 1.0), &placement, None);
+    assert!(found.is_empty(), "{found:?}");
+    // In place, the moved square differs.
+    let found = regions(&board, &side(&[], &shot, 1.0), &IN_PLACE, None);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn content_of_no_element_that_moved_with_a_group_is_a_region_with_its_move() {
+    // The element's square and a square no element names beside it both move
+    // 4 pt right and down; a third square, also of no element, turns grey.
+    let board = picture(64, 64, &[(20, 20, 8), (44, 20, 8), (20, 48, 8)]);
+    let shot = picture(64, 64, &[(24, 24, 8), (48, 24, 8)]);
+    let board = side(&[], &board, 1.0);
+    let placement = one_moved(&board, SQUARE_AT_16, (4.0, 4.0));
+    let found = regions(&board, &side(&[], &shot, 1.0), &placement, None);
+    let moves: Vec<_> = found
+        .iter()
+        .map(|r| (r.bounds.x, r.bounds.y, r.moved))
+        .collect();
+    assert_eq!(
+        moves,
+        [(32.0, 16.0, Some((4.0, 4.0))), (16.0, 48.0, None)],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn content_that_moved_with_a_group_within_the_tolerance_is_no_region() {
+    // Every square moves 2 pt right, the element's and one no element names.
+    let board = picture(64, 64, &[(20, 20, 8), (44, 20, 8)]);
+    let shot = picture(64, 64, &[(22, 20, 8), (46, 20, 8)]);
+    let board = side(&[], &board, 1.0);
+    let placement = measured(&board, SQUARE_AT_16, (0.0, 0.0), (2.0, 0.0));
+    let found = regions(&board, &side(&[], &shot, 1.0), &placement, None);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_region_of_a_moved_element_is_marked_where_the_shot_draws_it() {
+    // The element moves 4 pt right and down and its square turns grey.
+    let board = picture(64, 64, &[(20, 20, 8)]);
+    let shot = picture(64, 64, &[]);
+    let board = side(&[], &board, 1.0);
+    let placement = one_moved(&board, SQUARE_AT_16, (4.0, 4.0));
+    let found = regions(&board, &side(&[], &shot, 1.0), &placement, None);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].bounds, SQUARE_AT_16);
+    assert_eq!(
+        found[0].shot,
+        Bounds {
+            x: 20.0,
+            y: 20.0,
+            ..SQUARE_AT_16
+        }
+    );
 }
 
 #[test]
@@ -388,12 +494,12 @@ fn an_area_the_board_marks_as_not_in_the_shot_is_left_out() {
     }];
     let mut with = side(&[], &board, 1.0);
     with.unshot = &area;
-    assert!(regions(&with, &side(&[], &shot, 1.0), (0.0, 0.0), None).is_empty());
+    assert!(regions(&with, &side(&[], &shot, 1.0), &IN_PLACE, None).is_empty());
     assert_eq!(
         regions(
             &side(&[], &board, 1.0),
             &side(&[], &shot, 1.0),
-            (0.0, 0.0),
+            &IN_PLACE,
             None
         )
         .len(),
@@ -420,7 +526,7 @@ fn new_since_in(
     );
     let placed = |shot| Placed {
         shot,
-        offset: (0.0, 0.0),
+        placement: &IN_PLACE,
         window: None,
     };
     differs_more(
@@ -491,7 +597,7 @@ fn content_past_the_end_of_the_base_s_picture_is_new() {
     );
     let placed = |shot| Placed {
         shot,
-        offset: (0.0, 0.0),
+        placement: &IN_PLACE,
         window: None,
     };
     assert!(differs_more(
@@ -602,15 +708,22 @@ fn a_difference_where_the_base_s_shot_was_the_system_s_material_is_not_new() {
             side(&[], &base, 2.0),
             side(&[], &now, 2.0),
         );
-        let placed = |shot, down| Placed {
+        let whole = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 32.0,
+            height: 32.0,
+        };
+        let lower = one_moved(&board, whole, (0.0, 12.0));
+        let placed = |shot, placement| Placed {
             shot,
-            offset: (0.0, down),
+            placement,
             window: None,
         };
         differs_more(
             &board,
-            &placed(&now, 0.0),
-            &placed(&base, 12.0),
+            &placed(&now, &IN_PLACE),
+            &placed(&base, &lower),
             &[],
             &[down_to(20.0)],
             &ALL_CELLS,

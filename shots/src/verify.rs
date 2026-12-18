@@ -245,8 +245,6 @@ pub(crate) struct Analysis {
     pub(crate) seen: Seen,
     /// The matched elements: (board index, shot index).
     pub(crate) pairs: Vec<(usize, usize)>,
-    /// How far the shot's frame sits right and down of the board's.
-    pub(crate) offset: (f64, f64),
     pub(crate) findings: Vec<Finding>,
     pub(crate) warnings: Vec<Warning>,
 }
@@ -388,7 +386,6 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &result.pairs,
     );
     Analysis {
-        offset: compare::geometry::frame_offset(&list.elements, &shot.list.elements, &result.pairs),
         pairs: result
             .pairs
             .iter()
