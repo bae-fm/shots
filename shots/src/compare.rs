@@ -576,7 +576,7 @@ pub(crate) struct SinceBase {
     /// The regions where the shot differs from the board and the before shot
     /// did not (`regions::differs_more`), which are the new regions.
     pub(crate) new_regions: BTreeSet<usize>,
-    /// The moved and resized warnings of elements that look as they did
+    /// The moved and resized warnings of elements that draw as they did
     /// (`unchanged`), none of which is new.
     pub(crate) unchanged: BTreeSet<usize>,
 }
@@ -592,9 +592,11 @@ impl Warning {
 }
 
 /// Whether the element that matches the board's element <board> looks the same
-/// in the shots <now> and <base>: its box is in one place of the window, each
-/// edge within one pixel, or both shots draw the same pixels wherever either
-/// has it, as under a sheet that hides it.
+/// in the shots <now> and <base>: what it draws ([`ink::Inked::ink`]) inside
+/// its boxes of both shots is in one place of the window, each edge within one
+/// pixel, or both shots draw the same pixels wherever either has it, as under
+/// a sheet that hides it. Its boxes take no part, since they may move around a
+/// drawing that stays.
 fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let boxed = |matched: &Matched| {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
@@ -603,10 +605,20 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let (Some(here), Some(there)) = (boxed(now), boxed(base)) else {
         return false;
     };
+    let area = Bounds::union(here, [there]);
+    let hidden: Vec<Bounds> = ink::hidden(&now.side)
+        .chain(ink::hidden(&base.side))
+        .collect();
+    let drawn = |side: &Side| ink::Inked::new(side, &hidden).ink(area);
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
-    (0..4).all(|edge| (edges(here)[edge] - edges(there)[edge]).abs() <= pixel)
-        || regions::drawn_alike(&now.side, &base.side, Bounds::union(here, [there]))
+    let in_place = match (drawn(&now.side), drawn(&base.side)) {
+        (Some(here), Some(there)) => {
+            (0..4).all(|edge| (edges(here)[edge] - edges(there)[edge]).abs() <= pixel)
+        }
+        _ => false,
+    };
+    in_place || regions::drawn_alike(&now.side, &base.side, area)
 }
 
 /// What the shot <base> says of <warnings>, the warnings of the shot <now>.

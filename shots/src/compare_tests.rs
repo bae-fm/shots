@@ -661,3 +661,36 @@ fn an_ios_alert_that_lists_its_cancel_is_compared_with_it() {
         ["Shot is missing the button “Cancel”"]
     );
 }
+
+#[test]
+fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
+    // A clock right-aligned in its box in the shot and left-aligned in the
+    // before run's shot: the box stays, and what it draws moves 3.5 pt.
+    let mut clock = button("1:42");
+    clock.bounds = ink::tests::at(5.0, 5.0, 40.0, 20.0);
+    let board = [clock];
+    let pairs = compare(Platform::Android, &board, &board, Slots::NONE).pairs;
+    let drawn_at = |x: f64| {
+        ink::tests::painted(
+            60.0,
+            30.0,
+            2.0,
+            &[(ink::tests::at(x, 9.0, 20.0, 12.0), ink::tests::WHITE)],
+        )
+    };
+    let (now, base) = (drawn_at(9.5), drawn_at(6.0));
+    let matched = |picture| Matched {
+        materials: &[],
+        side: Side {
+            elements: &board,
+            picture,
+            scale: 2.0,
+            unshot: &[],
+        },
+        pairs: pairs.clone(),
+        clips: &[],
+    };
+    let entry = &pairs[0].0;
+    assert!(!unchanged(entry, &matched(&now), &matched(&base)));
+    assert!(unchanged(entry, &matched(&now), &matched(&now)));
+}
