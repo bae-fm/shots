@@ -9,7 +9,7 @@ use super::components::components;
 use super::geometry::Move;
 use super::normalize::entries;
 use super::window::Window;
-use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, REGION_CELL, Side};
+use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Element, Picture, Role};
 
 /// Two pictures are alike when no pixel is more than this many levels (a
@@ -679,16 +679,8 @@ pub(super) fn regions(
             if moved.as_ref().is_some_and(within) {
                 return None;
             }
-            // The move as a moved element's warning gives it: an axis within
-            // the tolerance is no move.
-            let past = |length: f64| {
-                if length.abs() > EDGE_TOLERANCE {
-                    length
-                } else {
-                    0.0
-                }
-            };
-            let named = moved.map(|(dx, dy)| (past(dx), past(dy)));
+            // The move as a moved element's warning gives it.
+            let named = moved.map(|(dx, dy)| (past_tolerance(dx), past_tolerance(dy)));
             let (left, top, right, bottom) = component.extent();
             let delta = component
                 .cells

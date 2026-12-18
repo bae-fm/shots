@@ -30,6 +30,16 @@ pub(crate) const DELTA_E_TOLERANCE: f64 = 3.0;
 /// The side of a cell of the region grid, in points.
 pub(crate) const REGION_CELL: f64 = 16.0;
 
+/// <length>, or none when it is within [`EDGE_TOLERANCE`]: an edge's move or
+/// a box's growth as a warning gives it.
+pub(crate) fn past_tolerance(length: f64) -> f64 {
+    if length.abs() > EDGE_TOLERANCE {
+        length
+    } else {
+        0.0
+    }
+}
+
 /// The tolerances, named, for the report to print.
 pub(crate) fn tolerances() -> Vec<String> {
     vec![

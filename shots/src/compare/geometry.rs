@@ -4,7 +4,7 @@
 //! and no element that stayed, whatever share of the elements moved.
 
 use super::normalize::Entry;
-use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, Warning};
+use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, Warning, past_tolerance};
 use crate::shots::{Bounds, Element, Role};
 
 /// Where the shot draws a matched element, against the board: its box on
@@ -228,24 +228,8 @@ pub(crate) fn boxes(
                 Axis::edges(from.y, from.height, to_bounds.y, to_bounds.height),
             )
         };
-        let moved = |axis: &Option<Axis>| {
-            axis.as_ref().map_or(0.0, |a| {
-                if a.shift.abs() > EDGE_TOLERANCE {
-                    a.shift
-                } else {
-                    0.0
-                }
-            })
-        };
-        let grown = |axis: &Option<Axis>| {
-            axis.as_ref().map_or(0.0, |a| {
-                if a.grow.abs() > EDGE_TOLERANCE {
-                    a.grow
-                } else {
-                    0.0
-                }
-            })
-        };
+        let moved = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.shift));
+        let grown = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.grow));
         let (dx, dy) = (moved(&horizontal), moved(&vertical));
         moves.push(Move {
             board: from,
