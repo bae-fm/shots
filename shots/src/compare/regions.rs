@@ -72,23 +72,47 @@ fn texts(list: &[Element], moved_back: impl Fn(usize) -> (f64, f64)) -> Vec<Boun
         .collect()
 }
 
-/// Where the shot draws each point of the board's frame: moved as the
-/// innermost matched element that draws there on either side moved past the
-/// tolerance, and in place where none does. Each side's frame is its picture,
-/// so content that moved with its element is compared where the shot draws
-/// it, and content that stayed is compared where it is, whichever there is
-/// more of.
-pub(crate) struct Placement {
+/// Where the shot draws each point of the board's frame.
+#[derive(Clone, Copy)]
+pub(crate) enum Placement<'a> {
+    /// As the matched elements moved ([`Measured`]).
+    Measured(&'a Measured),
+    /// Every point moved by the one move.
+    Uniform((f64, f64)),
+}
+
+impl Placement<'_> {
+    /// The move at the point (`x`, `y`) of the board's frame.
+    fn at(self, point: (f64, f64)) -> (f64, f64) {
+        match self {
+            Self::Measured(measured) => measured.at(point),
+            Self::Uniform(by) => by,
+        }
+    }
+
+    /// The shot's place of the point (`x`, `y`) of the board's frame.
+    fn shot_point(self, (x, y): (f64, f64)) -> (f64, f64) {
+        let by = self.at((x, y));
+        (x + by.0, y + by.1)
+    }
+}
+
+/// The placement that the matched elements' moves give: each point of the
+/// board's frame moved as the innermost matched element that draws there on
+/// either side moved past the tolerance, and in place where none does. Each
+/// side's frame is its picture, so content that moved with its element is
+/// compared where the shot draws it, and content that stayed is compared where
+/// it is, whichever there is more of.
+pub(crate) struct Measured {
     columns: usize,
     rows: usize,
     /// The move at each point of the grid, row by row: the cell of a point
-    /// of the board's frame is the whole point it lies in.
+    /// of the board's frame is the whole point it lies in. A point past the
+    /// grid is in place.
     at: Vec<(f64, f64)>,
     /// The move of each matched element of the shot, by its index in the
     /// shot's list.
     shot: Vec<(usize, (f64, f64))>,
-    /// The move of each point past the grid.
-    rest: (f64, f64),
     /// The moves of the groups of elements that moved, as measured: the
     /// pairs whose shifts round to one half point are a group, which moved by
     /// the shift of the first of them. A group that rounds to no move is left
@@ -96,7 +120,7 @@ pub(crate) struct Placement {
     groups: Vec<(f64, f64)>,
 }
 
-/// The moves of the groups of elements that moved (`Placement::groups`).
+/// The moves of the groups of elements that moved (`Measured::groups`).
 fn groups(moves: &[Move]) -> Vec<(f64, f64)> {
     let half_points = |(dx, dy): (f64, f64)| ((dx * 2.0).round(), (dy * 2.0).round());
     let mut groups: Vec<((f64, f64), usize)> = Vec::new();
@@ -116,7 +140,7 @@ fn groups(moves: &[Move]) -> Vec<(f64, f64)> {
     groups.into_iter().map(|(shift, _)| shift).collect()
 }
 
-impl Placement {
+impl Measured {
     /// The placement of the board's frame by the <moves> of its pairs. An
     /// element's box on the board takes what it drew there, and its box in the
     /// shot takes what it now covers; where boxes overlap, the smaller one,
@@ -149,31 +173,18 @@ impl Placement {
             rows,
             at,
             shot: moves.iter().map(|m| (m.shot_index, m.by)).collect(),
-            rest: (0.0, 0.0),
             groups: groups(moves),
-        }
-    }
-
-    /// Every point of the board's frame moved by <by>.
-    fn uniform(by: (f64, f64)) -> Self {
-        Self {
-            columns: 0,
-            rows: 0,
-            at: Vec::new(),
-            shot: Vec::new(),
-            rest: by,
-            groups: Vec::new(),
         }
     }
 
     /// The move at the point (`x`, `y`) of the board's frame.
     fn at(&self, (x, y): (f64, f64)) -> (f64, f64) {
         if x < 0.0 || y < 0.0 {
-            return self.rest;
+            return (0.0, 0.0);
         }
         let (column, row) = (x as usize, y as usize);
         if column >= self.columns || row >= self.rows {
-            return self.rest;
+            return (0.0, 0.0);
         }
         self.at[row * self.columns + column]
     }
@@ -185,12 +196,6 @@ impl Placement {
             .find(|(at, _)| *at == index)
             .map_or((0.0, 0.0), |(_, by)| *by)
     }
-
-    /// The shot's place of the point (`x`, `y`) of the board's frame.
-    fn shot_point(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let by = self.at((x, y));
-        (x + by.0, y + by.1)
-    }
 }
 
 /// The pixels of the two pictures at the point `point` of the board's frame,
@@ -199,7 +204,7 @@ impl Placement {
 fn pixels_at(
     board: &Side,
     shot: &Side,
-    placement: &Placement,
+    placement: Placement,
     window: Option<&Window>,
     point: (f64, f64),
 ) -> Option<[(i64, i64); 2]> {
@@ -221,7 +226,7 @@ fn pixels_at(
 fn colours_at(
     board: &Side,
     shot: &Side,
-    placement: &Placement,
+    placement: Placement,
     window: Option<&Window>,
     point: (f64, f64),
 ) -> Option<(Rgb, Rgb)> {
@@ -275,7 +280,7 @@ fn outside_neighbourhood(
 fn cell_delta(
     board: &Side,
     shot: &Side,
-    placement: &Placement,
+    placement: Placement,
     x: f64,
     y: f64,
     window: Option<&Window>,
@@ -319,7 +324,7 @@ fn apart_within(
 /// point of the board's frame, and `window` is the window both pictures draw.
 pub(super) struct Placed<'a> {
     pub(super) shot: &'a Side<'a>,
-    pub(super) placement: &'a Placement,
+    pub(super) placement: Placement<'a>,
     pub(super) window: Option<&'a Window>,
 }
 
@@ -616,7 +621,7 @@ pub(crate) fn grid((width, height): (u32, u32), scale: f64) -> (usize, usize) {
 pub(super) fn regions(
     board: &Side,
     shot: &Side,
-    placement: &Placement,
+    placement: &Measured,
     window: Option<&Window>,
 ) -> Vec<Region> {
     let left_out: Vec<Bounds> = texts(board.elements, |_| (0.0, 0.0))
@@ -636,12 +641,12 @@ pub(super) fn regions(
             if left_out.iter().any(|b| meets(*b, x, y)) {
                 continue;
             }
-            *cell =
-                cell_delta(board, shot, placement, x, y, window).filter(|d| *d > DELTA_E_TOLERANCE);
+            *cell = cell_delta(board, shot, Placement::Measured(placement), x, y, window)
+                .filter(|d| *d > DELTA_E_TOLERANCE);
         }
     }
 
-    let alike_at = |placement: &Placement, cells: &[(usize, usize)]| {
+    let alike_at = |placement: Placement, cells: &[(usize, usize)]| {
         let placed = Placed {
             shot,
             placement,
@@ -657,11 +662,11 @@ pub(super) fn regions(
         .groups
         .iter()
         .filter(|by| within(by))
-        .map(|by| Placement::uniform(*by))
+        .map(|by| Placement::Uniform(*by))
         .collect();
     for (row, cells) in marked.iter_mut().enumerate() {
         for (column, cell) in cells.iter_mut().enumerate() {
-            if cell.is_some() && small.iter().any(|at| alike_at(at, &[(column, row)])) {
+            if cell.is_some() && small.iter().any(|at| alike_at(*at, &[(column, row)])) {
                 *cell = None;
             }
         }
@@ -669,13 +674,13 @@ pub(super) fn regions(
     // Neighbouring marked cells (sharing an edge) are one region.
     components(columns, rows, |column, row| marked[row][column].is_some())
         .into_iter()
-        .filter(|component| !alike_at(placement, &component.cells))
+        .filter(|component| !alike_at(Placement::Measured(placement), &component.cells))
         .filter_map(|component| {
             let moved = placement
                 .groups
                 .iter()
                 .copied()
-                .find(|by| alike_at(&Placement::uniform(*by), &component.cells));
+                .find(|by| alike_at(Placement::Uniform(*by), &component.cells));
             if moved.as_ref().is_some_and(within) {
                 return None;
             }

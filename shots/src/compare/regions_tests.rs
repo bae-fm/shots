@@ -2,13 +2,12 @@ use super::*;
 use crate::compare::normalize::tests::element;
 use crate::shots::Role;
 
-/// Every point compared in place.
-static IN_PLACE: Placement = Placement {
+/// No element moved: every point compared in place.
+static IN_PLACE: Measured = Measured {
     columns: 0,
     rows: 0,
     at: Vec::new(),
     shot: Vec::new(),
-    rest: (0.0, 0.0),
     groups: Vec::new(),
 };
 
@@ -373,19 +372,19 @@ fn an_image_element_is_compared() {
 
 /// The placement of a board whose element at <at> the shot draws moved by
 /// <by>, past the tolerance, and of no other element.
-fn one_moved(board: &Side, at: Bounds, by: (f64, f64)) -> Placement {
+fn one_moved(board: &Side, at: Bounds, by: (f64, f64)) -> Measured {
     measured(board, at, by, by)
 }
 
 /// The placement of a board whose element at <at> the shot draws <shift>
 /// away, a move whose warning gives <by>, and of no other element.
-fn measured(board: &Side, at: Bounds, by: (f64, f64), shift: (f64, f64)) -> Placement {
+fn measured(board: &Side, at: Bounds, by: (f64, f64), shift: (f64, f64)) -> Measured {
     let shot = Bounds {
         x: at.x + shift.0,
         y: at.y + shift.1,
         ..at
     };
-    Placement::of(
+    Measured::of(
         board,
         &[Move {
             board: at,
@@ -526,7 +525,7 @@ fn new_since_in(
     );
     let placed = |shot| Placed {
         shot,
-        placement: &IN_PLACE,
+        placement: Placement::Measured(&IN_PLACE),
         window: None,
     };
     differs_more(
@@ -597,7 +596,7 @@ fn content_past_the_end_of_the_base_s_picture_is_new() {
     );
     let placed = |shot| Placed {
         shot,
-        placement: &IN_PLACE,
+        placement: Placement::Measured(&IN_PLACE),
         window: None,
     };
     assert!(differs_more(
@@ -717,7 +716,7 @@ fn a_difference_where_the_base_s_shot_was_the_system_s_material_is_not_new() {
         let lower = one_moved(&board, whole, (0.0, 12.0));
         let placed = |shot, placement| Placed {
             shot,
-            placement,
+            placement: Placement::Measured(placement),
             window: None,
         };
         differs_more(

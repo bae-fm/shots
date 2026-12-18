@@ -623,18 +623,18 @@ pub(crate) fn since_base(
     let mut since = SinceBase::default();
     let place = |matched: &Matched| {
         let (moves, _) = geometry_of(platform, board, &matched.side, &matched.pairs);
-        let placement = regions::Placement::of(board, &moves);
+        let placement = regions::Measured::of(board, &moves);
         let window = window_of(platform, board, &matched.side, window);
         (placement, window)
     };
     let (now_at, base_at) = (place(now), place(base));
     fn placed<'a>(
         matched: &'a Matched<'a>,
-        (placement, window): &'a (regions::Placement, Option<window::Window>),
+        (placement, window): &'a (regions::Measured, Option<window::Window>),
     ) -> regions::Placed<'a> {
         regions::Placed {
             shot: &matched.side,
-            placement,
+            placement: regions::Placement::Measured(placement),
             window: window.as_ref(),
         }
     }
@@ -698,7 +698,7 @@ pub(crate) fn warnings(
         unshot: &unshot,
         ..*shot
     };
-    let placement = regions::Placement::of(board, &moves);
+    let placement = regions::Measured::of(board, &moves);
     found.extend(
         regions::regions(board, shot, &placement, window.as_ref())
             .into_iter()
