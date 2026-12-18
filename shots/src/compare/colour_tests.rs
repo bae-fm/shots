@@ -128,6 +128,58 @@ fn a_background_of_many_near_shades_beats_a_text_of_one_fill() {
 }
 
 #[test]
+fn a_glyph_on_a_blur_is_the_colour_the_border_lacks() {
+    // mac.errors.alert: “Error” on an alert's material, which blurs dark
+    // shades from #3A4050 to #686056 behind it. The darkest shade has more
+    // pixels than the glyphs' #E3E5E3.
+    let glyph = [227, 229, 227];
+    let picture = picture(36, 12, |x, y| match x {
+        14..22 if (4..8).contains(&y) => glyph,
+        0..12 => [104, 96, 86],
+        12..24 => [80, 80, 76],
+        _ => [58, 64, 80],
+    });
+    let bounds = Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: 36.0,
+        height: 12.0,
+    };
+    let palette = palette(&picture, 1.0, bounds, true).unwrap();
+    assert!(matches!(palette.backdrop, Backdrop::Varied(_)));
+    assert_eq!(palette.glyph_colour(), Some(glyph));
+}
+
+#[test]
+fn a_glyph_that_fills_most_of_a_tight_box_on_a_blur_is_read_as_the_glyph() {
+    // mac.activity.panel.problem-open's board: the box fits the text, so its
+    // most frequent colour is the glyphs' #DFDFE0, over a blur whose shades
+    // fill the border, which one glyph pixel touches.
+    let glyph = [223, 223, 224];
+    let picture = picture(24, 12, |x, y| {
+        if ((2..10).contains(&y) && (1..23).contains(&x) && x % 3 != 0) || (x, y) == (7, 0) {
+            return glyph;
+        }
+        match x {
+            0..6 => [62, 61, 60],
+            6..12 => [102, 97, 89],
+            12..18 => [72, 81, 74],
+            _ => [50, 59, 66],
+        }
+    });
+    let bounds = Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: 24.0,
+        height: 12.0,
+    };
+    let palette = palette(&picture, 1.0, bounds, true).unwrap();
+    assert_eq!(palette.background, glyph);
+    assert!(matches!(palette.backdrop, Backdrop::Varied(_)));
+    assert_eq!(palette.glyph_colour(), Some(glyph));
+}
+
+#[test]
 fn a_box_of_one_colour_has_no_foreground() {
     let picture = picture(4, 4, |_, _| [9, 9, 9]);
     let bounds = Bounds {

@@ -219,8 +219,28 @@ const FULL_COVERAGE_SHARE: f64 = 0.25;
 /// colour.
 const THIN_GLYPH_PEAK: f64 = 0.7;
 
+/// The least share of the pixels on a box's border that lie within
+/// [`DELTA_E_TOLERANCE`] of its background for the background to be flat.
+/// A text on a material's blur or a gradient has no one colour around it.
+const FLAT_BORDER_SHARE: f64 = 0.5;
+
+/// The least share of a box's border that a group of colours within
+/// [`DELTA_E_TOLERANCE`] of each other covers to be part of a varied
+/// backdrop, and not the few pixels of a glyph that touches the border.
+const BACKDROP_SHARE: f64 = 0.05;
+
+/// What a box's glyphs are drawn over.
+enum Backdrop {
+    /// One colour, the palette's background, fills the box's border.
+    Flat,
+    /// The centres of the groups of colours that fill the box's border, which
+    /// vary past [`DELTA_E_TOLERANCE`] from the background.
+    Varied(Vec<Lab>),
+}
+
 struct Palette {
     background: Rgb,
+    backdrop: Backdrop,
     foreground: Vec<(Rgb, usize)>,
     /// Every colour of the box, background included, with its pixels.
     colours: Vec<(Rgb, usize)>,
@@ -296,10 +316,32 @@ impl Palette {
         })
     }
 
+    /// The colour of the glyph pixels with the highest coverage.
+    fn glyph_colour(&self) -> Option<Rgb> {
+        match &self.backdrop {
+            Backdrop::Flat => self.glyph_on_flat(),
+            Backdrop::Varied(border) => self.glyph_on_varied(border),
+        }
+    }
+
+    /// On a varied backdrop the most frequent colour of the box can be the
+    /// glyphs' or a shade of the backdrop. The glyphs draw what the backdrop
+    /// lacks: of the box's colours farther than [`FAR_FROM_BACKGROUND`] from
+    /// each of the backdrop's colours, the most frequent group's colour.
+    fn glyph_on_varied(&self, backdrop: &[Lab]) -> Option<Rgb> {
+        let far = self.colours.iter().copied().filter(|(colour, _)| {
+            let lab = Lab::of(*colour);
+            backdrop
+                .iter()
+                .all(|shade| delta_e(*shade, lab) > FAR_FROM_BACKGROUND)
+        });
+        groups_of(far).first().map(|group| group.colour)
+    }
+
     /// Follow the dominant foreground colour away from the background to find
     /// the glyph pixels with the highest coverage. Another colour inside the
     /// text box can have more contrast without lying on that blend line.
-    fn glyph_colour(&self) -> Option<Rgb> {
+    fn glyph_on_flat(&self) -> Option<Rgb> {
         let (mode, count) = self.mode()?;
         let offset = |colour: Rgb| self.offset(colour);
         let dominant = offset(mode);
@@ -349,6 +391,7 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
     }
     let (background, lab) = background_of(&counts)?;
     let pixels = counts.values().sum();
+    let backdrop = backdrop_of(picture, (left, top, right, bottom), lab);
     let is_foreground = |colour: Rgb| is_foreground(lab, colour);
     let mut ink_counts = counts.clone();
     if ink {
@@ -392,10 +435,50 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
         .collect();
     Some(Palette {
         background,
+        backdrop,
         foreground,
         colours: counts.into_iter().collect(),
         pixels,
     })
+}
+
+/// What the box from (`left`, `top`) to before (`right`, `bottom`), in
+/// pixels, draws its glyphs over, given its background `background`: flat
+/// when at least [`FLAT_BORDER_SHARE`] of its border's pixels lie within
+/// [`DELTA_E_TOLERANCE`] of the background, else the groups of the border's
+/// colours that each cover at least [`BACKDROP_SHARE`] of it.
+fn backdrop_of(
+    picture: &Picture,
+    (left, top, right, bottom): (i64, i64, i64, i64),
+    background: Lab,
+) -> Backdrop {
+    let mut border: HashMap<Rgb, usize> = HashMap::new();
+    for y in top..bottom {
+        for x in left..right {
+            if (x == left || x == right - 1 || y == top || y == bottom - 1)
+                && let Some(colour) = pixel(picture, x, y)
+            {
+                *border.entry(colour).or_default() += 1;
+            }
+        }
+    }
+    let total: usize = border.values().sum();
+    let near: usize = border
+        .iter()
+        .filter(|(colour, _)| delta_e(background, Lab::of(**colour)) <= DELTA_E_TOLERANCE)
+        .map(|(_, count)| count)
+        .sum();
+    if near as f64 >= total as f64 * FLAT_BORDER_SHARE {
+        return Backdrop::Flat;
+    }
+    let least = total as f64 * BACKDROP_SHARE;
+    Backdrop::Varied(
+        groups_of(border.into_iter())
+            .into_iter()
+            .filter(|group| group.total as f64 >= least)
+            .map(|group| group.centre)
+            .collect(),
+    )
 }
 
 /// `#RRGGBB`.
