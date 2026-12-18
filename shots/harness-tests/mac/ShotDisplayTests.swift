@@ -879,18 +879,7 @@ struct ShotDisplayTests {
             scene,
             in: look,
             boardSizes: ShotBoardSizes(""),
-            on: display,
-            foreground: UnsharedForeground()
+            on: display
         )
-    }
-}
-
-/// The foreground of a Mac where no other test takes turns: each turn starts
-/// at once.
-private struct UnsharedForeground: ShotForeground {
-    func inTurn<Result>(
-        _ body: @MainActor () async throws -> Result
-    ) async throws -> Result {
-        try await body()
     }
 }

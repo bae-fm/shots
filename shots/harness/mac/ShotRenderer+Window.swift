@@ -125,6 +125,19 @@ extension ShotRenderer {
         }
     }
 
+    /// Orders `window` in. The window is a non-activating panel, key and
+    /// main without the app taking the focus from the app that holds it,
+    /// unless it is drawn `inactive`, which leaves it neither.
+    static func show(_ window: NSWindow, inactive: Bool) {
+        if inactive {
+            window.orderFront(nil)
+        }
+        else {
+            window.makeKeyAndOrderFront(nil)
+            window.makeMain()
+        }
+    }
+
     /// Closes each window still up once a scene's own window is closed, and
     /// returns what each was: the scene that left them fails. An alert raised
     /// before its view is in its window hangs from the key window, which a
