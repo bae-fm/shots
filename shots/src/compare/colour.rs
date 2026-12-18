@@ -110,10 +110,37 @@ pub(crate) fn rgb_delta(first: Rgb, second: Rgb) -> f64 {
 /// How far from the background a colour must be to count as foreground.
 pub(crate) const FAR_FROM_BACKGROUND: f64 = 10.0;
 
+/// How far a colour lies from the background around it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Contrast {
+    /// Within [`DELTA_E_TOLERANCE`]: the checker reads the two colours as one.
+    Background,
+    /// Past [`DELTA_E_TOLERANCE`] and within [`FAR_FROM_BACKGROUND`]: a fill,
+    /// a shading, a shadow or an edge's faint pixels.
+    Faint,
+    /// Past [`FAR_FROM_BACKGROUND`]: foreground, such as a text, a stroke or
+    /// a solid shape.
+    Far,
+}
+
+impl Contrast {
+    /// How far <colour> lies from the background <background>.
+    pub(crate) fn of(background: Lab, colour: Rgb) -> Self {
+        let delta = delta_e(background, Lab::of(colour));
+        if delta > FAR_FROM_BACKGROUND {
+            Self::Far
+        } else if delta > DELTA_E_TOLERANCE {
+            Self::Faint
+        } else {
+            Self::Background
+        }
+    }
+}
+
 /// Whether <colour> is foreground on the background <background>: farther
-/// from it than [`FAR_FROM_BACKGROUND`].
-fn is_foreground(background: Lab, colour: Rgb) -> bool {
-    delta_e(background, Lab::of(colour)) > FAR_FROM_BACKGROUND
+/// from it than [`FAR_FROM_BACKGROUND`] ([`Contrast::Far`]).
+pub(crate) fn is_foreground(background: Lab, colour: Rgb) -> bool {
+    Contrast::of(background, colour) == Contrast::Far
 }
 
 /// The pixel at (`x`, `y`), when the picture has it.

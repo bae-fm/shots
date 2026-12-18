@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use super::colour::{FAR_FROM_BACKGROUND, Rgb, background_of, pixel, rgb_delta};
+use super::colour::{Lab, Rgb, background_of, is_foreground, pixel};
 use super::components::components;
 use super::corners::Corners;
 use super::{EDGE_TOLERANCE, PictureSide, Side};
@@ -89,9 +89,8 @@ fn find(picture: PictureSide, side: &Side, corners: &Corners) -> Vec<Bounds> {
     let Some((backdrop, _)) = background_of(&counts) else {
         return Vec::new();
     };
-    let marked = |x: usize, y: usize| {
-        inside(x, y) && rgb_delta(backdrop, colour(x, y)) > FAR_FROM_BACKGROUND
-    };
+    let backdrop = Lab::of(backdrop);
+    let marked = |x: usize, y: usize| inside(x, y) && is_foreground(backdrop, colour(x, y));
     let mut found = Vec::new();
     for component in components(wide, high, marked) {
         let (left, top, right, bottom) = component.extent();

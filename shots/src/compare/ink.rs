@@ -1,9 +1,9 @@
 //! Ink: where a side's picture draws inside an area, which is where an element
 //! draws whatever box the platform gives it.
 
+use super::INK_TOLERANCE;
 use super::Side;
-use super::colour::{FAR_FROM_BACKGROUND, Lab, Rgb, background_of, delta_e, pixel};
-use super::{DELTA_E_TOLERANCE, INK_TOLERANCE};
+use super::colour::{Contrast, Rgb, background_of, pixel};
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 use std::fmt;
@@ -182,7 +182,7 @@ impl<'a> Inked<'a> {
             }
             *judged
                 .entry(colour)
-                .or_insert_with(|| Contrast::of(delta_e(centre, Lab::of(colour))))
+                .or_insert_with(|| Contrast::of(centre, colour))
         };
         let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
         let mut any_shown = false;
@@ -192,7 +192,9 @@ impl<'a> Inked<'a> {
                     continue;
                 }
                 any_shown = true;
-                let contrast = pixel(picture, x, y).map_or(Contrast::Background, &mut contrast);
+                let contrast = contrast(
+                    pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel"),
+                );
                 if contrast == Contrast::Background {
                     continue;
                 }
@@ -218,30 +220,6 @@ impl<'a> Inked<'a> {
             core: points(core),
             whole: points(whole),
         }))
-    }
-}
-
-/// How far a pixel's colour lies from the background around it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Contrast {
-    /// Within [`DELTA_E_TOLERANCE`]: the checker reads the two colours as one.
-    Background,
-    /// Past [`DELTA_E_TOLERANCE`] and within [`FAR_FROM_BACKGROUND`]: a fill,
-    /// a shading, a shadow or an edge's faint pixels.
-    Faint,
-    /// Past [`FAR_FROM_BACKGROUND`]: a text, a stroke or a solid shape.
-    Far,
-}
-
-impl Contrast {
-    fn of(delta: f64) -> Self {
-        if delta > FAR_FROM_BACKGROUND {
-            Self::Far
-        } else if delta > DELTA_E_TOLERANCE {
-            Self::Faint
-        } else {
-            Self::Background
-        }
     }
 }
 
