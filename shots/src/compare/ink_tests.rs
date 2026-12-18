@@ -272,6 +272,20 @@ fn an_edge_whose_cores_differ_and_wholes_agree_is_read_at_the_wholes() {
 }
 
 #[test]
+fn a_fill_that_moved_as_a_whole_is_read_at_the_wholes() {
+    // A capsule whose fill is far on the board and faint in the shot, where
+    // only its label is far, drawn 1.75 pt further left in the shot: each
+    // edge of the wholes lies past the tolerance, and the capsule keeps its
+    // size.
+    let board = solid(at(195.5, 174.0, 75.0, 34.0));
+    let shot = Ink {
+        core: at(211.0, 185.25, 41.25, 15.25),
+        whole: at(193.75, 174.0, 75.0, 34.0),
+    };
+    assert_eq!(edges(&board, &shot), (board.whole, shot.whole));
+}
+
+#[test]
 fn a_fill_that_moved_with_its_label_moved() {
     // A segment's label and its faint fill, both drawn 7.5 pt higher in the
     // shot: the fill around the label takes none of the move back.

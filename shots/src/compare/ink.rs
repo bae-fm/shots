@@ -239,15 +239,18 @@ pub(crate) struct Ink {
 /// each side's bounds. Each edge is read the same way on both sides: at the
 /// cores' edges, or, where those differ past the drawn-edge tolerance
 /// ([`INK_TOLERANCE`]) and the wholes' edges lie within it, at the wholes'.
-/// A fill or a rim that one side draws far from the background and the other
-/// faint then moves no edge.
+/// Where the edges so read still give the drawing two lengths on an axis
+/// that differ past the tolerance, and the wholes give it one length within
+/// it, both edges of the axis are read at the wholes: the drawing moved as a
+/// whole. A fill or a rim that one side draws far from the background and the
+/// other faint then moves no edge and resizes nothing.
 pub(crate) fn edges(first: &Ink, second: &Ink) -> (Bounds, Bounds) {
     let axis = |start: fn(&Bounds) -> f64, length: fn(&Bounds) -> f64| {
         let end = |at: &Bounds| start(at) + length(at);
+        let apart = |(one, other): (f64, f64)| (one - other).abs();
         let read = |edge: &dyn Fn(&Bounds) -> f64| {
             let cores = (edge(&first.core), edge(&second.core));
             let wholes = (edge(&first.whole), edge(&second.whole));
-            let apart = |(one, other): (f64, f64)| (one - other).abs();
             if apart(cores) > INK_TOLERANCE && apart(wholes) <= INK_TOLERANCE {
                 wholes
             } else {
@@ -255,6 +258,17 @@ pub(crate) fn edges(first: &Ink, second: &Ink) -> (Bounds, Bounds) {
             }
         };
         let (starts, ends) = (read(&start), read(&end));
+        let lengths = (ends.0 - starts.0, ends.1 - starts.1);
+        let whole_lengths = (length(&first.whole), length(&second.whole));
+        let (starts, ends) =
+            if apart(lengths) > INK_TOLERANCE && apart(whole_lengths) <= INK_TOLERANCE {
+                (
+                    (start(&first.whole), start(&second.whole)),
+                    (end(&first.whole), end(&second.whole)),
+                )
+            } else {
+                (starts, ends)
+            };
         ((starts.0, ends.0 - starts.0), (starts.1, ends.1 - starts.1))
     };
     // Each axis gives the (start, length) of the first side, then the
