@@ -18,9 +18,9 @@ enum ShotRunner {
     /// Captures the scenes of `scenes` that `environment` asks for, in
     /// `look`. Every selected scene is attempted, and any failure fails the
     /// capture with the full list, so a broken scene is never a silent skip.
-    /// A capture with scenes shown in their windows adds a shot display of its
-    /// own, which no other capture on the Mac draws on while it runs, since a
-    /// display worker runs one test at a time.
+    /// A capture with scenes shown in their windows draws them on the shot
+    /// display that builds leases to the test (`ShotDisplay`), which no other
+    /// test draws on while the lease lasts.
     /// Nothing the person does at the Mac reaches a scene while it runs.
     /// A scene that needs the Mac's key focus takes it only during a turn of
     /// `foreground`, the app's test runner's turns in the Mac's foreground.
@@ -55,7 +55,7 @@ enum ShotRunner {
         let boardSizes = try ShotBoardSizes(request.boardSizes)
         var display: ShotDisplay?
         if selected.contains(where: { $0.frame.isWindow }) {
-            display = try await ShotDisplay.add(size: ShotDisplay.size)
+            display = try ShotDisplay.leased(environment)
         }
 
         var failures: [String] = []

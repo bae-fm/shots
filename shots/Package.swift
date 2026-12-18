@@ -3,8 +3,10 @@ import PackageDescription
 
 // The tests of the Mac harness's own code. An app compiles the harness's
 // sources from the folder `builds shots harness mac` writes, never through
-// this package. Run them with `swift test --package-path shots`:
-// they add virtual displays, so they need a Mac with a screen to add one to.
+// this package. Run them with
+// `builds display run -- swift test --package-path shots`: the window tests
+// draw on the shot display that builds leases them and names in
+// BUILDS_DISPLAY, and fail without one.
 let package = Package(
     name: "ShotHarness",
     platforms: [.macOS(.v15)],

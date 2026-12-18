@@ -14,12 +14,12 @@ struct ShotWindowStateTests {
             windows: windows,
             displays: [],
             shotDisplay: 7,
-            holder: "owned by this process"
+            holder: "leased to this process"
         )
         #expect(
             state.description
                 == "the window server gave no list of windows; "
-                + "shot display held as: owned by this process"
+                + "shot display held as: leased to this process"
         )
     }
 }

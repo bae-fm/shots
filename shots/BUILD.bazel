@@ -298,7 +298,6 @@ filegroup(
         "harness/mac/HangGuard.swift",
         "harness/mac/NSScreen+ShotDisplayNumber.swift",
         "harness/mac/ShotDisplay.swift",
-        "harness/mac/ShotDisplaySerial.swift",
         "harness/mac/Wait.swift",
     ],
 )

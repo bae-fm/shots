@@ -254,20 +254,6 @@ private struct HoldingView: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
-/// The display the tests draw on: one for the process, so that no test adds a
-/// display within milliseconds of another's removal.
-@MainActor
-private enum TestDisplay {
-    private static var adding: Task<ShotDisplay, any Error>?
-
-    static func get() async throws -> ShotDisplay {
-        let task =
-            adding ?? Task { try await ShotDisplay.add(size: ShotDisplay.size) }
-        adding = task
-        return try await task.value
-    }
-}
-
 /// What the harness does with a real window and a real display. The tests run
 /// one at a time, since each reads the process's windows.
 @MainActor
@@ -281,7 +267,7 @@ struct ShotDisplayTests {
     /// layer, and `read` finds it by its number.
     @Test
     func readFindsTheWindowServersEntryForAWindowOfThisProcess() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
             styleMask: [.borderless],
@@ -321,7 +307,7 @@ struct ShotDisplayTests {
         )
         #expect(listings.last?.entry == nil)
         #expect(state.displays.contains { $0.id == display.id })
-        #expect(state.holder.contains("owned by this process"))
+        #expect(state.holder.contains("leased to this process"))
     }
 
     /// A titled window lists its title before its content, as VoiceOver reads
@@ -376,33 +362,7 @@ struct ShotDisplayTests {
     /// fails instead of capturing the scene narrower than it is.
     @Test
     func aWindowWiderThanTheShotDisplayFails() async throws {
-        let display = try await TestDisplay.get()
-        await expectOversizedWindowToFail(on: display)
-    }
-
-    @Test
-    func removingAnotherDisplayKeepsTheShotDisplayAtItsSizeAndScale()
-        async throws
-    {
-        let display = try await TestDisplay.get()
-        let otherID: CGDirectDisplayID
-        do {
-            let other = try await ShotDisplay.add(size: ShotDisplay.size)
-            otherID = other.id
-            let scene = ShotScene(
-                id: "a scene on the display that closes",
-                size: CGSize(width: 300, height: 200),
-                frame: .window(title: "Shot", titleBar: .hidden)
-            ) {
-                ShotStage(Color.clear)
-            }
-            _ = try await render(scene, on: other)
-        }
-        try await ShotDisplay.waitUntilRemoved(otherID)
-
-        let screen = try display.screen()
-        #expect(screen.frame.size == CGSize(width: 1_600, height: 1_200))
-        #expect(screen.backingScaleFactor == 2)
+        let display = try ShotDisplay.leased()
         await expectOversizedWindowToFail(on: display)
     }
 
@@ -411,7 +371,7 @@ struct ShotDisplayTests {
     /// would otherwise hang from the sheet left behind.
     @Test
     func aSceneWithASheetLeavesNoWindowUp() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a scene with a sheet",
             size: CGSize(width: 600, height: 400),
@@ -441,7 +401,7 @@ struct ShotDisplayTests {
     /// up.
     @Test
     func aSceneWithASystemAlertCapturesIt() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a scene with a system alert",
             size: CGSize(width: 600, height: 400),
@@ -467,7 +427,7 @@ struct ShotDisplayTests {
     /// alert on a window is.
     @Test
     func aSceneWithASystemAlertOverASheetCapturesIt() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a scene with a system alert over a sheet",
             size: CGSize(width: 600, height: 400),
@@ -494,7 +454,7 @@ struct ShotDisplayTests {
     /// which hands it on to the alert, and leaves the window without main.
     @Test
     func anAlertOverASheetIsShotKeyOverItsMainWindow() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let alert = AlertOverSheet()
         let scene = ShotScene(
             id: "an alert over a sheet",
@@ -533,7 +493,7 @@ struct ShotDisplayTests {
     /// would otherwise bring the closed sheet back up over a later scene.
     @Test
     func aTornDownSheetHoldsNoneOfItsContent() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let held = HeldView()
         let scene = ShotScene(
             id: "a scene whose sheet holds a view",
@@ -555,7 +515,7 @@ struct ShotDisplayTests {
     /// The shadow darkens the flat background beyond the sheet's rim.
     @Test
     func aSheetCastsAShadowOnItsWindow() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let behind = Color(.sRGB, white: 128.0 / 255)
         let face = Color(.sRGB, white: 200.0 / 255)
         let scene = ShotScene(
@@ -595,7 +555,7 @@ struct ShotDisplayTests {
     /// as a board does, whether the scene shows its window or its view.
     @Test(arguments: [true, false])
     func aFocusedFieldIsShotWithNoCaret(window: Bool) async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a focused empty field",
             size: CGSize(width: 400, height: 200),
@@ -632,7 +592,7 @@ struct ShotDisplayTests {
     /// and look, as a board's heading's words are, so the two compare.
     @Test
     func aHeadingTextIsListedAsAText() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a heading",
             size: CGSize(width: 300, height: 100)
@@ -656,7 +616,7 @@ struct ShotDisplayTests {
     /// clip shows, and none past the clip.
     @Test
     func aScrollViewListsTheRowsItsClipShows() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "rows under a padding",
             size: CGSize(width: 300, height: 200)
@@ -686,7 +646,7 @@ struct ShotDisplayTests {
     /// window.
     @Test
     func aSheetsScrollViewListsItsRows() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a sheet with rows",
             size: CGSize(width: 600, height: 400),
@@ -717,7 +677,7 @@ struct ShotDisplayTests {
     /// it, and is closed, so that no later capture draws it.
     @Test
     func aSceneThatLeavesAWindowUpFails() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let stray = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
             styleMask: [.titled],
@@ -787,7 +747,7 @@ struct ShotDisplayTests {
     /// the field's words, and the shot's list of what it shows, as they are.
     @Test
     func thePersonsTypingLeavesAFocusedFieldAsItIs() async throws {
-        let display = try await TestDisplay.get()
+        let display = try ShotDisplay.leased()
         let personInput = try PersonInputDrop()
         defer { personInput.stop() }
         func scene(
