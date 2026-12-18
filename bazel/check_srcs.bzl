@@ -18,8 +18,9 @@ KINDS = {
     "kt": ["**/*.kt"],
 }
 
-# Folders that hold no source of the repo.
-EXCLUDED = ["target/**", ".worktrees/**"]
+# Folders that hold no source of the repo: Cargo's and SwiftPM's build output
+# and worktrees.
+EXCLUDED = ["target/**", "**/.build/**", ".worktrees/**"]
 
 def check_srcs():
     """Declares check_srcs_<kind>: the package's files of each kind."""
