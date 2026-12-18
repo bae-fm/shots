@@ -22,6 +22,7 @@ pub(crate) static MAC: Harness = Harness {
         file!("mac", "ShotDisplaySerial.swift"),
         file!("mac", "ShotElementList.swift"),
         file!("mac", "ShotError.swift"),
+        file!("mac", "ShotForeground.swift"),
         file!("mac", "ShotImage.swift"),
         file!("mac", "ShotLog.swift"),
         file!("mac", "ShotLook.swift"),

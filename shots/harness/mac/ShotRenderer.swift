@@ -8,8 +8,11 @@ import SwiftUI
 /// view alone from a window past the edge of every display into a manually
 /// sized bitmap; a scene shown in its window through the window server,
 /// which draws the toolbar's glass, from a window on the `ShotDisplay`. Each
-/// window is a non-activating panel made key without the app taking the
-/// focus; an alert a scene shows is a non-activating panel too.
+/// window is a non-activating panel, and an alert a scene shows is a
+/// non-activating panel too. A scene drawn in use settles first, then takes
+/// a turn in the Mac's foreground (`ShotForeground`), makes its window key
+/// without the app taking the focus, and settles and is captured during the
+/// turn.
 @MainActor
 enum ShotRenderer {
     /// Backing-store scale for every capture. Fixed rather than read from the
@@ -25,12 +28,14 @@ enum ShotRenderer {
 
     /// `scene` captured in `look`; a component scene is drawn at its size in
     /// `boardSizes`, and a scene shown in its window on `display`. A scene
-    /// that leaves a window up fails, whether or not it was captured.
+    /// drawn in use is captured during a turn of `foreground`. A scene that
+    /// leaves a window up fails, whether or not it was captured.
     static func render(
         _ scene: ShotScene,
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
         on display: ShotDisplay?,
+        foreground: some ShotForeground,
         clock: ContinuousClock = ContinuousClock()
     ) async throws -> Capture {
         let windowScene = try WindowScene(scene: scene, display: display)
@@ -42,6 +47,7 @@ enum ShotRenderer {
                     in: look,
                     boardSizes: boardSizes,
                     windowScene: windowScene,
+                    foreground: foreground,
                     clock: clock
                 )
             )
@@ -66,6 +72,7 @@ enum ShotRenderer {
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
         windowScene: WindowScene?,
+        foreground: some ShotForeground,
         clock: ContinuousClock
     ) async throws -> Capture {
         let stage = try scene.stage()
@@ -91,47 +98,72 @@ enum ShotRenderer {
         }
         if let windowScene {
             try place(window, on: windowScene.display, scene: scene)
-            show(window, inactive: windowScene.inactive)
         }
-        else {
-            window.orderFront(nil)
+        // The window becomes key only during the scene's turn.
+        window.orderFront(nil)
+
+        func settleScene(by end: ContinuousClock.Instant) async throws {
+            try await settle(
+                scene: scene,
+                host: captured,
+                clock: clock,
+                by: end,
+                until: stage.isReady
+            ) { host in
+                let drawn = stage.isDrawn(host)
+                if let windowScene {
+                    try checkPlacement(
+                        window,
+                        on: windowScene.display,
+                        scene: scene
+                    )
+                }
+                return drawn
+            }
+        }
+
+        func captureScene(by end: ContinuousClock.Instant) async throws
+            -> Capture
+        {
+            let result = try await capture(
+                window,
+                host: captured,
+                scene: scene,
+                windowScene: windowScene,
+                dressing: dressing,
+                by: end
+            )
+            guard windowScene == nil || clock.now < end else {
+                throw ShotError.sceneNeverSettled(
+                    scene.id,
+                    waitingFor: "the scene's picture and accessibility data"
+                )
+            }
+            return result
         }
 
         let end = clock.now.advanced(by: HangGuard.sceneDuration)
         while true {
             do {
-                try await settle(
-                    scene: scene,
-                    host: captured,
-                    clock: clock,
-                    by: end,
-                    until: stage.isReady
-                ) { host in
-                    let drawn = stage.isDrawn(host)
-                    if let windowScene {
-                        try checkPlacement(
-                            window,
-                            on: windowScene.display,
-                            scene: scene
-                        )
-                    }
-                    return drawn
+                try await settleScene(by: end)
+                guard windowScene?.inactive != true else {
+                    return try await captureScene(by: end)
                 }
-                let result = try await capture(
-                    window,
-                    host: captured,
-                    scene: scene,
-                    windowScene: windowScene,
-                    dressing: dressing,
-                    by: end
-                )
-                guard windowScene == nil || clock.now < end else {
-                    throw ShotError.sceneNeverSettled(
-                        scene.id,
-                        waitingFor: "the scene's picture and accessibility data"
+                return try await foreground.inTurn {
+                    // The turn's work has a limit of its own, from the start
+                    // of the turn, which leaves out the wait for the turn.
+                    let turnEnd = clock.now.advanced(by: HangGuard.duration)
+                    try await becomeKey(
+                        window,
+                        dressing: dressing,
+                        scene: scene,
+                        by: turnEnd
                     )
+                    // The key window draws its controls, title bar and
+                    // toolbar as active, which can move what they show.
+                    try await settleScene(by: turnEnd)
+                    return try await captureScene(by: turnEnd)
                 }
-                return result
             }
             catch let change as WindowCapturePlacementChanged {
                 guard let windowScene, clock.now < end else {

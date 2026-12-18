@@ -22,11 +22,14 @@ enum ShotRunner {
     /// own, which no other capture on the Mac draws on while it runs, since a
     /// display worker runs one test at a time.
     /// Nothing the person does at the Mac reaches a scene while it runs.
+    /// Each scene drawn in use makes its window key only during a turn of
+    /// `foreground`, the app's test runner's turns in the Mac's foreground.
     /// The process's launch arguments set the multicolour accent
     /// (`ShotAccent`), or no scene is captured.
     static func capture(
         _ scenes: [ShotScene],
         in look: some ShotLook,
+        foreground: some ShotForeground,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws {
         try ShotAccent.check(
@@ -56,7 +59,8 @@ enum ShotRunner {
                     scene,
                     in: look,
                     boardSizes: boardSizes,
-                    on: display
+                    on: display,
+                    foreground: foreground
                 )
                 let url = request.out
                     .appendingPathComponent("\(scene.id)@macos.png")
