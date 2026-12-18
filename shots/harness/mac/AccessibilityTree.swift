@@ -678,14 +678,20 @@ extension AccessibilityTree.Reader {
         return ofThisProcess(held)
     }
 
-    /// `elements` without those of another process. An element gives its
-    /// process without asking that process; one that gives none stays, for
-    /// its reads to say what is wrong with it.
+    /// `elements` without those of another process, each logged with its
+    /// process as it is left out. An element gives its process without
+    /// asking that process; one that gives none stays, for its reads to say
+    /// what is wrong with it.
     static func ofThisProcess(_ elements: [AXUIElement]) -> [AXUIElement] {
         elements.filter { element in
             var process: pid_t = 0
-            return AXUIElementGetPid(element, &process) != .success
-                || process == getpid()
+            guard AXUIElementGetPid(element, &process) == .success,
+                process != getpid()
+            else { return true }
+            treeLogger.debug(
+                "Left out \(described(element)) of process \(process)"
+            )
+            return false
         }
     }
 
