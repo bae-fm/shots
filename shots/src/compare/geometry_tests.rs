@@ -1,7 +1,7 @@
 use super::*;
 use crate::compare::Slots;
 use crate::compare::compare;
-use crate::compare::ink::tests::{WHITE, at, painted};
+use crate::compare::ink::tests::{FILL, WHITE, at, painted};
 use crate::compare::normalize::tests::element;
 use crate::names::Platform;
 use crate::shots::{Picture, TextStyle};
@@ -249,6 +249,31 @@ fn a_track_drawn_thinner_is_resized() {
         warnings(&drawn(board), &drawn(shot)),
         ["“Position” is 2 pt shorter in the shot"]
     );
+}
+
+#[test]
+fn a_panel_whose_rim_one_side_draws_far_from_the_page_is_the_same_panel() {
+    // Both sides draw a panel ΔE 5 from the page around a white label; the
+    // shot also draws a white hairline rim, so its whole panel is far from
+    // the page and the board's is not.
+    let elements = vec![boxed(Role::Other, "alert", 50.0, 50.0, 200.0, 150.0)];
+    let panel = at(50.0, 50.0, 200.0, 150.0);
+    let contents = (at(90.0, 80.0, 120.0, 40.0), WHITE);
+    let board = Drawing {
+        elements: elements.clone(),
+        picture: painted(420.0, 320.0, SCALE, &[(panel, FILL), contents]),
+    };
+    let rim = at(50.5, 50.5, 199.0, 149.0);
+    let shot = Drawing {
+        elements,
+        picture: painted(
+            420.0,
+            320.0,
+            SCALE,
+            &[(panel, WHITE), (rim, FILL), contents],
+        ),
+    };
+    assert_eq!(warnings(&board, &shot), Vec::<String>::new());
 }
 
 #[test]

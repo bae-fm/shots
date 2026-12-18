@@ -2,7 +2,8 @@
 //! draws whatever box the platform gives it.
 
 use super::Side;
-use super::colour::{Rgb, background_of, is_foreground, pixel};
+use super::colour::{FAR_FROM_BACKGROUND, Lab, Rgb, background_of, delta_e, pixel};
+use super::{DELTA_E_TOLERANCE, INK_TOLERANCE};
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 use std::fmt;
@@ -37,6 +38,24 @@ impl Rect {
 
     fn holds(&self, x: i64, y: i64) -> bool {
         (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    /// <rect> grown to hold the pixel (<x>, <y>), or that pixel alone.
+    fn grown_to(rect: Option<Self>, x: i64, y: i64) -> Self {
+        rect.map_or(
+            Self {
+                left: x,
+                top: y,
+                right: x + 1,
+                bottom: y + 1,
+            },
+            |r| Self {
+                left: r.left.min(x),
+                top: r.top.min(y),
+                right: r.right.max(x + 1),
+                bottom: r.bottom.max(y + 1),
+            },
+        )
     }
 
     fn meets(&self, other: &Self) -> bool {
@@ -115,14 +134,15 @@ impl<'a> Inked<'a> {
         Self { side, hidden }
     }
 
-    /// Where the picture draws inside <area>, in points of the side's frame:
-    /// the bounds of the pixels whose colour is foreground ([`is_foreground`])
-    /// on the background around the area, the colour of most of the ring of
-    /// pixels just outside it ([`background_of`]); where the area
-    /// meets the picture's edge, the ring runs along the area's own edge
-    /// there. None when no shown pixel of the area differs from the
-    /// background, and an error when the measure cannot read the area.
-    pub(crate) fn ink(&self, area: Bounds) -> Result<Option<Bounds>, Unmeasured> {
+    /// Where the picture draws inside <area> ([`Ink`]), against the
+    /// background around the area, the colour of most of the ring of pixels
+    /// just outside it ([`background_of`]); where the area meets the
+    /// picture's edge, the ring runs along the area's own edge there. None
+    /// when no shown pixel of the area is far from the background: faint
+    /// pixels alone, such as a second background that the area crosses, say
+    /// nothing of where an element draws. An error when the measure cannot
+    /// read the area.
+    pub(crate) fn ink(&self, area: Bounds) -> Result<Option<Ink>, Unmeasured> {
         let picture = self.side.picture;
         let rect = Rect::of(picture, self.side.scale, area);
         if rect.is_empty() {
@@ -155,14 +175,16 @@ impl<'a> Inked<'a> {
         let (background, centre) = background_of(&counts).ok_or(Unmeasured::BackgroundHidden)?;
         // Most of an area is its background, and a drawing has few colours,
         // so each colour is judged once.
-        let mut judged: HashMap<Rgb, bool> = HashMap::new();
-        let mut drawn_in = |colour: Rgb| {
-            colour != background
-                && *judged
-                    .entry(colour)
-                    .or_insert_with(|| is_foreground(centre, colour))
+        let mut judged: HashMap<Rgb, Contrast> = HashMap::new();
+        let mut contrast = |colour: Rgb| {
+            if colour == background {
+                return Contrast::Background;
+            }
+            *judged
+                .entry(colour)
+                .or_insert_with(|| Contrast::of(delta_e(centre, Lab::of(colour))))
         };
-        let mut drawn: Option<Rect> = None;
+        let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
         let mut any_shown = false;
         for y in rect.top..rect.bottom {
             for x in rect.left..rect.right {
@@ -170,36 +192,104 @@ impl<'a> Inked<'a> {
                     continue;
                 }
                 any_shown = true;
-                if !pixel(picture, x, y).is_some_and(&mut drawn_in) {
+                let contrast = pixel(picture, x, y).map_or(Contrast::Background, &mut contrast);
+                if contrast == Contrast::Background {
                     continue;
                 }
-                drawn = Some(drawn.map_or(
-                    Rect {
-                        left: x,
-                        top: y,
-                        right: x + 1,
-                        bottom: y + 1,
-                    },
-                    |d| Rect {
-                        left: d.left.min(x),
-                        top: d.top.min(y),
-                        right: d.right.max(x + 1),
-                        bottom: d.bottom.max(y + 1),
-                    },
-                ));
+                whole = Some(Rect::grown_to(whole, x, y));
+                if contrast == Contrast::Far {
+                    core = Some(Rect::grown_to(core, x, y));
+                }
             }
         }
         if !any_shown {
             return Err(Unmeasured::AreaHidden);
         }
-        let points = |pixels: i64| pixels as f64 / self.side.scale;
-        Ok(drawn.map(|drawn| Bounds {
-            x: points(drawn.left),
-            y: points(drawn.top),
-            width: points(drawn.right - drawn.left),
-            height: points(drawn.bottom - drawn.top),
+        let points = |pixels: Rect| {
+            let at = |pixels: i64| pixels as f64 / self.side.scale;
+            Bounds {
+                x: at(pixels.left),
+                y: at(pixels.top),
+                width: at(pixels.right - pixels.left),
+                height: at(pixels.bottom - pixels.top),
+            }
+        };
+        Ok(core.zip(whole).map(|(core, whole)| Ink {
+            core: points(core),
+            whole: points(whole),
         }))
     }
+}
+
+/// How far a pixel's colour lies from the background around it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Contrast {
+    /// Within [`DELTA_E_TOLERANCE`]: the checker reads the two colours as one.
+    Background,
+    /// Past [`DELTA_E_TOLERANCE`] and within [`FAR_FROM_BACKGROUND`]: a fill,
+    /// a shading, a shadow or an edge's faint pixels.
+    Faint,
+    /// Past [`FAR_FROM_BACKGROUND`]: a text, a stroke or a solid shape.
+    Far,
+}
+
+impl Contrast {
+    fn of(delta: f64) -> Self {
+        if delta > FAR_FROM_BACKGROUND {
+            Self::Far
+        } else if delta > DELTA_E_TOLERANCE {
+            Self::Faint
+        } else {
+            Self::Background
+        }
+    }
+}
+
+/// Where a side draws inside an area, in points of the side's frame, read
+/// twice: two renderers draw the faint parts of one drawing, its fills,
+/// shadings and hairlines, at contrasts on either side of any one threshold.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Ink {
+    /// The bounds of the pixels far from the background ([`Contrast::Far`]).
+    pub(crate) core: Bounds,
+    /// The bounds of the pixels that differ from the background
+    /// ([`Contrast::Faint`] and [`Contrast::Far`]), which hold the core.
+    pub(crate) whole: Bounds,
+}
+
+/// The edges of one element's drawing on two sides, <first> and <second>, as
+/// each side's bounds. Each edge is read the same way on both sides: at the
+/// cores' edges, or, where those differ past the drawn-edge tolerance
+/// ([`INK_TOLERANCE`]) and the wholes' edges lie within it, at the wholes'.
+/// A fill or a rim that one side draws far from the background and the other
+/// faint then moves no edge.
+pub(crate) fn edges(first: &Ink, second: &Ink) -> (Bounds, Bounds) {
+    let axis = |start: fn(&Bounds) -> f64, length: fn(&Bounds) -> f64| {
+        let end = |at: &Bounds| start(at) + length(at);
+        let read = |edge: &dyn Fn(&Bounds) -> f64| {
+            let cores = (edge(&first.core), edge(&second.core));
+            let wholes = (edge(&first.whole), edge(&second.whole));
+            let apart = |(one, other): (f64, f64)| (one - other).abs();
+            if apart(cores) > INK_TOLERANCE && apart(wholes) <= INK_TOLERANCE {
+                wholes
+            } else {
+                cores
+            }
+        };
+        let (starts, ends) = (read(&start), read(&end));
+        ((starts.0, ends.0 - starts.0), (starts.1, ends.1 - starts.1))
+    };
+    // Each axis gives the (start, length) of the first side, then the
+    // second's.
+    let across = axis(|at| at.x, |at| at.width);
+    let down = axis(|at| at.y, |at| at.height);
+    let bounds = |(x, width): (f64, f64), (y, height): (f64, f64)| Bounds {
+        x,
+        y,
+        width,
+        height,
+    };
+    (bounds(across.0, down.0), bounds(across.1, down.1))
 }
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ pub(crate) const FAR_FROM_BACKGROUND: f64 = 10.0;
 
 /// Whether <colour> is foreground on the background <background>: farther
 /// from it than [`FAR_FROM_BACKGROUND`].
-pub(crate) fn is_foreground(background: Lab, colour: Rgb) -> bool {
+fn is_foreground(background: Lab, colour: Rgb) -> bool {
     delta_e(background, Lab::of(colour)) > FAR_FROM_BACKGROUND
 }
 

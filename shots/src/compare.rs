@@ -593,10 +593,10 @@ impl Warning {
 
 /// Whether the element that matches the board's element <board> looks the same
 /// in the shots <now> and <base>: what it draws ([`ink::Inked::ink`]) inside
-/// its boxes of both shots is in one place of the window, each edge within one
-/// pixel, or both shots draw the same pixels wherever either has it, as under
-/// a sheet that hides it. Its boxes take no part, since they may move around a
-/// drawing that stays.
+/// its boxes of both shots is in one place of the window, each edge that the
+/// two shots read ([`ink::edges`]) within one pixel, or both shots draw the
+/// same pixels wherever either has it, as under a sheet that hides it. Its
+/// boxes take no part, since they may move around a drawing that stays.
 fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let boxed = |matched: &Matched| {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
@@ -611,6 +611,7 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let pixel = 1.0 / now.side.scale;
     let in_place = match (now_ink.ink(area), base_ink.ink(area)) {
         (Ok(Some(here)), Ok(Some(there))) => {
+            let (here, there) = ink::edges(&here, &there);
             (0..4).all(|edge| (edges(here)[edge] - edges(there)[edge]).abs() <= pixel)
         }
         _ => false,

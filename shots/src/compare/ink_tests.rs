@@ -3,6 +3,9 @@ use crate::compare::normalize::tests::element;
 
 pub(crate) const GREY: [u8; 3] = [40, 40, 48];
 pub(crate) const WHITE: [u8; 3] = [240, 240, 240];
+/// A fill ΔE 5 from [`GREY`]: past the colour tolerance and short of the
+/// foreground threshold.
+pub(crate) const FILL: [u8; 3] = [56, 56, 64];
 
 /// A picture `width` by `height` points at `scale` pixels to the point,
 /// grey, with each of `shapes` filled in its colour, later shapes over
@@ -53,12 +56,16 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, unshot: &'a [Bounds])
     }
 }
 
-fn ink_of(
-    picture: &Picture,
-    area: Bounds,
-    hidden: &[Bounds],
-) -> Result<Option<Bounds>, Unmeasured> {
+fn ink_of(picture: &Picture, area: Bounds, hidden: &[Bounds]) -> Result<Option<Ink>, Unmeasured> {
     Inked::new(&side(&[], picture, &[]), hidden).ink(area)
+}
+
+/// The ink of a drawing with no faint part: its core is its whole.
+fn solid(at: Bounds) -> Ink {
+    Ink {
+        core: at,
+        whole: at,
+    }
 }
 
 #[test]
@@ -66,7 +73,7 @@ fn the_ink_is_the_bounds_of_what_differs_from_the_background_around_the_area() {
     let picture = painted(100.0, 60.0, 2.0, &[(at(20.5, 10.0, 12.0, 8.5), WHITE)]);
     assert_eq!(
         ink_of(&picture, at(10.0, 5.0, 60.0, 30.0), &[]),
-        Ok(Some(at(20.5, 10.0, 12.0, 8.5)))
+        Ok(Some(solid(at(20.5, 10.0, 12.0, 8.5))))
     );
 }
 
@@ -77,7 +84,7 @@ fn a_drawing_that_fills_most_of_its_area_is_the_ink_and_not_its_background() {
     let picture = painted(100.0, 60.0, 2.0, &[(at(10.0, 20.0, 80.0, 4.0), WHITE)]);
     assert_eq!(
         ink_of(&picture, at(10.0, 19.0, 80.0, 6.0), &[]),
-        Ok(Some(at(10.0, 20.0, 80.0, 4.0)))
+        Ok(Some(solid(at(10.0, 20.0, 80.0, 4.0))))
     );
 }
 
@@ -96,7 +103,7 @@ fn a_shape_on_a_fill_counts_against_the_fill_around_it() {
     );
     assert_eq!(
         ink_of(&picture, at(20.0, 15.0, 40.0, 20.0), &[]),
-        Ok(Some(at(30.0, 20.0, 20.0, 10.0)))
+        Ok(Some(solid(at(30.0, 20.0, 20.0, 10.0))))
     );
 }
 
@@ -105,7 +112,7 @@ fn an_area_at_the_picture_s_edge_takes_its_background_from_inside_there() {
     let picture = painted(100.0, 60.0, 2.0, &[(at(4.0, 4.0, 10.0, 10.0), WHITE)]);
     assert_eq!(
         ink_of(&picture, at(0.0, 0.0, 30.0, 30.0), &[]),
-        Ok(Some(at(4.0, 4.0, 10.0, 10.0)))
+        Ok(Some(solid(at(4.0, 4.0, 10.0, 10.0))))
     );
 }
 
@@ -170,7 +177,7 @@ fn a_hidden_area_is_left_out_of_the_ink_and_the_background() {
             at(5.0, 5.0, 50.0, 20.0),
             &[at(35.0, 5.0, 20.0, 20.0)]
         ),
-        Ok(Some(at(10.0, 10.0, 10.0, 10.0)))
+        Ok(Some(solid(at(10.0, 10.0, 10.0, 10.0))))
     );
 }
 
@@ -189,4 +196,121 @@ fn a_side_hides_what_the_other_does_not_draw_and_its_spinners() {
         hidden,
         [at(0.0, 50.0, 100.0, 10.0), at(40.0, 10.0, 10.0, 10.0)]
     );
+}
+
+#[test]
+fn a_faint_fill_is_the_whole_of_the_ink_and_what_is_far_its_core() {
+    // A white label on a panel filled ΔE 5 from the page.
+    let picture = painted(
+        100.0,
+        60.0,
+        2.0,
+        &[
+            (at(10.0, 10.0, 60.0, 30.0), FILL),
+            (at(20.0, 20.0, 30.0, 10.0), WHITE),
+        ],
+    );
+    assert_eq!(
+        ink_of(&picture, at(5.0, 5.0, 70.0, 40.0), &[]),
+        Ok(Some(Ink {
+            core: at(20.0, 20.0, 30.0, 10.0),
+            whole: at(10.0, 10.0, 60.0, 30.0),
+        }))
+    );
+}
+
+#[test]
+fn an_area_with_nothing_far_from_the_background_draws_nothing() {
+    let picture = painted(100.0, 60.0, 2.0, &[(at(10.0, 10.0, 60.0, 30.0), FILL)]);
+    assert_eq!(ink_of(&picture, at(5.0, 5.0, 70.0, 40.0), &[]), Ok(None));
+}
+
+#[test]
+fn a_colour_the_checker_reads_as_the_background_is_no_ink() {
+    // A white label on a panel ΔE 0.6 from the page.
+    let picture = painted(
+        100.0,
+        60.0,
+        2.0,
+        &[
+            (at(10.0, 10.0, 60.0, 30.0), [42, 42, 50]),
+            (at(20.0, 20.0, 30.0, 10.0), WHITE),
+        ],
+    );
+    assert_eq!(
+        ink_of(&picture, at(5.0, 5.0, 70.0, 40.0), &[]),
+        Ok(Some(solid(at(20.0, 20.0, 30.0, 10.0))))
+    );
+}
+
+#[test]
+fn an_edge_whose_cores_differ_and_wholes_agree_is_read_at_the_wholes() {
+    // A panel whose fill is faint on the board, where only its label is far,
+    // and whose rim is far in the shot: one panel.
+    let board = Ink {
+        core: at(20.0, 20.0, 30.0, 10.0),
+        whole: at(10.0, 10.0, 60.0, 30.0),
+    };
+    let shot = solid(at(10.0, 10.0, 60.0, 30.0));
+    assert_eq!(
+        edges(&board, &shot),
+        (at(10.0, 10.0, 60.0, 30.0), at(10.0, 10.0, 60.0, 30.0))
+    );
+    // A shading whose last rows are far in the shot and faint on the board.
+    let board = Ink {
+        core: at(10.0, 10.0, 60.0, 20.0),
+        whole: at(10.0, 8.0, 60.0, 28.0),
+    };
+    let shot = Ink {
+        core: at(10.0, 10.0, 60.0, 23.5),
+        whole: at(10.0, 8.0, 60.0, 28.0),
+    };
+    assert_eq!(
+        edges(&board, &shot),
+        (at(10.0, 10.0, 60.0, 26.0), at(10.0, 10.0, 60.0, 26.0))
+    );
+}
+
+#[test]
+fn a_fill_that_moved_with_its_label_moved() {
+    // A segment's label and its faint fill, both drawn 7.5 pt higher in the
+    // shot: the fill around the label takes none of the move back.
+    let board = Ink {
+        core: at(20.0, 20.0, 30.0, 10.0),
+        whole: at(10.0, 12.0, 50.0, 24.0),
+    };
+    let shot = Ink {
+        core: at(20.0, 12.5, 30.0, 10.0),
+        whole: at(10.0, 4.5, 50.0, 24.0),
+    };
+    assert_eq!(edges(&board, &shot), (board.core, shot.core));
+}
+
+#[test]
+fn cores_within_the_tolerance_keep_their_own_edges() {
+    // A track whose played part ends 1.5 pt later in the shot, and whose
+    // faint unplayed part ends at the same place on both sides: the track
+    // moved 1.5 pt, which the faint part does not take back.
+    let board = Ink {
+        core: at(41.0, 10.0, 198.0, 4.0),
+        whole: at(41.0, 10.0, 330.0, 4.0),
+    };
+    let shot = Ink {
+        core: at(42.5, 10.0, 198.0, 4.0),
+        whole: at(42.5, 10.0, 329.0, 4.0),
+    };
+    assert_eq!(edges(&board, &shot), (board.core, shot.core));
+}
+
+#[test]
+fn wholes_that_differ_take_nothing_back_from_the_cores() {
+    // A row whose label moved 8 pt down, where the shot's area also takes in
+    // a faint fill above the row: the wholes' tops differ by 5.5 pt, which is
+    // no reading of one edge.
+    let board = solid(at(16.0, 130.0, 58.5, 20.0));
+    let shot = Ink {
+        core: at(16.0, 138.0, 58.5, 20.0),
+        whole: at(16.0, 124.5, 364.5, 33.5),
+    };
+    assert_eq!(edges(&board, &shot), (board.core, shot.core));
 }
