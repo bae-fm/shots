@@ -28,6 +28,18 @@ pub(super) fn components(
     rows: usize,
     marked: impl Fn(usize, usize) -> bool,
 ) -> Vec<Component> {
+    joined_components(columns, rows, marked, |_, _| true)
+}
+
+/// The groups of the `columns` by `rows` grid's cells that `marked` accepts,
+/// where two marked cells that share an edge join one group when `joins`
+/// accepts the pair, in the order of their first cell by row, then column.
+pub(super) fn joined_components(
+    columns: usize,
+    rows: usize,
+    marked: impl Fn(usize, usize) -> bool,
+    joins: impl Fn((usize, usize), (usize, usize)) -> bool,
+) -> Vec<Component> {
     let mut seen = vec![false; columns * rows];
     let mut found = Vec::new();
     for start in 0..columns * rows {
@@ -47,7 +59,12 @@ pub(super) fn components(
                 (x, y + 1),
             ];
             for (nx, ny) in around {
-                if nx < columns && ny < rows && !seen[ny * columns + nx] && marked(nx, ny) {
+                if nx < columns
+                    && ny < rows
+                    && !seen[ny * columns + nx]
+                    && marked(nx, ny)
+                    && joins((x, y), (nx, ny))
+                {
                     seen[ny * columns + nx] = true;
                     stack.push(ny * columns + nx);
                 }

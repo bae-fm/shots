@@ -4,6 +4,7 @@
 
 use super::Side;
 use super::colour::{Rgb, background_of, is_foreground, pixel};
+use super::components::joined_components;
 use super::ink::Rect;
 use crate::shots::{Bounds, Role};
 use std::collections::HashMap;
@@ -94,50 +95,40 @@ fn carets_in(side: &Side, area: Rect) -> Vec<Bounds> {
 /// run of pixels of one colour that meet at their sides.
 fn shapes(side: &Side, area: Rect) -> Vec<Shape> {
     let picture = side.picture;
-    let colour_at = |x: i64, y: i64| {
-        pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel")
+    let colour_at = |x: usize, y: usize| {
+        pixel(picture, area.left + x as i64, area.top + y as i64)
+            .expect("the area, cut to the picture, holds the pixel")
     };
+    let (columns, rows) = (area.width() as usize, area.height() as usize);
     let mut counts: HashMap<Rgb, usize> = HashMap::new();
-    for y in area.top..area.bottom {
-        for x in area.left..area.right {
+    for y in 0..rows {
+        for x in 0..columns {
             *counts.entry(colour_at(x, y)).or_default() += 1;
         }
     }
     let (_, centre) = background_of(&counts).expect("a non-empty area has a colour");
-    let width = area.width();
-    let index = |x: i64, y: i64| ((y - area.top) * width + (x - area.left)) as usize;
-    let mut seen = vec![false; (width * area.height()) as usize];
-    let mut shapes = Vec::new();
-    for y in area.top..area.bottom {
-        for x in area.left..area.right {
-            if seen[index(x, y)] {
-                continue;
-            }
-            seen[index(x, y)] = true;
-            let colour = colour_at(x, y);
-            if !is_foreground(centre, colour) {
-                continue;
-            }
-            let mut shape = Shape {
-                colour,
-                rect: Rect::grown_to(None, x, y),
-                pixels: 0,
-            };
-            let mut next = vec![(x, y)];
-            while let Some((x, y)) = next.pop() {
-                shape.pixels += 1;
-                shape.rect = Rect::grown_to(Some(shape.rect), x, y);
-                for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                    if area.holds(nx, ny) && !seen[index(nx, ny)] && colour_at(nx, ny) == colour {
-                        seen[index(nx, ny)] = true;
-                        next.push((nx, ny));
-                    }
-                }
-            }
-            shapes.push(shape);
+    joined_components(
+        columns,
+        rows,
+        |x, y| is_foreground(centre, colour_at(x, y)),
+        |a, b| colour_at(a.0, a.1) == colour_at(b.0, b.1),
+    )
+    .into_iter()
+    .map(|component| {
+        let (left, top, right, bottom) = component.extent();
+        let (x, y) = component.cells[0];
+        Shape {
+            colour: colour_at(x, y),
+            rect: Rect {
+                left: area.left + left as i64,
+                top: area.top + top as i64,
+                right: area.left + right as i64 + 1,
+                bottom: area.top + bottom as i64 + 1,
+            },
+            pixels: component.cells.len(),
         }
-    }
-    shapes
+    })
+    .collect()
 }
 
 #[cfg(test)]
