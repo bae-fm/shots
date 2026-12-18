@@ -413,12 +413,10 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         Slots::new(&list.slots, list.size),
     );
     let board_unshot = left_out_of(list);
-    // Only a screen's shot can be a window: a component's picture is cut from
-    // inside one, whatever its corners hold.
-    let window = match name {
-        Name::Screen(_) => list.window.as_ref(),
-        Name::Component(_) => None,
-    };
+    // A component that draws a whole window, such as an alert, has the
+    // window's corners as a screen does; the shot's own corners say whether
+    // its picture is a window or cut from inside one (corners.rs).
+    let window = list.window.as_ref();
     let warnings = compare::warnings(
         name.platform(),
         &Side {

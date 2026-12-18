@@ -59,10 +59,22 @@ fn a_board_whose_page_draws_no_window_element_has_square_corners() {
 }
 
 #[test]
-fn a_components_transparent_corners_are_no_window() {
-    let pair = compare_window_cut(
+fn a_component_that_draws_a_window_compares_nothing_outside_its_corners() {
+    // mac.component.alert.suppression: the board draws the preview page's
+    // #222230 outside the window's corners, and the shot leaves them clear.
+    let pair = compare_window(
+        "mac.component.alert.suppression",
+        window_picture(2, 16, [34, 34, 48, 255], false),
+        window_picture(2, 16, [0, 0, 0, 14], false),
+    );
+    assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
+}
+
+#[test]
+fn a_component_whose_board_draws_no_window_compares_its_corners() {
+    let pair = compare_with_window(
         "mac.component.card.plain",
-        0.0,
+        None,
         window_picture(2, 0, [255, 255, 255, 255], false),
         window_picture(2, 16, [0, 0, 0, 0], false),
     );
