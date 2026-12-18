@@ -42,6 +42,18 @@ fn a_board_element_the_shot_lacks_is_missing() {
 }
 
 #[test]
+fn a_word_with_a_non_breaking_hyphen_matches_the_boards_hyphen_minus() {
+    // mac.component.release-details.resting: the app writes U+2011.
+    assert!(
+        sentences(
+            &[text("FLAC · 44.1 kHz · 16-bit · Stereo")],
+            &[text("FLAC · 44.1 kHz · 16\u{2011}bit · Stereo")]
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn a_shot_element_the_board_lacks_is_extra() {
     assert_eq!(
         sentences(&[text("Title")], &[text("Title"), text("Beta")]),

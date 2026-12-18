@@ -36,6 +36,25 @@ fn words_are_composed_collapsed_and_trimmed_and_nothing_else() {
 }
 
 #[test]
+fn words_that_differ_only_in_hyphens_are_one_key() {
+    // mac.album.credits.none: the app writes "16‑bit" with a non-breaking
+    // hyphen, the board with a hyphen-minus.
+    let board = [element(
+        Role::Text,
+        Some("FLAC · 44.1 kHz · 16-bit · Stereo"),
+        None,
+    )];
+    let shot = [element(
+        Role::Text,
+        Some("FLAC · 44.1 kHz · 16\u{2011}bit · Stereo"),
+        None,
+    )];
+    let hyphen = [element(Role::Text, Some("16\u{2010}bit"), None)];
+    assert_eq!(entries(&shot)[0].key(), entries(&board)[0].key());
+    assert_eq!(entries(&hyphen)[0].words, "16-bit");
+}
+
+#[test]
 fn a_controls_label_joined_with_commas_reads_as_the_board_joins_it_with_spaces() {
     let shot = [element(Role::Button, Some("Barcode, 0 41234, Copy"), None)];
     let board = [element(Role::Button, Some("Barcode 0 41234 Copy"), None)];

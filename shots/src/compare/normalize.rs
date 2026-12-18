@@ -2,7 +2,8 @@
 //! are aligned: words as `shots::words` makes them, the text inside a named
 //! control folded into the control's name, and elements with no words (which
 //! are structure, or pictures the regions check covers) left out, and so are
-//! texts with no area, which nobody can see.
+//! texts with no area, which nobody can see. Characters that draw one glyph
+//! read as one character ([`HYPHENS`]).
 
 use crate::shots::{Bounds, Element, Role, words};
 
@@ -40,20 +41,31 @@ impl Entry {
     }
 }
 
+/// The characters that draw as a hyphen-minus (U+002D): the hyphen (U+2010)
+/// and the non-breaking hyphen (U+2011), which an app writes so that a line
+/// never breaks inside a word such as "16‑bit".
+pub(crate) const HYPHENS: [char; 2] = ['\u{2010}', '\u{2011}'];
+
+/// `text` as `shots::words` makes it, with each of [`HYPHENS`] read as a
+/// hyphen-minus.
+fn keyed(text: &str) -> String {
+    words(text).replace(HYPHENS, "-")
+}
+
 /// The words an element is known by: its label, or for a field with none the
 /// placeholder it shows. SwiftUI joins the texts of a combined control with
 /// ", " where a board joins them with a space, so a control's label reads
 /// each ", " as a space, on both sides. A text and a field keep their own
 /// commas: no platform joins their words.
 fn name(element: &Element) -> String {
-    let label = element.label.as_deref().map(words).unwrap_or_default();
+    let label = element.label.as_deref().map(keyed).unwrap_or_default();
     let label = if matches!(element.role, Role::Text | Role::Field) {
         label
     } else {
         words(&label.replace(", ", " "))
     };
     match (&element.placeholder, label.is_empty(), element.role) {
-        (Some(placeholder), true, Role::Field) => words(placeholder),
+        (Some(placeholder), true, Role::Field) => keyed(placeholder),
         _ => label,
     }
 }
@@ -113,7 +125,7 @@ pub(crate) fn entries(list: &[Element]) -> Vec<Entry> {
                 .value
                 .as_deref()
                 .filter(|_| element.role.has_value())
-                .map(crate::shots::words)
+                .map(keyed)
                 .unwrap_or_default(),
             enabled: enabled_state(element.role, element.enabled),
             selected: element.selected.unwrap_or(false),

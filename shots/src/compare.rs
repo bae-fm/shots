@@ -57,6 +57,8 @@ pub(crate) fn tolerances() -> Vec<String> {
             colour::FAR_FROM_BACKGROUND
         ),
         format!("region cells {REGION_CELL} pt"),
+        "words read a hyphen (U+2010) and a non-breaking hyphen (U+2011) as a hyphen-minus"
+            .to_string(),
         format!(
             "a region is alike when ink up to one pixel apart differs by no more than {} levels in a pixel and {} levels on average",
             regions::EDGE_LEVELS,
