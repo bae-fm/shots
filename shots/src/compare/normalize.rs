@@ -26,10 +26,8 @@ pub(crate) struct Entry {
     pub(crate) selected: bool,
     /// A field's keyboard focus, when its list states it; none for every
     /// other role.
-    #[serde(default)]
     pub(crate) focused: Option<bool>,
     /// The words of a field's text selection; none when it selects none.
-    #[serde(default)]
     pub(crate) selection: Option<String>,
 }
 
