@@ -1,10 +1,10 @@
 import AppKit
 
 /// Keeps what the person does at the Mac out of a process that draws shots or
-/// runs tests in windows, from its creation until `stop`. Such a process shows
-/// its windows key, and a key window takes the keyboard even while the app is
-/// not active, so the person's typing, clicks and scrolls would otherwise
-/// change a scene or a test's window, or reach the app's menu.
+/// runs tests in windows, from its creation until `stop`. The person's
+/// clicks and scrolls would otherwise change a scene or a test's window, and
+/// a test's key window takes the person's typing even while the app is not
+/// active.
 ///
 /// The HID system stamps every event that comes from a keyboard, mouse or
 /// trackpad as its own. Events a test or the harness makes carry no such

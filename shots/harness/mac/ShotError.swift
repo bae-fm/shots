@@ -14,9 +14,15 @@ enum ShotError: Error, CustomStringConvertible {
     /// wait had run out, and what the window server and the displays held
     /// then.
     case windowNotDrawn(String, CGRect?, ShotWindowState)
-    /// The scene's window never became key; `focus` is the app macOS named
-    /// as the front app when the wait ended.
+    /// The window of a scene that needs the key focus never became key;
+    /// `focus` is the app macOS named as the front app when the wait ended.
     case windowNotKey(String, focus: FocusHolder)
+    /// The scene's windows never drew as the app's front window in use,
+    /// its key holder as key and the window under it as main.
+    case windowNotInUse(String)
+    /// AppKit does not answer the selector, which gives a window the key
+    /// appearance without the key focus (`KeyAppearance`).
+    case noKeyAppearance(String)
     /// Windows were still up once the scene's own window was closed, and
     /// `after` is why the scene was not captured, when it was not.
     case windowsLeftUp(String, [String], after: (any Error)?)
@@ -74,6 +80,12 @@ enum ShotError: Error, CustomStringConvertible {
         case .windowNotKey(let id, .noApp):
             "macOS names no front app, and scene \(id)'s window never became "
                 + "key, so it would draw inactive"
+        case .windowNotInUse(let id):
+            "AppKit kept taking the key or main appearance from scene \(id)'s "
+                + "windows, so the scene would draw inactive"
+        case .noKeyAppearance(let selector):
+            "AppKit has no \(selector), so no scene can draw as the key "
+                + "window without taking the Mac's key focus"
         case .windowsLeftUp(let id, let windows, let failure):
             "scene \(id) left these windows up: "
                 + windows.joined(separator: "; ")

@@ -125,17 +125,12 @@ extension ShotRenderer {
         }
     }
 
-    /// Orders `window` in. The window is a non-activating panel, key and
-    /// main without the app taking the focus from the app that holds it,
-    /// unless it is drawn `inactive`, which leaves it neither.
+    /// Orders `window` in, with the key appearance (`KeyAppearance`) unless
+    /// it is drawn `inactive`. The window becomes key only during a turn
+    /// (`takeKeyFocus`).
     static func show(_ window: NSWindow, inactive: Bool) {
-        if inactive {
-            window.orderFront(nil)
-        }
-        else {
-            window.makeKeyAndOrderFront(nil)
-            window.makeMain()
-        }
+        window.orderFront(nil)
+        if !inactive { KeyAppearance.giveKey(to: window, from: []) }
     }
 
     /// Closes each window still up once a scene's own window is closed, and
@@ -176,91 +171,124 @@ extension ShotRenderer {
         let app = NSApplication.shared
         logger.info(
             "scene \(scene.id) first responder \(String(describing: window.firstResponder)) key \(window.isKeyWindow) "
-                + "main \(window.isMainWindow); window \(named(window)), key window \(named(app.keyWindow)), "
-                + "main window \(named(app.mainWindow))"
+                + "main \(window.isMainWindow) drawn key \(KeyAppearance.showsKey(window)) "
+                + "drawn main \(KeyAppearance.showsMain(window)); window \(named(window)), key window \(named(app.keyWindow)), "
+                + "main window \(named(app.mainWindow)), app active \(app.isActive)"
         )
     }
 
-    /// Wait for the window to be main, and for it, its top alert or layer,
-    /// or the last sheet hung from that one, to be key, asking for each
-    /// again whenever it is lost: AppKit and the window server draw
-    /// controls, a title bar and a toolbar as inactive otherwise, which the
-    /// app never shows in use. The window and the alert panels over it are
-    /// non-activating panels, key while another app holds the focus.
-    /// Fails, naming the front app, when the window never becomes key and
-    /// main by `deadline`.
-    static func becomeKey(
+    /// Wait for the window's top alert or layer, or the last sheet hung from
+    /// that one, to draw as key and the window under it as main
+    /// (`KeyAppearance`), giving each again whenever AppKit takes the key
+    /// appearance away:
+    /// AppKit and the window server draw controls, a title bar and a toolbar
+    /// as inactive otherwise, which the app never shows in use. No window is
+    /// made key or main here, so window tests on the same Mac keep the
+    /// keyboard and their menus. Fails when the windows never draw so by
+    /// `deadline`.
+    static func drawInUse(
         _ window: NSWindow,
         dressing: any ShotDressing,
         scene: ShotScene,
         requiring placement: Wait.Requirement? = nil,
         by deadline: ContinuousClock.Instant? = nil
     ) async throws {
-        let changes = [
-            NSWindow.didBecomeKeyNotification,
-            NSWindow.didResignKeyNotification,
-            NSWindow.didBecomeMainNotification,
-            NSWindow.didResignMainNotification,
-            NSApplication.didBecomeActiveNotification,
-            NSApplication.didResignActiveNotification,
-        ]
-        .map { Wait.Notice($0, of: nil) }
+        let changes = KeyAppearance.changes.map { Wait.Notice($0, of: nil) }
         do {
             try await Wait.until(
                 notices: changes,
                 requiring: placement,
                 by: deadline
             ) {
-                if isInUse(window, dressing: dressing) { return true }
                 let keyed = keyHolder(of: window, dressing: dressing)
-                // The key holder is keyed itself, never through the window:
-                // keying a window with a sheet keys the sheet, and an alert
-                // hung from the sheet takes the key back as the sheet
-                // becomes key.
-                if !keyed.isKeyWindow {
-                    keyed.makeKeyAndOrderFront(nil)
+                let windows = drawnInUse(window, dressing: dressing)
+                KeyAppearance.giveKey(to: keyed, from: windows)
+                if keyed !== window {
+                    KeyAppearance.giveMain(to: window, from: windows)
                 }
-                else if !window.isMainWindow {
-                    giveMain(to: window)
-                }
-                return false
+                return isInUse(window, dressing: dressing)
             }
         }
         catch is Wait.TimedOut {
             logFocus(of: window, scene: scene)
-            throw ShotError.windowNotKey(scene.id, focus: .now())
+            throw ShotError.windowNotInUse(scene.id)
         }
         // Draw the frame as active and hand it to the window server.
         window.displayIfNeeded()
         CATransaction.flush()
     }
 
-    /// Makes `window` main once its key holder is key. When another app
-    /// takes the focus, AppKit takes main from the window. When the focus
-    /// comes back to a sheet or a panel over the window, AppKit names the
-    /// window the app's main window again but leaves it not main, and
-    /// `makeMain` then changes nothing. A panel like the scene's window,
-    /// which takes main for a moment and never shows, moves main off the
-    /// window, so that `makeMain` moves it back.
-    private static func giveMain(to window: NSWindow) {
-        if NSApplication.shared.mainWindow === window {
-            let standIn = ShotPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
-                style: .borderless
-            )
-            standIn.isReleasedWhenClosed = false
-            standIn.makeMain()
-            window.makeMain()
-            standIn.close()
+    /// Whether `window`'s key holder draws in use only while it holds the
+    /// Mac's key focus: AppKit draws a default button's accent, such as an
+    /// alert's, only in the window that holds it.
+    static func needsKeyFocus(
+        _ window: NSWindow,
+        dressing: any ShotDressing
+    ) -> Bool {
+        keyHolder(of: window, dressing: dressing).defaultButtonCell != nil
+    }
+
+    /// Makes the app inactive and returns once AppKit says it is: an active
+    /// app holds the Mac's key focus, and AppKit makes a window it orders in
+    /// key. macOS activates the app as it launches, and a scene that needs
+    /// the key focus activates it during its turn. `deactivate` can leave the
+    /// app active while no other app takes the focus, so the app hides, which
+    /// makes macOS activate another, and shows again without activating.
+    static func leaveKeyFocus(by deadline: ContinuousClock.Instant) async throws
+    {
+        let app = NSApplication.shared
+        try await Wait.until(
+            notices: [
+                Wait.Notice(NSApplication.didResignActiveNotification, of: nil),
+                Wait.Notice(NSApplication.didHideNotification, of: nil),
+            ],
+            by: deadline
+        ) {
+            if app.isActive, !app.isHidden { app.hide(nil) }
+            return !app.isActive
         }
-        else {
-            window.makeMain()
+        if app.isHidden { app.unhideWithoutActivation() }
+    }
+
+    /// Activates the app and makes `window`'s key holder key, during a turn
+    /// in the Mac's foreground, asking again whenever either is lost. Fails,
+    /// naming the front app, when the key holder never becomes key by
+    /// `deadline`.
+    static func takeKeyFocus(
+        _ window: NSWindow,
+        dressing: any ShotDressing,
+        scene: ShotScene,
+        by deadline: ContinuousClock.Instant
+    ) async throws {
+        let changes = [
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didResignKeyNotification,
+            NSApplication.didBecomeActiveNotification,
+            NSApplication.didResignActiveNotification,
+        ]
+        .map { Wait.Notice($0, of: nil) }
+        do {
+            try await Wait.until(notices: changes, by: deadline) {
+                let app = NSApplication.shared
+                let keyed = keyHolder(of: window, dressing: dressing)
+                if !app.isActive {
+                    app.activate(ignoringOtherApps: true)
+                }
+                else if !keyed.isKeyWindow {
+                    keyed.makeKeyAndOrderFront(nil)
+                }
+                return app.isActive && keyed.isKeyWindow
+            }
+        }
+        catch is Wait.TimedOut {
+            logFocus(of: window, scene: scene)
+            throw ShotError.windowNotKey(scene.id, focus: .now())
         }
     }
 
-    /// The window that holds the key while `window` is shown in use. An
-    /// alert over the window holds the key, and the window draws as active
-    /// under it: the buttons of an alert whose panel is not key draw as
+    /// The window that draws as key while `window` is shown in use. An alert
+    /// over the window draws as key, and the window as main under it: the
+    /// buttons of an alert whose panel does not draw as key draw as
     /// inactive. A panel with a sheet hands the key to its sheet, and a sheet
     /// with a sheet to that one.
     private static func keyHolder(
@@ -271,21 +299,36 @@ extension ShotRenderer {
         return top.hungSheets.last ?? top
     }
 
-    /// Whether `window` is main and its key holder is key, as the app's
-    /// front window is in use.
+    /// `window`, the panels over it and the sheets hung from each: the
+    /// windows the key and main appearances move between.
+    private static func drawnInUse(
+        _ window: NSWindow,
+        dressing: any ShotDressing
+    ) -> [NSWindow] {
+        ([window] + dressing.overlays.map(\.panel))
+            .flatMap { [$0] + $0.hungSheets }
+    }
+
+    /// Whether the key holder alone draws as key and, under an alert, layer
+    /// or sheet, `window` alone as main, as the app's front window in use.
     private static func isInUse(
         _ window: NSWindow,
         dressing: any ShotDressing
     ) -> Bool {
-        keyHolder(of: window, dressing: dressing).isKeyWindow
-            && window.isMainWindow
+        let keyed = keyHolder(of: window, dressing: dressing)
+        let main = keyed === window ? nil : window
+        return drawnInUse(window, dressing: dressing)
+            .allSatisfy {
+                KeyAppearance.showsKey($0) == ($0 === keyed)
+                    && KeyAppearance.showsMain($0) == ($0 === main)
+            }
     }
 
-    /// Hides the carets of `shown` and, for a scene drawn `active`, makes
-    /// `window` main and its key holder key (`becomeKey`), and returns once
-    /// the display has drawn that with neither lost meanwhile: AppKit can
-    /// take main from the window after giving it, such as while the key moves
-    /// to a panel over it, and the window then draws its frame inactive.
+    /// Hides the carets of `shown` and, for a scene drawn `active`, draws
+    /// its key holder as key and `window` as main under it (`drawInUse`),
+    /// and returns once the display has drawn that with neither lost
+    /// meanwhile: AppKit can take an appearance away after it was given,
+    /// such as while a sheet begins, and the window then draws inactive.
     static func drawFocus(
         of window: NSWindow,
         shown: [NSWindow],
@@ -300,7 +343,7 @@ extension ShotRenderer {
         }
         while true {
             if active {
-                try await becomeKey(
+                try await drawInUse(
                     window,
                     dressing: dressing,
                     scene: scene,
@@ -332,7 +375,8 @@ extension ShotRenderer {
         // The app shows an alert when the alert's view appears, a few run
         // loop passes after AppKit orders the window in.
         // An alert is a panel, which hides while its app is not active, as
-        // this app never is, so each is kept up.
+        // this app is but for the turns of the scenes that need the key
+        // focus, so each is kept up.
         try await Wait.until(requiring: placement, by: end) {
             let panels = dressing.overlays.map(\.panel)
             for panel in panels {

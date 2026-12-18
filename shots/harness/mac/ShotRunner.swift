@@ -22,11 +22,14 @@ enum ShotRunner {
     /// own, which no other capture on the Mac draws on while it runs, since a
     /// display worker runs one test at a time.
     /// Nothing the person does at the Mac reaches a scene while it runs.
+    /// A scene that needs the Mac's key focus takes it only during a turn of
+    /// `foreground`, the app's test runner's turns in the Mac's foreground.
     /// The process's launch arguments set the multicolour accent
     /// (`ShotAccent`), or no scene is captured.
     static func capture(
         _ scenes: [ShotScene],
         in look: some ShotLook,
+        foreground: some ShotForeground,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws {
         try ShotAccent.check(
@@ -34,13 +37,17 @@ enum ShotRunner {
                 forName: UserDefaults.argumentDomain
             )
         )
+        try KeyAppearance.require()
+        try await ShotRenderer.leaveKeyFocus(
+            by: ContinuousClock.now.advanced(by: HangGuard.duration)
+        )
         let request = try ShotRequest(environment)
         try FileManager.default.createDirectory(
             at: request.out,
             withIntermediateDirectories: true
         )
         let selected = try request.selected(of: scenes)
-        // A scene's window is key and would take the person's typing.
+        // The person's clicks and scrolls would reach a scene's window.
         let personInput = try PersonInputDrop()
         defer { personInput.stop() }
         let boardSizes = try ShotBoardSizes(request.boardSizes)
@@ -56,7 +63,8 @@ enum ShotRunner {
                     scene,
                     in: look,
                     boardSizes: boardSizes,
-                    on: display
+                    on: display,
+                    foreground: foreground
                 )
                 let url = request.out
                     .appendingPathComponent("\(scene.id)@macos.png")

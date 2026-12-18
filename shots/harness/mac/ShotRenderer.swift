@@ -7,9 +7,12 @@ import SwiftUI
 /// a fixed pixel scale regardless of the host machine's display: a scene's
 /// view alone from a window past the edge of every display into a manually
 /// sized bitmap; a scene shown in its window through the window server,
-/// which draws the toolbar's glass, from a window on the `ShotDisplay`. Each
-/// window is a non-activating panel made key without the app taking the
-/// focus; an alert a scene shows is a non-activating panel too.
+/// which draws the toolbar's glass, from a window on the `ShotDisplay`. A
+/// scene drawn in use draws its windows as key and main (`KeyAppearance`)
+/// without making them key, unless its key window needs the Mac's key focus
+/// (`ShotForeground`): such a scene settles, then takes a turn, activates the
+/// app, makes its key window key, settles again, is captured and takes its
+/// windows down during the turn.
 @MainActor
 enum ShotRenderer {
     /// Backing-store scale for every capture. Fixed rather than read from the
@@ -25,12 +28,15 @@ enum ShotRenderer {
 
     /// `scene` captured in `look`; a component scene is drawn at its size in
     /// `boardSizes`, and a scene shown in its window on `display`. A scene
-    /// that leaves a window up fails, whether or not it was captured.
+    /// whose key window needs the Mac's key focus is captured during a turn
+    /// of `foreground`. A scene that leaves a window up fails, whether or not
+    /// it was captured.
     static func render(
         _ scene: ShotScene,
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
         on display: ShotDisplay?,
+        foreground: some ShotForeground,
         clock: ContinuousClock = ContinuousClock()
     ) async throws -> Capture {
         let windowScene = try WindowScene(scene: scene, display: display)
@@ -42,6 +48,7 @@ enum ShotRenderer {
                     in: look,
                     boardSizes: boardSizes,
                     windowScene: windowScene,
+                    foreground: foreground,
                     clock: clock
                 )
             )
@@ -66,6 +73,7 @@ enum ShotRenderer {
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
         windowScene: WindowScene?,
+        foreground: some ShotForeground,
         clock: ContinuousClock
     ) async throws -> Capture {
         let stage = try scene.stage()
@@ -97,61 +105,123 @@ enum ShotRenderer {
             window.orderFront(nil)
         }
 
-        let end = clock.now.advanced(by: HangGuard.sceneDuration)
-        while true {
-            do {
-                try await settle(
-                    scene: scene,
-                    host: captured,
-                    clock: clock,
-                    by: end,
-                    until: stage.isReady
-                ) { host in
-                    let drawn = stage.isDrawn(host)
-                    if let windowScene {
-                        try checkPlacement(
-                            window,
-                            on: windowScene.display,
-                            scene: scene
-                        )
-                    }
-                    return drawn
-                }
-                let result = try await capture(
-                    window,
-                    host: captured,
-                    scene: scene,
-                    windowScene: windowScene,
-                    dressing: dressing,
-                    by: end
-                )
-                guard windowScene == nil || clock.now < end else {
-                    throw ShotError.sceneNeverSettled(
-                        scene.id,
-                        waitingFor: "the scene's picture and accessibility data"
+        func settleScene(by end: ContinuousClock.Instant) async throws {
+            try await settle(
+                scene: scene,
+                host: captured,
+                clock: clock,
+                by: end,
+                until: stage.isReady
+            ) { host in
+                let drawn = stage.isDrawn(host)
+                if let windowScene {
+                    try checkPlacement(
+                        window,
+                        on: windowScene.display,
+                        scene: scene
                     )
                 }
-                return result
+                return drawn
+            }
+        }
+
+        func captureScene(by end: ContinuousClock.Instant) async throws
+            -> Capture
+        {
+            let result = try await capture(
+                window,
+                host: captured,
+                scene: scene,
+                windowScene: windowScene,
+                dressing: dressing,
+                by: end
+            )
+            guard windowScene == nil || clock.now < end else {
+                throw ShotError.sceneNeverSettled(
+                    scene.id,
+                    waitingFor: "the scene's picture and accessibility data"
+                )
+            }
+            return result
+        }
+
+        /// Places the window again after a change of displays moved or
+        /// resized it, keeping the scene's state, so that its layout settles
+        /// at the new place by `end`.
+        func placeAgain(
+            after change: WindowCapturePlacementChanged,
+            by end: ContinuousClock.Instant
+        ) async throws {
+            guard let windowScene, clock.now < end else { throw change }
+            try Task.checkCancellation()
+            try place(
+                window,
+                on: windowScene.display,
+                scene: scene,
+                after: change
+            )
+            try await Wait.nextIdle(before: end, file: #filePath, line: #line)
+        }
+
+        func captureInTurn(by turnEnd: ContinuousClock.Instant) async throws
+            -> Capture
+        {
+            while true {
+                do {
+                    try await takeKeyFocus(
+                        window,
+                        dressing: dressing,
+                        scene: scene,
+                        by: turnEnd
+                    )
+                    // The key window draws its default button's accent,
+                    // which can move what the scene shows.
+                    try await settleScene(by: turnEnd)
+                    return try await captureScene(by: turnEnd)
+                }
+                catch let change as WindowCapturePlacementChanged {
+                    try await placeAgain(after: change, by: turnEnd)
+                }
+            }
+        }
+
+        let end = clock.now.advanced(by: HangGuard.sceneDuration)
+        settling: while true {
+            do {
+                try await settleScene(by: end)
+                if windowScene?.inactive != true,
+                    needsKeyFocus(window, dressing: dressing)
+                {
+                    break settling
+                }
+                return try await captureScene(by: end)
             }
             catch let change as WindowCapturePlacementChanged {
-                guard let windowScene, clock.now < end else {
-                    throw change
-                }
-                // A change of displays moved or resized the window. Keep
-                // the scene's state and settle its layout at the new place.
-                try Task.checkCancellation()
-                try place(
-                    window,
-                    on: windowScene.display,
-                    scene: scene,
-                    after: change
-                )
-                try await Wait.nextIdle(
-                    before: end,
-                    file: #filePath,
-                    line: #line
+                try await placeAgain(after: change, by: end)
+            }
+        }
+        return try await foreground.inTurn {
+            // The turn's work has a limit of its own, from the start of the
+            // turn, which leaves out the wait for the turn.
+            let turnEnd = clock.now.advanced(by: HangGuard.duration)
+            let result: Result<Capture, any Error>
+            do {
+                result = .success(
+                    try await captureInTurn(by: turnEnd)
                 )
             }
+            catch {
+                result = .failure(error)
+            }
+            // The scene's windows and the app's activation go before the turn
+            // ends, so the key focus goes with them, however the capture
+            // ended.
+            tearDown(window, overlays: dressing.overlays.map(\.panel))
+            CATransaction.flush()
+            try await leaveKeyFocus(
+                by: clock.now.advanced(by: HangGuard.duration)
+            )
+            return try result.get()
         }
     }
 
@@ -220,9 +290,9 @@ enum ShotRenderer {
         }
         else {
             // An AppKit control draws its key look, such as a focused field's
-            // ring and its selection in the accent colour, only in a key
-            // window.
-            try await becomeKey(window, dressing: dressing, scene: scene)
+            // ring and its selection in the accent colour, only in a window
+            // that draws as key.
+            try await drawInUse(window, dressing: dressing, scene: scene)
             logFocus(of: window, scene: scene)
             ShotCaret.hide(in: [window])
             pixels = try png(of: host, size: host.bounds.size, scene: scene)
@@ -458,42 +528,25 @@ private struct WindowScene {
     }
 }
 
-/// The window of every scene. A panel that does not activate the app is key,
-/// and draws its controls, title bar and toolbar as active, while another app
-/// holds the focus: a window of an app that is not active is never key. A
-/// borderless panel is never key unless it says it can be.
+/// The window of every scene. It activates the app like any window, so a
+/// sheet hung from it, which AppKit makes key as it begins, takes no key
+/// focus while the app is not active, as it is only during a scene's turn
+/// (`ShotForeground`). It says it can be key and main, as the app's own
+/// windows do.
 final class ShotPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    /// Marks each sheet already hung from `sheetWindow` non-activating, as
-    /// AppKit marks a sheet hung from a non-activating parent, so it can be
-    /// key while another app holds the focus. A sheet whose content raises an
-    /// alert as it appears hangs the alert before this panel begins the
-    /// sheet, while the sheet is not yet non-activating. The mark has no
-    /// effect once AppKit has begun the sheet over this panel.
-    override func beginSheet(
-        _ sheetWindow: NSWindow,
-        completionHandler handler: (
-            (NSApplication.ModalResponse) -> Void
-        )? = nil
-    ) {
-        for hung in sheetWindow.hungSheets {
-            hung.styleMask.insert(.nonactivatingPanel)
-        }
-        super.beginSheet(sheetWindow, completionHandler: handler)
-    }
-
-    /// A panel of `style` that does not activate the app and stays up while
-    /// the app is not active.
+    /// A panel of `style` that stays up while the app is not active.
     convenience init(contentRect: NSRect, style: NSWindow.StyleMask) {
         self.init(
             contentRect: contentRect,
-            styleMask: style.union(.nonactivatingPanel),
+            styleMask: style,
             backing: .buffered,
             defer: false
         )
-        // A panel hides when its app is not active, which this app never is.
+        // A panel hides when its app is not active, as this app is but for
+        // the turns of the scenes that need the key focus.
         hidesOnDeactivate = false
     }
 
