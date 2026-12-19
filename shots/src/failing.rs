@@ -22,6 +22,7 @@ pub(crate) enum WarningKind {
     Colour,
     ForegroundColour,
     TextColourUnavailable,
+    Size,
     Region,
     WindowCorners,
     WindowButtons,

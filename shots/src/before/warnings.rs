@@ -177,6 +177,13 @@ impl What {
                     && now_y + now_height <= y + height + EDGE_TOLERANCE
                     && *now_delta <= delta + DELTA_E_TOLERANCE
             }
+            (
+                Self::Size { dw, dh },
+                Self::Size {
+                    dw: now_dw,
+                    dh: now_dh,
+                },
+            ) => no_farther(*now_dw, *dw, EDGE_TOLERANCE) && no_farther(*now_dh, *dh, EDGE_TOLERANCE),
             (Self::WindowCorners, Self::WindowCorners) => true,
             (
                 Self::WindowButtons { delta, .. },

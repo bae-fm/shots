@@ -570,6 +570,14 @@ pub(crate) enum Warning {
         side: PictureSide,
         recorded: Option<String>,
     },
+    /// The shot's picture is this much wider and taller than the board's, in
+    /// points, past [`EDGE_TOLERANCE`] on at least one axis: the region grid
+    /// covers the board's picture alone, so what lies past it is compared by
+    /// no other check.
+    Size {
+        dw: f64,
+        dh: f64,
+    },
     /// A region of the board's frame where the pictures differ.
     Region(regions::Region),
     WindowCorners,
@@ -761,6 +769,7 @@ pub(crate) fn warnings(
         .cloned()
         .collect();
     found.extend(colour::pairs(platform, board, shot, &outside, &moves));
+    found.extend(picture_size(board, shot));
     let window = window_of(platform, board, shot, window);
     if window.as_ref().is_some_and(window::Window::corners_differ) {
         found.push(Warning::WindowCorners);
@@ -891,6 +900,49 @@ impl Finding {
     }
 }
 
+/// How much wider and taller something is, past zero on each axis named:
+/// `4 pt wider and 2 pt shorter`.
+fn size_words(dw: f64, dh: f64) -> String {
+    let mut sizes = Vec::new();
+    if dw != 0.0 {
+        sizes.push(format!(
+            "{} {}",
+            pt(dw),
+            if dw > 0.0 { "wider" } else { "narrower" }
+        ));
+    }
+    if dh != 0.0 {
+        sizes.push(format!(
+            "{} {}",
+            pt(dh),
+            if dh > 0.0 { "taller" } else { "shorter" }
+        ));
+    }
+    sizes.join(" and ")
+}
+
+/// The [`Warning::Size`] of the pictures of <board> and <shot>, when the
+/// shot's is wider or taller or narrower or shorter than the board's by more
+/// than [`EDGE_TOLERANCE`]; an axis within it reads as no difference.
+pub(crate) fn picture_size(board: &Side, shot: &Side) -> Option<Warning> {
+    let points = |side: &Side| {
+        (
+            f64::from(side.picture.width) / side.scale,
+            f64::from(side.picture.height) / side.scale,
+        )
+    };
+    let ((board_width, board_height), (shot_width, shot_height)) = (points(board), points(shot));
+    let past = |length: f64| {
+        if length.abs() > EDGE_TOLERANCE {
+            length
+        } else {
+            0.0
+        }
+    };
+    let (dw, dh) = (past(shot_width - board_width), past(shot_height - board_height));
+    (dw != 0.0 || dh != 0.0).then_some(Warning::Size { dw, dh })
+}
+
 /// A length in points as a sentence writes it: `4`, `2.5`.
 fn pt(length: f64) -> String {
     let text = format!("{:.1}", length.abs());
@@ -911,7 +963,10 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Region(_) | Self::WindowCorners | Self::WindowButtons(_) => None,
+            Self::Size { .. }
+            | Self::Region(_)
+            | Self::WindowCorners
+            | Self::WindowButtons(_) => None,
         }
     }
 
@@ -926,27 +981,16 @@ impl Warning {
                 )
             }
             Self::Resized { entry, dw, dh } => {
-                let mut sizes = Vec::new();
-                if *dw != 0.0 {
-                    sizes.push(format!(
-                        "{} {}",
-                        pt(*dw),
-                        if *dw > 0.0 { "wider" } else { "narrower" }
-                    ));
-                }
-                if *dh != 0.0 {
-                    sizes.push(format!(
-                        "{} {}",
-                        pt(*dh),
-                        if *dh > 0.0 { "taller" } else { "shorter" }
-                    ));
-                }
                 format!(
                     "{} is {} in the shot",
                     quoted_words(entry),
-                    sizes.join(" and ")
+                    size_words(*dw, *dh)
                 )
             }
+            Self::Size { dw, dh } => format!(
+                "The shot's picture is {} than the board's",
+                size_words(*dw, *dh)
+            ),
             Self::FontSize { entry, board, shot } => format!(
                 "{} is set at {} in the shot and {} on the board",
                 quoted_words(entry),

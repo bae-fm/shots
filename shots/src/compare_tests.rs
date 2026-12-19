@@ -1077,3 +1077,53 @@ fn a_shot_element_under_a_menu_the_shot_lists_inside_the_page_is_not_extra() {
         ]
     );
 }
+
+/// A side of a blank picture <width> by <height> pt at 2 pixels a point.
+fn blank(width: f64, height: f64) -> Picture {
+    Picture {
+        width: (width * 2.0) as u32,
+        height: (height * 2.0) as u32,
+        pixels: vec![0; (width * 2.0 * height * 2.0 * 4.0) as usize],
+    }
+}
+
+fn size_sentence(board: (f64, f64), shot: (f64, f64)) -> Option<String> {
+    let (board, shot) = (blank(board.0, board.1), blank(shot.0, shot.1));
+    let side = |picture| Side {
+        elements: &[],
+        picture,
+        scale: 2.0,
+        unshot: &[],
+    };
+    picture_size(&side(&board), &side(&shot)).map(|warning| warning.sentence())
+}
+
+#[test]
+fn a_shot_taller_than_its_board_warns_with_the_difference() {
+    // mac.component.table.selected: the shot 842 by 150, the board 842 by 120.
+    assert_eq!(
+        size_sentence((842.0, 120.0), (842.0, 150.0)).as_deref(),
+        Some("The shot's picture is 30 pt taller than the board's")
+    );
+    // mac.component.storage-footer.queues-held: 40 pt tall against 33.
+    assert_eq!(
+        size_sentence((300.0, 33.0), (300.0, 40.0)).as_deref(),
+        Some("The shot's picture is 7 pt taller than the board's")
+    );
+}
+
+#[test]
+fn a_shot_narrower_and_taller_than_its_board_names_both() {
+    // mac.component.table.beside-the-inspector: the shot 560 by 150, the
+    // board 842 by 120.
+    assert_eq!(
+        size_sentence((842.0, 120.0), (560.0, 150.0)).as_deref(),
+        Some("The shot's picture is 282 pt narrower and 30 pt taller than the board's")
+    );
+}
+
+#[test]
+fn sizes_that_differ_by_rounding_do_not_warn() {
+    // The album-tile scenes differ by 0.34 pt.
+    assert_eq!(size_sentence((160.0, 200.0), (160.5, 200.0)), None);
+}

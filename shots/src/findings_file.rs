@@ -301,6 +301,11 @@ pub(crate) enum What {
         board: usize,
         shot: usize,
     },
+    /// The shot's picture is `dw` wider and `dh` taller than the board's.
+    Size {
+        dw: f64,
+        dh: f64,
+    },
     /// `moved` is the move by which alone the area differs, when it does
     /// (regions.rs `Region`).
     Region {
@@ -341,6 +346,7 @@ impl What {
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
             Self::FontUnavailable { .. } => Some(WarningKind::FontUnavailable),
             Self::Spaces { .. } => Some(WarningKind::Spaces),
+            Self::Size { .. } => Some(WarningKind::Size),
             Self::Region { .. } => Some(WarningKind::Region),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
             Self::WindowButtons { .. } => Some(WarningKind::WindowButtons),
@@ -449,6 +455,10 @@ impl From<&Warning> for What {
                 after: gap.after.clone(),
                 board: gap.board,
                 shot: gap.shot,
+            },
+            Warning::Size { dw, dh } => Self::Size {
+                dw: tenth(*dw),
+                dh: tenth(*dh),
             },
             Warning::Region(Region {
                 bounds,
