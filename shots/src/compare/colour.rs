@@ -3,7 +3,7 @@
 
 use super::cover;
 use super::geometry::Move;
-use super::normalize::Entry;
+use super::normalize::{Entry, text_style};
 use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
 use crate::names::Platform;
 use crate::shots::{Bounds, Element, Picture, Role};
@@ -548,10 +548,10 @@ pub(crate) fn pairs(
                         }
                         (Some(from), Some(to)) => differ(b, Part::Text, from, to),
                         (None, Some(_)) => {
-                            Some(unmeasured(b, PictureSide::Board, &board.elements[b.index]))
+                            Some(unmeasured(b, PictureSide::Board, board.elements, b.index))
                         }
                         (Some(_), None) => {
-                            Some(unmeasured(b, PictureSide::Shot, &shot.elements[s.index]))
+                            Some(unmeasured(b, PictureSide::Shot, shot.elements, s.index))
                         }
                         (None, None) => None,
                     },
@@ -647,11 +647,11 @@ fn unmatched(entry: &Entry, board: &Palette, shot: &Palette) -> Vec<Warning> {
     found
 }
 
-fn unmeasured(entry: &Entry, side: PictureSide, element: &Element) -> Warning {
+fn unmeasured(entry: &Entry, side: PictureSide, list: &[Element], index: usize) -> Warning {
     Warning::TextColourUnavailable {
         entry: entry.clone(),
         side,
-        recorded: element.text.as_ref().and_then(|style| style.color.clone()),
+        recorded: text_style(list, index).and_then(|style| style.color.clone()),
     }
 }
 

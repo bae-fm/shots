@@ -5,7 +5,7 @@
 //! texts with no area, which nobody can see. Characters that draw one glyph
 //! read as one character ([`HYPHENS`]).
 
-use crate::shots::{Bounds, Element, Role, words};
+use crate::shots::{Bounds, Element, Role, TextStyle, words};
 
 /// An element as the comparison sees it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -95,6 +95,19 @@ fn is_selectable_copy(list: &[Element], index: usize) -> bool {
         && element.bounds == holder.bounds
         && name(element) == name(holder)
         && list.iter().filter(|e| e.parent == Some(parent)).count() == 1
+}
+
+/// The style the text at `index` of `list` draws its words in: its own, or,
+/// for the outer half of a selectable text, which gives none, its inner
+/// half's ([`is_selectable_copy`]).
+pub(crate) fn text_style(list: &[Element], index: usize) -> Option<&TextStyle> {
+    list[index].text.as_ref().or_else(|| {
+        list.iter()
+            .enumerate()
+            .skip(index + 1)
+            .find(|(at, e)| e.parent == Some(index) && is_selectable_copy(list, *at))
+            .and_then(|(_, e)| e.text.as_ref())
+    })
 }
 
 /// The entries of `list`, in its order.

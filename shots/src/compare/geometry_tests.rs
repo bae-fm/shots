@@ -636,6 +636,25 @@ fn a_mac_text_whose_shot_gives_no_font_says_its_font_was_not_compared() {
     assert!(platform_font_warnings(Platform::Ios, &board, &[unstyled]).is_empty());
 }
 
+#[test]
+fn a_mac_selectable_text_reads_its_font_from_its_inner_half() {
+    // mac.settings.subsonic.every-network: SwiftUI's selectable text is a
+    // text that gives no style, holding a text of the same words and box
+    // that gives the font.
+    let board = [styled(Some(11.5), Some(400))];
+    let mut outer = styled(None, None);
+    outer.text = None;
+    let mut inner = styled(Some(11.5), Some(400));
+    inner.parent = Some(0);
+    assert!(platform_font_warnings(Platform::Mac, &board, &[outer.clone(), inner]).is_empty());
+    let mut bold = styled(Some(11.5), Some(700));
+    bold.parent = Some(0);
+    assert_eq!(
+        platform_font_warnings(Platform::Mac, &board, &[outer, bold]),
+        ["“Word” is set at weight 700 in the shot and 400 on the board"]
+    );
+}
+
 /// A field and its placeholder text, as android.component.library-header
 /// .searching and android.component.search-bar.empty draw them.
 fn search_field() -> Vec<Element> {

@@ -7,7 +7,7 @@
 
 use super::cover;
 use super::ink::{Ink, Unmeasured, edges, inked};
-use super::normalize::Entry;
+use super::normalize::{Entry, text_style};
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use crate::backend;
 use crate::names::Platform;
@@ -157,15 +157,12 @@ impl Axis {
     }
 }
 
-/// Whether the text <board> or its pair <shot> is set on more than one line:
+/// Whether the text at <index> of <list> is set on more than one line:
 /// taller than one and a half times its font size.
-fn has_several_lines(board: &Element, shot: &Element) -> bool {
-    [board, shot].into_iter().any(|e| {
-        e.text
-            .as_ref()
-            .and_then(|text| text.size)
-            .is_some_and(|size| e.bounds.height > size * 1.5)
-    })
+fn has_several_lines(list: &[Element], index: usize) -> bool {
+    text_style(list, index)
+        .and_then(|text| text.size)
+        .is_some_and(|size| list[index].bounds.height > size * 1.5)
 }
 
 /// The glyphs of the labels of <pairs> other than <entry>'s that start at or
@@ -301,7 +298,9 @@ pub(crate) fn drawn_places(
         let width_slack = glyph_slack * b.words.chars().count() as f64;
         let place_slack = glyph_slack * glyphs_before(board.elements, pairs, b) as f64;
         let text_lines = b.kind == Role::Text
-            && has_several_lines(&board.elements[b.index], &shot.elements[s.index]);
+            && [(board.elements, b.index), (shot.elements, s.index)]
+                .into_iter()
+                .any(|(list, index)| has_several_lines(list, index));
         let rewraps = wraps_by_font && text_lines;
         let sized = |axis: Axis| {
             if rewraps {
@@ -380,7 +379,7 @@ pub(crate) fn fonts(
         let Some(from) = &board[b.index].text else {
             continue;
         };
-        let to = shot[s.index].text.as_ref();
+        let to = text_style(shot, s.index);
         let (size, weight) = (to.and_then(|t| t.size), to.and_then(|t| t.weight));
         if reads_fonts
             && b.kind == Role::Text
