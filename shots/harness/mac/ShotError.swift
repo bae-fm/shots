@@ -22,6 +22,10 @@ enum ShotError: Error, CustomStringConvertible {
     /// shows a window; `failure` is why the scene was not captured, when it
     /// was not.
     case keyFocusKept(after: String?, failure: (any Error)?)
+    /// The app was active after the turn of the scene named, or after its
+    /// launch when none is, and no app was left to take the key focus: the
+    /// app it was to go to was missing or refused it.
+    case keyFocusNowhere(after: String?, failure: (any Error)?)
     /// The scene's windows never drew as the app's front window in use,
     /// its key holder as key and the window under it as main.
     case windowNotInUse(String)
@@ -89,6 +93,12 @@ enum ShotError: Error, CustomStringConvertible {
             "the shots app stayed active "
                 + (id.map { "after scene \($0)'s turn" } ?? "after its launch")
                 + ", so it would take the Mac's key focus as it shows a window"
+                + (failure.map { ". The scene had failed first: \($0)" } ?? "")
+        case .keyFocusNowhere(let id, let failure):
+            "the shots app was active "
+                + (id.map { "after scene \($0)'s turn" } ?? "after its launch")
+                + ", and the app to give the key focus to (the app that was "
+                + "in front, or Finder) is not running or did not take it"
                 + (failure.map { ". The scene had failed first: \($0)" } ?? "")
         case .windowNotInUse(let id):
             "AppKit kept taking the key or main appearance from scene \(id)'s "

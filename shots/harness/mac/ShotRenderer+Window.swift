@@ -273,7 +273,7 @@ extension ShotRenderer {
         return finder
     }
 
-    /// Finder, which always runs.
+    /// Finder, or nil when it does not run.
     static var finder: NSRunningApplication? {
         NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.apple.finder"
@@ -286,8 +286,8 @@ extension ShotRenderer {
     /// key. macOS activates the app as it launches, and a scene that needs
     /// the key focus activates it during its turn. The app hands the key
     /// focus to `returnApp`, so that macOS does not pick another app, which
-    /// can be another test host. Fails when the app is still active by
-    /// `deadline`, naming `scene`, whose turn ends, and carrying `failure`,
+    /// can be another test host. Fails when `returnApp` is nil or cannot
+    /// be activated, and when the app is still active by `deadline`, naming `scene`, whose turn ends, and carrying `failure`,
     /// why that scene was not captured, when it was not.
     static func leaveKeyFocus(
         after scene: ShotScene?,
@@ -307,7 +307,14 @@ extension ShotRenderer {
                 by: deadline
             ) {
                 if app.isActive {
-                    returnApp?.activate(from: .current, options: [])
+                    guard let returnApp,
+                        returnApp.activate(from: .current, options: [])
+                    else {
+                        throw ShotError.keyFocusNowhere(
+                            after: scene?.id,
+                            failure: failure
+                        )
+                    }
                 }
                 return !app.isActive
             }
