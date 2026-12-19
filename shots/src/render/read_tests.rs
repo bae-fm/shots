@@ -959,6 +959,35 @@ async fn the_reader_leaves_out_a_clipped_node_without_reading_its_component() {
     assert!(elements.is_empty());
 }
 
+#[tokio::test]
+async fn a_sentence_a_wbr_splits_is_one_text_of_both_lines() {
+    // The Mac alert's message breaks a link after "https://" where AppKit
+    // wraps it, and AppKit reads the message as one text.
+    let root = fixture::tree(&[(
+        "fixture.wbr",
+        "<x-dc><p style='width:160px;margin:0'>The link goes to https://<wbr>junovale.example/</p></x-dc>",
+    )]);
+    let elements = fixture::with_browser(root.path(), async |server, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        let url = server.board_url("fixture.wbr");
+        let rendered = render(&page, "fixture.wbr", &url, Frame { w: 300, h: 200 })
+            .await
+            .unwrap();
+        elements(&page, rendered.frame, None, Platform::Mac)
+            .await
+            .unwrap()
+    })
+    .await;
+    let texts: Vec<(&str, f64)> = elements
+        .iter()
+        .filter(|e| e.role == Role::Text)
+        .map(|e| (e.label.as_deref().unwrap_or(""), e.bounds.height))
+        .collect();
+    assert_eq!(texts.len(), 1, "{elements:#?}");
+    assert_eq!(texts[0].0, "The link goes to https://junovale.example/");
+    assert!(texts[0].1 > 25.0, "{elements:#?}");
+}
+
 #[test]
 fn a_kept_node_with_no_box_fails_the_read_and_says_why() {
     let mut button = named(node("2", "button", &[]), "Add");

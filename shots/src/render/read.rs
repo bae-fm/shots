@@ -342,12 +342,15 @@ fn read<'a>(
     Ok(())
 }
 
-/// An inline run of text with links in it, such as `by <a>A</a> and <a>B</a>`:
-/// the children of one node that are texts and links, with a link and some
-/// words among them. The shots read the run as one text of the whole
+/// An inline run of text with links in it, such as `by <a>A</a> and <a>B</a>`,
+/// or of texts that split a word, such as the two halves of a link that a
+/// `<wbr>` breaks: the children of one node that are texts and links, with a
+/// link and some words among them, or with texts that each join the next with
+/// no space between. The shots read the run as one text of the whole
 /// sentence, then an element of role link for each link, as the Android
 /// harness reads a Compose text with link spans, and as the Mac and iOS
-/// harnesses do.
+/// harnesses do. Chrome lists each DOM text node as a text of its own, and
+/// no platform reads part of a word as a text.
 struct Run<'a> {
     /// The run's first node, before which the run's text is listed.
     first: &'a str,
@@ -389,7 +392,9 @@ fn inline_runs<'a>(node: &'a Raw, by_id: &HashMap<&str, &'a Raw>) -> Vec<Run<'a>
 type Member<'a> = (&'a Raw, &'a Geometry);
 
 /// The run of <first> and <rest>, the children of one node that are texts and
-/// links in order; none unless it has a text with words and a link with words.
+/// links in order; none unless it has a text with words and a link with
+/// words, or two or more texts with words, each joined to the next with no
+/// space between.
 fn run_of<'a>(first: &Member<'a>, rest: &[Member<'a>]) -> Option<Run<'a>> {
     let members: Vec<Member<'a>> = std::iter::once(*first)
         .chain(rest.iter().copied())
@@ -397,7 +402,17 @@ fn run_of<'a>(first: &Member<'a>, rest: &[Member<'a>]) -> Option<Run<'a>> {
     let is_text = |m: &&Member| m.0.chrome_role == "StaticText";
     let spoken = |m: &&Member| nonempty(m.0.name.as_ref().map(|n| n.text.as_str())).is_some();
     let (template, template_geometry) = *members.iter().find(|m| is_text(m) && spoken(m))?;
-    if !members.iter().any(|m| !is_text(&m) && spoken(&m)) {
+    let links = members.iter().any(|m| !is_text(&m) && spoken(&m));
+    let texts: Vec<&str> = members
+        .iter()
+        .filter(|m| is_text(m) && spoken(m))
+        .filter_map(|(m, _)| m.name.as_ref().map(|n| n.text.as_str()))
+        .collect();
+    let split_words = texts.len() > 1
+        && texts.windows(2).all(|pair| {
+            !pair[0].ends_with(char::is_whitespace) && !pair[1].starts_with(char::is_whitespace)
+        });
+    if !links && !split_words {
         return None;
     }
     let sentence = words(
