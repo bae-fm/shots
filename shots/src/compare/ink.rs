@@ -23,27 +23,33 @@ impl Rect {
     /// The pixels of <area>, in points, in <picture>, which is <scale> pixels
     /// to the point, cut to the picture.
     pub(super) fn of(picture: &Picture, scale: f64, area: Bounds) -> Self {
-        let at =
-            |points: f64, last: u32| ((points * scale).round() as i64).clamp(0, i64::from(last));
-        Self {
-            left: at(area.x, picture.width),
-            top: at(area.y, picture.height),
-            right: at(area.x + area.width, picture.width),
-            bottom: at(area.y + area.height, picture.height),
-        }
+        Self::rounded(picture, scale, area, f64::round, f64::round)
     }
 
     /// The pixels of <area>, in points, in <picture>, which is <scale> pixels
     /// to the point, that the area covers any part of, cut to the picture.
     pub(super) fn covered_by(picture: &Picture, scale: f64, area: Bounds) -> Self {
+        Self::rounded(picture, scale, area, f64::floor, f64::ceil)
+    }
+
+    /// The pixels of <area> in <picture>, cut to the picture, with the left
+    /// and top edges rounded by <start> and the right and bottom edges by
+    /// <end>.
+    fn rounded(
+        picture: &Picture,
+        scale: f64,
+        area: Bounds,
+        start: fn(f64) -> f64,
+        end: fn(f64) -> f64,
+    ) -> Self {
         let at = |points: f64, round: fn(f64) -> f64, last: u32| {
             (round(points * scale) as i64).clamp(0, i64::from(last))
         };
         Self {
-            left: at(area.x, f64::floor, picture.width),
-            top: at(area.y, f64::floor, picture.height),
-            right: at(area.x + area.width, f64::ceil, picture.width),
-            bottom: at(area.y + area.height, f64::ceil, picture.height),
+            left: at(area.x, start, picture.width),
+            top: at(area.y, start, picture.height),
+            right: at(area.x + area.width, end, picture.width),
+            bottom: at(area.y + area.height, end, picture.height),
         }
     }
 
