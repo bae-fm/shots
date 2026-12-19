@@ -767,40 +767,51 @@ fn a_tile_under_a_snackbar_the_board_lists_after_it_warns_of_no_size() {
     assert!(warnings(&board(vec![snackbar]), &shot).is_empty());
 }
 
-#[test]
-fn a_text_under_the_lightbox_dimming_warns_of_no_size() {
-    // mac.album.lightbox.no-stored-list: "1959" lies under the lightbox's
-    // dimming and reads 4.5 pt wider in the shot, whose box is 196 pt wide;
-    // mac.album.credits: "The Cold Assassins" reads 3.5 pt wider under it.
+/// A text of `words` that reads `wider` points wider in a shot whose box is
+/// `shot_width` points wide, under the lightbox's dimming on the board.
+fn assert_dimmed_text_warns_of_no_size(
+    words: &str,
+    board_box: Bounds,
+    shot_width: f64,
+    wider: f64,
+) {
     let frame = (1000.0, 700.0);
-    for (words, board_box, shot_width, ink, wider) in [
-        ("1959", at(502.0, 449.75, 27.2, 14.0), 196.0, 27.2, 4.5),
-        (
-            "The Cold Assassins",
-            at(262.0, 433.75, 106.1, 14.0),
-            109.6,
-            106.1,
-            3.5,
-        ),
-    ] {
-        let (x, y) = (board_box.x, board_box.y);
-        let text = |width| boxed(Role::Text, words, x, y, width, 14.0);
-        let glyphs = |width| at(x, y + 1.5, width, 11.0);
-        let shot = drawn_with(text(shot_width), glyphs(ink + wider), vec![], frame);
-        let board = |cover| {
-            drawn_with(
-                with_cover(text(board_box.width), cover),
-                glyphs(ink),
-                vec![],
-                frame,
-            )
-        };
-        assert_eq!(
-            warnings_on(Platform::Mac, &board(Cover::Clear), &shot, 0.0, false),
-            [format!("“{words}” is {wider} pt wider in the shot")]
-        );
-        assert!(warnings_on(Platform::Mac, &board(Cover::Covered), &shot, 0.0, false).is_empty());
-    }
+    let (x, y) = (board_box.x, board_box.y);
+    let text = |width| boxed(Role::Text, words, x, y, width, 14.0);
+    let glyphs = |width| at(x, y + 1.5, width, 11.0);
+    let shot = drawn_with(
+        text(shot_width),
+        glyphs(board_box.width + wider),
+        vec![],
+        frame,
+    );
+    let board = |cover| {
+        drawn_with(
+            with_cover(text(board_box.width), cover),
+            glyphs(board_box.width),
+            vec![],
+            frame,
+        )
+    };
+    assert_eq!(
+        warnings_on(Platform::Mac, &board(Cover::Clear), &shot, 0.0, false),
+        [format!("“{words}” is {wider} pt wider in the shot")]
+    );
+    assert!(warnings_on(Platform::Mac, &board(Cover::Covered), &shot, 0.0, false).is_empty());
+}
+
+// mac.album.lightbox.no-stored-list: "1959" lies under the lightbox's dimming
+// and reads 4.5 pt wider in the shot, whose box is 196 pt wide.
+#[test]
+fn a_year_under_the_lightbox_dimming_warns_of_no_size() {
+    assert_dimmed_text_warns_of_no_size("1959", at(502.0, 449.75, 27.2, 14.0), 196.0, 4.5);
+}
+
+// mac.album.credits: "The Cold Assassins" reads 3.5 pt wider under it.
+#[test]
+fn a_credit_under_the_lightbox_dimming_warns_of_no_size() {
+    let board = at(262.0, 433.75, 106.1, 14.0);
+    assert_dimmed_text_warns_of_no_size("The Cold Assassins", board, 109.6, 3.5);
 }
 
 #[test]
