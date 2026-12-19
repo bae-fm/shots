@@ -1,5 +1,6 @@
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_library.bzl", "sh_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:check_srcs.bzl", "check_srcs", "source_aggregates")
 load("//bazel:format.bzl", "format_binary")
 
@@ -69,4 +70,18 @@ py_test(
     ],
     main = "//bazel:lint_check.py",
     tags = ["check"],
+)
+
+# The tests of the Mac harness's own code, which SwiftPM builds and runs from
+# shots/Package.swift on a virtual display of a display worker.
+sh_test(
+    name = "mac_harness_tests",
+    size = "large",
+    srcs = ["//shots:harness-tests/mac/test.sh"],
+    data = ["//shots:mac_harness_package"],
+    exec_properties = {
+        "cpu_count": "4",
+        "display": "1",
+        "pool": "display",
+    },
 )

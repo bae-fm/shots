@@ -292,6 +292,18 @@ filegroup(
     ]),
 )
 
+# The Swift package of the Mac harness's own tests and the script that runs
+# them, which //:mac_harness_tests runs.
+filegroup(
+    name = "mac_harness_package",
+    srcs = [
+        "Package.swift",
+        ":mac_harness",
+    ] + glob(["harness-tests/mac/*.swift"]),
+)
+
+exports_files(["harness-tests/mac/test.sh"])
+
 filegroup(
     name = "mac_display",
     srcs = [

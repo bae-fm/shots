@@ -112,11 +112,23 @@ private final class Typing {
     func sendOnce() {
         guard !sent else { return }
         sent = true
+        guard CGPreflightPostEventAccess() else {
+            failure = PostingEventsDenied()
+            return
+        }
         do {
             try press(7, from: CGEventSource(stateID: .hidSystemState))
             try press(Self.marker, from: CGEventSource(stateID: .privateState))
         }
         catch { failure = error }
+    }
+}
+
+/// macOS lets the process that runs the tests post no keyboard event: the
+/// program that starts it needs Accessibility in Privacy & Security.
+private struct PostingEventsDenied: Error, CustomStringConvertible {
+    var description: String {
+        "macOS lets this process post no keyboard event: give the program that runs the tests Accessibility in System Settings, Privacy & Security"
     }
 }
 
