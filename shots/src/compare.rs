@@ -14,6 +14,7 @@ mod ink;
 pub(crate) mod normalize;
 pub(crate) mod regions;
 mod spaces;
+mod weight;
 mod window;
 
 use crate::backend;
@@ -544,6 +545,14 @@ pub(crate) enum Warning {
     FontUnavailable {
         entry: Entry,
     },
+    /// The shot gives no weight for the text, and the board's glyphs, at
+    /// weight <board>, carry <ratio> times the shot's ink, outside the band
+    /// of one weight ([`weight`]).
+    InkWeight {
+        entry: Entry,
+        board: u32,
+        ratio: f64,
+    },
     /// A run of spaces between two of the text's words is longer or shorter
     /// in the shot.
     Spaces {
@@ -756,6 +765,7 @@ pub(crate) fn warnings(
         pairs,
     ));
     found.extend(spaces::warnings(board.elements, shot.elements, pairs));
+    found.extend(weight::warnings(board, shot, pairs));
     // The system's material takes its colours from what is behind it, which a
     // board does not draw, so nothing inside it is compared by colour or by
     // picture. <materials> are boxes of the shot.
@@ -960,6 +970,7 @@ impl Warning {
             | Self::FontWeight { entry, .. }
             | Self::FontUnavailable { entry }
             | Self::Spaces { entry, .. }
+            | Self::InkWeight { entry, .. }
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
@@ -1004,6 +1015,19 @@ impl Warning {
             Self::FontUnavailable { entry } => format!(
                 "The checker could not read the font of {} in the shot",
                 the(entry)
+            ),
+            Self::InkWeight {
+                entry,
+                board,
+                ratio,
+            } => format!(
+                "{} draws {} in the shot than at weight {board} on the board: the board's glyphs carry {ratio:.2} times its ink",
+                quoted_words(entry),
+                if *ratio > weight::LIGHTER {
+                    "lighter"
+                } else {
+                    "heavier"
+                }
             ),
             Self::Spaces { entry, gap } => {
                 let spaces = |count: usize| {

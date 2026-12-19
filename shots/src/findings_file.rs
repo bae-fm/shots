@@ -293,6 +293,13 @@ pub(crate) enum What {
     FontUnavailable {
         element: Element,
     },
+    /// `ratio` is the board's ink over the shot's in the text's box, at the
+    /// board's weight `board`.
+    InkWeight {
+        element: Element,
+        board: u32,
+        ratio: f64,
+    },
     /// `after` is the word before the run of spaces, and `board` and `shot`
     /// the run's length in spaces on each side.
     Spaces {
@@ -346,6 +353,7 @@ impl What {
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
             Self::FontUnavailable { .. } => Some(WarningKind::FontUnavailable),
             Self::Spaces { .. } => Some(WarningKind::Spaces),
+            Self::InkWeight { .. } => Some(WarningKind::InkWeight),
             Self::Size { .. } => Some(WarningKind::Size),
             Self::Region { .. } => Some(WarningKind::Region),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
@@ -449,6 +457,15 @@ impl From<&Warning> for What {
             },
             Warning::FontUnavailable { entry } => Self::FontUnavailable {
                 element: entry.into(),
+            },
+            Warning::InkWeight {
+                entry,
+                board,
+                ratio,
+            } => Self::InkWeight {
+                element: entry.into(),
+                board: *board,
+                ratio: (ratio * 100.0).round() / 100.0,
             },
             Warning::Spaces { entry, gap } => Self::Spaces {
                 element: entry.into(),

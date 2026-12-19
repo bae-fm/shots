@@ -35,7 +35,8 @@ impl What {
             | Self::ForegroundColour { element, .. }
             | Self::TextColourUnavailable { element }
             | Self::FontUnavailable { element }
-            | Self::Spaces { element, .. } => Some(element),
+            | Self::Spaces { element, .. }
+            | Self::InkWeight { element, .. } => Some(element),
             _ => None,
         }
     }
@@ -184,6 +185,24 @@ impl What {
                     dh: now_dh,
                 },
             ) => no_farther(*now_dw, *dw, EDGE_TOLERANCE) && no_farther(*now_dh, *dh, EDGE_TOLERANCE),
+            (
+                Self::InkWeight {
+                    element,
+                    board,
+                    ratio,
+                },
+                Self::InkWeight {
+                    element: now,
+                    board: now_board,
+                    ratio: now_ratio,
+                },
+            ) => {
+                // The same side of the band, no farther out than before.
+                element == now
+                    && board == now_board
+                    && ((*ratio > 1.0 && (1.0..=*ratio).contains(now_ratio))
+                        || (*ratio < 1.0 && (*ratio..=1.0).contains(now_ratio)))
+            }
             (Self::WindowCorners, Self::WindowCorners) => true,
             (
                 Self::WindowButtons { delta, .. },

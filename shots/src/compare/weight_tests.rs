@@ -1,0 +1,168 @@
+use super::*;
+use crate::compare::ink::tests::painted;
+use crate::compare::normalize::{entries, tests::element};
+use crate::shots::{Element, Picture, TextStyle};
+
+/// A text 200 by 20 pt at (10, 10) whose glyphs are a bar <ink> pt² in area,
+/// in a 220 by 40 pt picture at 3 pixels a point.
+fn drawn(ink: f64) -> Picture {
+    painted(
+        220.0,
+        40.0,
+        3.0,
+        &[(
+            Bounds {
+                x: 20.0,
+                y: 15.0,
+                width: ink / 10.0,
+                height: 10.0,
+            },
+            [240, 240, 240],
+        )],
+    )
+}
+
+fn text(weight: Option<u32>) -> Element {
+    Element {
+        bounds: Bounds {
+            x: 10.0,
+            y: 10.0,
+            width: 200.0,
+            height: 20.0,
+        },
+        text: weight.map(|weight| TextStyle {
+            size: None,
+            weight: Some(weight),
+            color: None,
+        }),
+        ..element(Role::Text, Some("Could not reach the cloud."), None)
+    }
+}
+
+fn found(board_ink: f64, shot_ink: f64, shot_weight: Option<u32>) -> Vec<String> {
+    found_in(
+        (&drawn(board_ink), text(Some(600))),
+        (&drawn(shot_ink), text(shot_weight)),
+    )
+}
+
+/// The ink-weight sentences of a board text and a shot text, each with the
+/// picture that draws it.
+fn found_in(
+    (board_picture, board_text): (&Picture, Element),
+    (shot_picture, shot_text): (&Picture, Element),
+) -> Vec<String> {
+    let (board_list, shot_list) = ([board_text], [shot_text]);
+    let side = |elements, picture| Side {
+        elements,
+        picture,
+        scale: 3.0,
+        unshot: &[],
+    };
+    let pairs = [(
+        entries(&board_list)[0].clone(),
+        entries(&shot_list)[0].clone(),
+    )];
+    warnings(
+        &side(&board_list, board_picture),
+        &side(&shot_list, shot_picture),
+        &pairs,
+    )
+    .iter()
+    .map(Warning::sentence)
+    .collect()
+}
+
+#[test]
+fn a_semibold_board_text_the_shot_draws_regular_warns() {
+    // ios.component.notice.danger-title-and-subtitle: 1,047 pt² against 647.
+    assert_eq!(
+        found(1047.0, 647.0, None),
+        [
+            "“Could not reach the cloud.” draws lighter in the shot than at weight 600 on the board: the board's glyphs carry 1.62 times its ink"
+        ]
+    );
+}
+
+#[test]
+fn a_subtitle_of_one_weight_in_two_fonts_does_not_warn() {
+    // The notice's subtitle: 1.27.
+    assert!(found(525.0, 413.0, None).is_empty());
+}
+
+#[test]
+fn a_title_of_one_weight_in_two_fonts_does_not_warn() {
+    // "Low Tide Hours": 1.13.
+    assert!(found(920.0, 814.0, None).is_empty());
+}
+
+#[test]
+fn a_heading_of_one_weight_in_two_fonts_does_not_warn() {
+    // "Musicians": 1.20.
+    assert!(found(450.0, 375.0, None).is_empty());
+}
+
+#[test]
+fn a_shot_heavier_than_the_board_warns() {
+    assert_eq!(
+        found(500.0, 600.0, None),
+        [
+            "“Could not reach the cloud.” draws heavier in the shot than at weight 600 on the board: the board's glyphs carry 0.83 times its ink"
+        ]
+    );
+}
+
+#[test]
+fn a_shot_that_gives_a_weight_is_left_to_the_font_check() {
+    assert_eq!(found(1047.0, 647.0, Some(400)), Vec::<String>::new());
+}
+
+#[test]
+fn a_text_on_a_gradient_is_not_compared() {
+    // ios.welcome.libraries: "Your music, everywhere" on a gradient, whose
+    // levels the measure would count as ink.
+    let mut shapes: Vec<(Bounds, [u8; 3])> = (0..20)
+        .map(|step| {
+            let level = 40 + 3 * step as u8;
+            (
+                Bounds {
+                    x: 10.0 + 10.0 * f64::from(step),
+                    y: 10.0,
+                    width: 10.0,
+                    height: 20.0,
+                },
+                [level, level, level + 8],
+            )
+        })
+        .collect();
+    shapes.push((
+        Bounds {
+            x: 20.0,
+            y: 15.0,
+            width: 64.7,
+            height: 10.0,
+        },
+        [240, 240, 240],
+    ));
+    let gradient = painted(220.0, 40.0, 3.0, &shapes);
+    assert!(found_in((&drawn(1047.0), text(Some(600))), (&gradient, text(None))).is_empty());
+}
+
+#[test]
+fn a_text_the_picture_s_edge_cuts_is_not_compared() {
+    // ios.component.edit-section.section: the shot's "Linked to" runs past
+    // the picture's bottom edge.
+    let mut cut = text(None);
+    cut.bounds.y = 25.0;
+    assert!(found_in((&drawn(1047.0), text(Some(600))), (&drawn(647.0), cut)).is_empty());
+}
+
+#[test]
+fn a_text_whose_boxes_differ_in_size_is_not_compared() {
+    // ios.album.rate: the shot's "Rate" box spans its row, 179 pt against
+    // the board's 26.
+    let mut wide = text(None);
+    wide.bounds.width = 180.0;
+    wide.bounds.x = 30.0;
+    assert!(found_in((&drawn(1047.0), text(Some(600))), (&drawn(647.0), wide)).is_empty());
+}

@@ -79,7 +79,7 @@
 //!
 //! - `shots-failing <app> <kind>...`: the warning kinds that fail the app's
 //!   scenes, each named as findings.json names it: `moved`, `resized`,
-//!   `font-size`, `font-weight`, `font-unavailable`, `spaces`, `colour`,
+//!   `font-size`, `font-weight`, `font-unavailable`, `spaces`, `ink-weight`, `colour`,
 //!   `foreground-colour`, `text-colour-unavailable`, `size`, `region`,
 //!   `window-corners` or `window-buttons`. A warning of such a kind counts
 //!   as a finding (failing.rs). Every other warning stays a warning.
