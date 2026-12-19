@@ -18,6 +18,7 @@ pub(crate) enum WarningKind {
     FontSize,
     FontWeight,
     FontUnavailable,
+    Spaces,
     Colour,
     ForegroundColour,
     TextColourUnavailable,

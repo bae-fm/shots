@@ -34,7 +34,8 @@ impl What {
             | Self::Colour { element, .. }
             | Self::ForegroundColour { element, .. }
             | Self::TextColourUnavailable { element }
-            | Self::FontUnavailable { element } => Some(element),
+            | Self::FontUnavailable { element }
+            | Self::Spaces { element, .. } => Some(element),
             _ => None,
         }
     }
@@ -138,6 +139,20 @@ impl What {
             | (Self::FontUnavailable { element }, Self::FontUnavailable { element: now }) => {
                 element == now
             }
+            (
+                Self::Spaces {
+                    element,
+                    after,
+                    board,
+                    shot,
+                },
+                Self::Spaces {
+                    element: now,
+                    after: now_after,
+                    board: now_board,
+                    shot: now_shot,
+                },
+            ) => element == now && after == now_after && board == now_board && shot == now_shot,
             (
                 Self::Region {
                     x,

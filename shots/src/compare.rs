@@ -13,6 +13,7 @@ pub(crate) mod geometry;
 mod ink;
 pub(crate) mod normalize;
 pub(crate) mod regions;
+mod spaces;
 mod window;
 
 use crate::backend;
@@ -543,6 +544,12 @@ pub(crate) enum Warning {
     FontUnavailable {
         entry: Entry,
     },
+    /// A run of spaces between two of the text's words is longer or shorter
+    /// in the shot.
+    Spaces {
+        entry: Entry,
+        gap: spaces::Gap,
+    },
     Colour {
         entry: Entry,
         part: Part,
@@ -740,6 +747,7 @@ pub(crate) fn warnings(
         shot.elements,
         pairs,
     ));
+    found.extend(spaces::warnings(board.elements, shot.elements, pairs));
     // The system's material takes its colours from what is behind it, which a
     // board does not draw, so nothing inside it is compared by colour or by
     // picture. <materials> are boxes of the shot.
@@ -899,6 +907,7 @@ impl Warning {
             | Self::FontSize { entry, .. }
             | Self::FontWeight { entry, .. }
             | Self::FontUnavailable { entry }
+            | Self::Spaces { entry, .. }
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
@@ -952,6 +961,22 @@ impl Warning {
                 "The checker could not read the font of {} in the shot",
                 the(entry)
             ),
+            Self::Spaces { entry, gap } => {
+                let spaces = |count: usize| {
+                    if count == 1 {
+                        "1 space".to_string()
+                    } else {
+                        format!("{count} spaces")
+                    }
+                };
+                format!(
+                    "{} has {} after “{}” in the shot and {} on the board",
+                    quoted_words(entry),
+                    spaces(gap.shot),
+                    gap.after,
+                    gap.board
+                )
+            }
             Self::Colour {
                 entry,
                 part,

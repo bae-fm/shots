@@ -293,6 +293,14 @@ pub(crate) enum What {
     FontUnavailable {
         element: Element,
     },
+    /// `after` is the word before the run of spaces, and `board` and `shot`
+    /// the run's length in spaces on each side.
+    Spaces {
+        element: Element,
+        after: String,
+        board: usize,
+        shot: usize,
+    },
     /// `moved` is the move by which alone the area differs, when it does
     /// (regions.rs `Region`).
     Region {
@@ -332,6 +340,7 @@ impl What {
             Self::ForegroundColour { .. } => Some(WarningKind::ForegroundColour),
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
             Self::FontUnavailable { .. } => Some(WarningKind::FontUnavailable),
+            Self::Spaces { .. } => Some(WarningKind::Spaces),
             Self::Region { .. } => Some(WarningKind::Region),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
             Self::WindowButtons { .. } => Some(WarningKind::WindowButtons),
@@ -434,6 +443,12 @@ impl From<&Warning> for What {
             },
             Warning::FontUnavailable { entry } => Self::FontUnavailable {
                 element: entry.into(),
+            },
+            Warning::Spaces { entry, gap } => Self::Spaces {
+                element: entry.into(),
+                after: gap.after.clone(),
+                board: gap.board,
+                shot: gap.shot,
             },
             Warning::Region(Region {
                 bounds,
