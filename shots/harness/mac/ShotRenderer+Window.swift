@@ -254,34 +254,61 @@ extension ShotRenderer {
             .contains(where: drawsInUseOnlyWithKeyFocus)
     }
 
+    /// The bundle identifiers of the Mac apps that host tests, which no turn
+    /// hands the key focus to.
+    private static let testHostBundleIdentifiers: Set<String> = [
+        "fm.bae.desktop.xcode", "fm.bae.desktop.uitests", "fm.bae.bae",
+    ]
+
+    /// The app a turn that begins now gives the key focus back to: the front
+    /// app, unless there is none or it is this app or a test host, and then
+    /// Finder.
+    static func keyFocusReturnApp() -> NSRunningApplication? {
+        if let front = NSWorkspace.shared.frontmostApplication,
+            front != NSRunningApplication.current,
+            !testHostBundleIdentifiers.contains(front.bundleIdentifier ?? "")
+        {
+            return front
+        }
+        return finder
+    }
+
+    /// Finder, which always runs.
+    static var finder: NSRunningApplication? {
+        NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.apple.finder"
+        )
+        .first
+    }
+
     /// Makes the app inactive and returns once AppKit says it is: an active
     /// app holds the Mac's key focus, and AppKit makes a window it orders in
     /// key. macOS activates the app as it launches, and a scene that needs
-    /// the key focus activates it during its turn. `deactivate` can leave the
-    /// app active while no other app takes the focus, so the app hides, which
-    /// makes macOS activate another, and shows again without activating,
-    /// however the wait ends. Fails when the app is still active by
+    /// the key focus activates it during its turn. The app hands the key
+    /// focus to `returnApp`, so that macOS does not pick another app, which
+    /// can be another test host. Fails when the app is still active by
     /// `deadline`, naming `scene`, whose turn ends, and carrying `failure`,
     /// why that scene was not captured, when it was not.
     static func leaveKeyFocus(
         after scene: ShotScene?,
         failure: (any Error)?,
+        returningTo returnApp: NSRunningApplication?,
         by deadline: ContinuousClock.Instant
     ) async throws {
         let app = NSApplication.shared
-        defer { if app.isHidden { app.unhideWithoutActivation() } }
         do {
             try await Wait.until(
                 notices: [
                     Wait.Notice(
                         NSApplication.didResignActiveNotification,
                         of: nil
-                    ),
-                    Wait.Notice(NSApplication.didHideNotification, of: nil),
+                    )
                 ],
                 by: deadline
             ) {
-                if app.isActive, !app.isHidden { app.hide(nil) }
+                if app.isActive {
+                    returnApp?.activate(from: .current, options: [])
+                }
                 return !app.isActive
             }
         }

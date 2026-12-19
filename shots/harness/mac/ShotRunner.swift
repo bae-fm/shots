@@ -41,6 +41,7 @@ enum ShotRunner {
         try await ShotRenderer.leaveKeyFocus(
             after: nil,
             failure: nil,
+            returningTo: ShotRenderer.finder,
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         )
         let request = try ShotRequest(environment)
