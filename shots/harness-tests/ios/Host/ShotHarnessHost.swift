@@ -27,14 +27,18 @@ enum ShotHarnessHost {
         ShotScene(id: "ios.harness.progress") {
             ShotStage(ProgressView("Joining", value: 0.45).padding())
         },
-        ShotScene(id: "ios.harness.menu", taps: "View") {
+        ShotScene(id: "ios.harness.menu", touches: "View") {
             ShotStage(ViewMenu())
         },
-        ShotScene(id: "ios.harness.menu-sheet", taps: ["View", "Details"]) {
+        ShotScene(id: "ios.harness.menu-sheet", touches: ["View", "Details"]) {
             ShotStage(DetailsMenu())
         },
-        ShotScene(id: "ios.harness-taps.missing", taps: ["View", "Missing"]) {
+        ShotScene(id: "ios.harness-taps.missing", touches: ["View", "Missing"])
+        {
             ShotStage(DetailsMenu())
+        },
+        ShotScene(id: "ios.harness.hold", touches: [.hold("Track 3")]) {
+            ShotStage(HeldRow())
         },
         ShotScene(id: "ios.harness.hidden") { ShotStage(Hidden()) },
         ShotScene(id: "ios.harness.spinner") {
@@ -232,6 +236,24 @@ struct DetailsMenu: View {
         }
         .padding()
         .sheet(isPresented: $details) { Text("Album details") }
+    }
+}
+
+/// A row that shows its actions on a long press, as an app's track row
+/// opens its menu.
+struct HeldRow: View {
+    @State
+    private var open = false
+
+    var body: some View {
+        VStack {
+            Text("Track 3")
+                .padding()
+                .onLongPressGesture(minimumDuration: 0.35) { open = true }
+            if open {
+                Button("Add to queue") {}
+            }
+        }
     }
 }
 

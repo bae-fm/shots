@@ -25,20 +25,20 @@ enum ShotLaunch {
     /// settled. The mark's frame is the scene's frame on the screen. Its
     /// label gives the frames of the elements VoiceOver reaches in the
     /// scene's window and of its materials (`frames(from:)`), and its value
-    /// the label of the element the UI test taps first (`ShotScene.taps`),
-    /// and no value when the scene taps none.
+    /// the touch the UI test makes first (`ShotScene.touches`,
+    /// `ShotTouch.markValue`), and no value when the scene makes none.
     static func ready(_ id: String) -> String {
         "builds.shots.ready:\(id)"
     }
 
     /// The identifier of the mark the host shows at the frame of scene `id`
-    /// once the scene's tap number `tap`, counted from 1, has changed the
-    /// scene's window and the scene has settled again. Its label gives the
-    /// frames of the elements VoiceOver then reaches and of the materials, as
-    /// the ready mark's does, and its value the label of the tap that follows, or no value
-    /// after the last tap.
-    static func opened(_ id: String, after tap: Int) -> String {
-        "builds.shots.opened.\(tap):\(id)"
+    /// once the scene's touch number `touch`, counted from 1, has changed
+    /// the scene's window and the scene has settled again. Its label gives
+    /// the frames of the elements VoiceOver then reaches and of the
+    /// materials, as the ready mark's does, and its value the touch that
+    /// follows, or no value after the last touch.
+    static func opened(_ id: String, after touch: Int) -> String {
+        "builds.shots.opened.\(touch):\(id)"
     }
 
     /// The identifier of the mark the host shows when it could not show

@@ -84,7 +84,7 @@ enum ShotRenderer {
             }
             await ShotNext.heard()
             // The UI test may be done before the answer is, such as when a
-            // tap found nothing to tap.
+            // touch found nothing to touch.
             answer.cancel()
             await answer.value
             shown.takeDown()
@@ -92,8 +92,8 @@ enum ShotRenderer {
     }
 
     /// Shows `scene` drawn in `look` and settled, with a mark each time the
-    /// scene settles: once it shows, and after each tap. Each mark gives
-    /// the label of the tap that follows it, and the last gives none. When
+    /// scene settles: once it shows, and after each touch. Each mark gives
+    /// the touch that follows it, and the last gives none. When
     /// the scene cannot be shown, shows the mark that says why instead.
     /// `shown` keeps each window the scene shows. Returns once the last
     /// mark shows, or when the task is cancelled.
@@ -115,7 +115,7 @@ enum ShotRenderer {
                 on: windowScene,
                 keeping: shown
             )
-            let labels = scene.taps.labels
+            let touches = scene.touches.touches
             let mark = { (identifier: String, next: Int) in
                 shown.keep(
                     ShotMark.show(
@@ -135,23 +135,23 @@ enum ShotRenderer {
                                 return ShotLaunch.label(failing: "\(error)")
                             }
                         },
-                        value: labels.indices.contains(next)
-                            ? labels[next] : nil,
+                        value: touches.indices.contains(next)
+                            ? touches[next].markValue : nil,
                         at: settled.frame,
                         on: windowScene
                     )
                 )
             }
-            if labels.isEmpty {
+            if touches.isEmpty {
                 try picture(of: settled, as: scene.id, into: out)
             }
             mark(ShotLaunch.ready(scene.id), 0)
-            for tap in labels.indices.map({ $0 + 1 }) {
-                try await settleAfterTap(settled)
-                if tap == labels.count {
+            for touch in touches.indices.map({ $0 + 1 }) {
+                try await settleAfterTouch(settled)
+                if touch == touches.count {
                     try picture(of: settled, as: scene.id, into: out)
                 }
-                mark(ShotLaunch.opened(scene.id, after: tap), tap)
+                mark(ShotLaunch.opened(scene.id, after: touch), touch)
             }
         }
         catch {
@@ -207,13 +207,20 @@ enum ShotRenderer {
         try data.write(to: ShotRequest.picture(of: id, in: folder))
     }
 
-    /// Returns once the UI test's next tap of what `shown` taps
-    /// (`ShotScene.taps`) has changed a frame in its window, such as by opening a menu or a
-    /// sheet, and the scene has settled again.
-    private static func settleAfterTap(_ shown: Shown) async throws {
-        let closed = frames(below: shown.window)
+    /// Returns once the UI test's next touch of what `shown` touches
+    /// (`ShotScene.touches`) has changed a frame in its window, such as by
+    /// opening a menu or a sheet, and the scene has settled again. A touch
+    /// that opens a menu or a sheet adds views to the window, and one that
+    /// shows more of a SwiftUI view adds elements that VoiceOver reaches,
+    /// which are no views.
+    private static func settleAfterTouch(_ shown: Shown) async throws {
+        func shownFrames() throws -> [CGRect] {
+            frames(below: shown.window)
+                + (try ShotVoiceOver.frames(in: shown.window))
+        }
+        let closed = try shownFrames()
         try await Wait.untilLaidOut(shown.window) {
-            frames(below: shown.window) != closed
+            try shownFrames() != closed
         }
         try await settle(
             shown.window,

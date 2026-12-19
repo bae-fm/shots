@@ -12,24 +12,25 @@ import UIKit
 struct ShotScene {
     let id: String
     var frame: ShotFrame = .screen
-    /// The elements the runner taps in turn once the scene has settled, to
-    /// open what they open, such as a menu and then a sheet one of its items
-    /// opens, before it takes the shot. None for a scene shot as it first
-    /// shows.
-    var taps: ShotTaps = []
+    /// The elements the runner touches in turn once the scene has settled,
+    /// to open what they open, such as a menu and then a sheet one of its
+    /// items opens, before it takes the shot. None for a scene shot as it
+    /// first shows.
+    var touches: ShotTouches = []
     let stage: () throws -> ShotStage
 }
 
-/// The labels of the elements a scene taps, in order: each tap taps the one
-/// element of the scene's element list with its label, once what the tap
-/// before it opened has settled. A scene names one tap as its label alone
-/// (`taps: "View"`), and several as a list (`taps: ["View", "Details"]`).
-struct ShotTaps: ExpressibleByStringLiteral, ExpressibleByArrayLiteral {
-    let labels: [String]
+/// The touches of a scene, in order: each touches the one element of the
+/// scene's element list with its label, once what the touch before it opened
+/// has settled. A scene names one tap as its label alone
+/// (`touches: "View"`), and several touches as a list
+/// (`touches: [.hold("Track 3"), "Add to queue"]`).
+struct ShotTouches: ExpressibleByStringLiteral, ExpressibleByArrayLiteral {
+    let touches: [ShotTouch]
 
-    init(stringLiteral label: String) { labels = [label] }
+    init(stringLiteral label: String) { touches = [ShotTouch(.tap, label)] }
 
-    init(arrayLiteral labels: String...) { self.labels = labels }
+    init(arrayLiteral touches: ShotTouch...) { self.touches = touches }
 }
 
 /// A scene's view, built with its fixture, and whether what the view shows

@@ -224,14 +224,21 @@ final class ShotRunnerTests: XCTestCase {
         XCTAssertFalse(labels.contains("Tracks"), "\(labels)")
     }
 
+    func testASceneThatPressesAndHoldsShootsWhatTheLongPressOpens() throws {
+        try capture("=ios.harness.hold")
+        let labels = try list("ios.harness.hold").elements.compactMap(\.label)
+        XCTAssertTrue(labels.contains("Add to queue"), "\(labels)")
+    }
+
     func testATapThatFindsNoElementFailsNamingWhichTap() throws {
         XCTAssertThrowsError(try capture("=ios.harness-taps.missing")) {
             error in
             XCTAssertTrue(
                 "\(error)"
                     .contains(
-                        "ios.harness-taps.missing: tap 2 of scene "
-                            + "ios.harness-taps.missing (Missing) finds 0 "
+                        "ios.harness-taps.missing: touch 2 of scene "
+                            + "ios.harness-taps.missing (tap “Missing”) "
+                            + "finds 0 "
                     ),
                 "\(error)"
             )

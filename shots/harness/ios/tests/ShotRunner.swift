@@ -138,7 +138,7 @@ enum ShotRunner {
     static let progressFile = "ios-capture-progress"
 
     /// Writes the shot of scene `id`, which `host` shows, into `out`:
-    /// waits for the scene to settle, taps what it taps, and writes
+    /// waits for the scene to settle, touches what it touches, and writes
     /// `<id>@ios.png` and its element list beside it.
     private static func shoot(
         _ id: String,
@@ -151,18 +151,22 @@ enum ShotRunner {
             of: host,
             for: "scene \(id)"
         )
-        // Each mark names the tap that follows it, and the host shows the
-        // next mark once what the tap opens has settled.
+        // Each mark names the touch that follows it, and the host shows the
+        // next mark once what the touch opens has settled.
         var number = 0
-        while let label = mark.value as? String, !label.isEmpty {
+        while let value = mark.value as? String, !value.isEmpty {
             number += 1
-            let tap = ShotTap(scene: id, number: number, label: label)
-            try self.tap(tap, in: host, mark: mark)
+            let touch = ShotTouchTurn(
+                scene: id,
+                number: number,
+                touch: try ShotTouch(markValue: value)
+            )
+            try self.touch(touch, in: host, mark: mark)
             mark = try self.mark(
                 ShotLaunch.opened(id, after: number),
                 failed: ShotLaunch.failed(id),
                 of: host,
-                for: "what \(tap) opens"
+                for: "what \(touch) opens"
             )
         }
         let url = ShotRequest.picture(of: id, in: out)
@@ -242,35 +246,38 @@ enum ShotRunner {
         return mark
     }
 
-    /// Taps the middle of the one element of the scene's element list in
-    /// `host`, read at the `mark` the host showed before `tap`, whose label
-    /// is the tap's, as a person taps what VoiceOver reads as one element.
-    /// Fails when the list holds no such element or several.
-    private static func tap(
-        _ tap: ShotTap,
+    /// Touches the middle of the one element of the scene's element list in
+    /// `host`, read at the `mark` the host showed before `turn`, whose label
+    /// is the touch's, as a person touches what VoiceOver reads as one
+    /// element. Fails when the list holds no such element or several.
+    private static func touch(
+        _ turn: ShotTouchTurn,
         in host: XCUIApplication,
         mark: XCUIElement
     ) throws {
         let frame = mark.frame
         let targets =
             try ShotElementList.elements(
-                board: tap.scene,
+                board: turn.scene,
                 host: host.snapshot(),
                 frame: frame,
                 reached: try ShotLaunch.frames(from: mark.label).reached
             )
-            .filter { $0.label == tap.label }
+            .filter { $0.label == turn.touch.label }
         guard targets.count == 1, let target = targets.first?.bounds else {
-            throw ShotError.tapTarget(tap, targets.count)
+            throw ShotError.touchTarget(turn, targets.count)
         }
-        host.coordinate(withNormalizedOffset: .zero)
+        let middle = host.coordinate(withNormalizedOffset: .zero)
             .withOffset(
                 CGVector(
                     dx: frame.minX + target.x + target.width / 2,
                     dy: frame.minY + target.y + target.height / 2
                 )
             )
-            .tap()
+        switch turn.touch.gesture {
+        case .tap: middle.tap()
+        case .hold: middle.press(forDuration: 1)
+        }
     }
 
     /// The pixels of `screenshot` inside `frame`, in points, as PNG bytes.
