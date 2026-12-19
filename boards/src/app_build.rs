@@ -280,29 +280,35 @@ fn repo_folder(folder: &str) -> Option<String> {
     }
 }
 
-/// The folders of each app that <text>, a `.shots` file, names with
-/// `app-folders <app> <folder>...` lines, in the order written, each folder
-/// without a trailing `/`. The folders hold the app's own files, such as its
-/// code and the code only its apps share; a folder may follow the lines of
-/// more than one app. A line is wrong when it names no app, an app that no
-/// `app` line and no platform's word names, no folder, a folder outside the
-/// repo, or an app that an earlier line gave folders.
-pub fn app_folders(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
-    app_paths(text, "app-folders")
+/// The paths that a `.shots` file gives its apps.
+#[derive(Debug, Default)]
+pub struct AppPaths {
+    /// The folders of each app, which `app-folders <app> <folder>...` lines
+    /// name, in the order written, each folder without a trailing `/`. The
+    /// folders hold the app's own files, such as its code and the code only
+    /// its apps share; a folder may follow the lines of more than one app.
+    pub folders: Vec<(App, Vec<String>)>,
+    /// The files of each app that `app-plumbing <app> <file>...` lines name:
+    /// the build plumbing that configures only that app's compiles, such as a
+    /// Swift toolchain setting. A file may follow the lines of more than one
+    /// app.
+    pub plumbing: Vec<(App, Vec<String>)>,
 }
 
-/// The files of each app that <text>, a `.shots` file, names with
-/// `app-plumbing <app> <file>...` lines: the build plumbing that configures
-/// only that app's compiles, such as a Swift toolchain setting. A file may
-/// follow the lines of more than one app. A line is wrong as an
-/// `app-folders` line is.
-pub fn app_plumbing(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
-    app_paths(text, "app-plumbing")
+/// The app folders and plumbing files of <text>, a `.shots` file. A line of
+/// either kind is wrong when it names no app, an app that no `app` line and
+/// no platform's word names, no path, a path outside the repo, or an app that
+/// an earlier line of its kind named.
+pub fn app_paths(text: &str) -> Result<AppPaths, LineError> {
+    let apps = Apps::read(text)?;
+    Ok(AppPaths {
+        folders: paths_of(text, &apps, "app-folders")?,
+        plumbing: paths_of(text, &apps, "app-plumbing")?,
+    })
 }
 
 /// The paths that the lines of <text> starting with <keyword> give each app.
-fn app_paths(text: &str, keyword: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
-    let apps = &Apps::read(text)?;
+fn paths_of(text: &str, apps: &Apps, keyword: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
     let mut found: Vec<(App, Vec<String>)> = Vec::new();
     for line in text.lines().map(str::trim) {
         let mut words = line.split_whitespace();
