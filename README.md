@@ -19,6 +19,22 @@ for a root module: its toolchains and test-only dependencies are
 `shots-harness <platform> --into <folder>` writes the harness sources of a
 platform into a folder, which an app's tests compile.
 
+## Element lists
+
+A shot's element list and a board's list the elements that a screen reader
+reaches in the scene's frame, in the order it reads them:
+
+- An element inside a scroll area counts as shown when at least half of its
+  height shows inside the scroll area, and a text counts when any of its lines
+  shows.
+- A bar drawn over a scroll area, such as a mini player, hides no element under
+  it: a screen reader still reaches the element. The board marks the element as
+  covered, so the comparison does not take the pixels of its box as its own.
+- A modal view, such as an alert, a sheet or a menu, hides the screen under it,
+  and the list then contains what the modal view shows.
+- On iOS, a container's elements come in the order that the container gives
+  them, which is the order the app sets.
+
 ## Develop
 
 Format files with `bazel run //:format -- <file>...`, which also rewrites the

@@ -510,15 +510,20 @@ final class ShotRunnerTests: XCTestCase {
         XCTAssertGreaterThan(bottom.bounds.y, 1000)
     }
 
-    func testARowScrolledUnderAPlayerIsLeftOut() throws {
+    func testARowScrolledUnderAPlayerIsListed() throws {
         try capture("=ios.harness.under-player")
         let list = try list("ios.harness.under-player")
         let player = try XCTUnwrap(list.elements.first { $0.label == "Player" })
         let rows = list.elements.filter { $0.label?.hasPrefix("Row ") == true }
-        XCTAssertFalse(rows.isEmpty)
-        for row in rows {
-            XCTAssertLessThan(row.bounds.y, player.bounds.y, row.summary)
+        let under = rows.filter {
+            let middle = $0.bounds.y + $0.bounds.height / 2
+            return middle > player.bounds.y
+                && middle < player.bounds.y + player.bounds.height
         }
+        XCTAssertFalse(
+            under.isEmpty,
+            rows.map(\.summary).joined(separator: "\n")
+        )
     }
 
     func testAFailedSceneFailsTheCaptureAfterTheOthers() throws {
