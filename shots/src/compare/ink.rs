@@ -161,14 +161,55 @@ impl<'a> Inked<'a> {
     }
 
     /// Where the picture draws inside <area> ([`Ink`]), against the
-    /// background around the area, the colour of most of the ring of pixels
-    /// just outside it ([`background_of`]); where the area meets the
-    /// picture's edge, the ring runs along the area's own edge there. None
+    /// background around the area ([`Inked::read`]). None
     /// when no shown pixel of the area is far from the background: faint
     /// pixels alone, such as a second background that the area crosses, say
     /// nothing of where an element draws. An error when the measure cannot
     /// read the area.
     pub(crate) fn ink(&self, area: Bounds) -> Result<Option<Ink>, Unmeasured> {
+        let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
+        self.read(area, |x, y, contrast| {
+            whole = Some(Rect::grown_to(whole, x, y));
+            if contrast == Contrast::Far {
+                core = Some(Rect::grown_to(core, x, y));
+            }
+        })?;
+        let scale = self.side.scale;
+        Ok(core.zip(whole).map(|(core, whole)| Ink {
+            core: core.points(scale),
+            whole: whole.points(scale),
+        }))
+    }
+
+    /// The lines that the picture draws inside <area>: for each run of pixel
+    /// rows that hold a pixel far from the background ([`Contrast::Far`]),
+    /// the bounds of those pixels, top to bottom. The background is
+    /// [`Inked::ink`]'s; an error when the measure cannot read the area.
+    pub(crate) fn lines(&self, area: Bounds) -> Result<Vec<Bounds>, Unmeasured> {
+        let mut rows: Vec<Rect> = Vec::new();
+        self.read(area, |x, y, contrast| {
+            if contrast != Contrast::Far {
+                return;
+            }
+            match rows.last_mut() {
+                Some(line) if y <= line.bottom => *line = Rect::grown_to(Some(*line), x, y),
+                _ => rows.push(Rect::grown_to(None, x, y)),
+            }
+        })?;
+        let scale = self.side.scale;
+        Ok(rows.iter().map(|line| line.points(scale)).collect())
+    }
+
+    /// Calls <visit> with each shown pixel of <area>, row by row, that is not
+    /// the background, and how far it is from it. The background is the
+    /// colour of most of the ring of pixels just outside the area
+    /// ([`background_of`]); where the area meets the picture's edge, the ring
+    /// runs along the area's own edge there.
+    fn read(
+        &self,
+        area: Bounds,
+        mut visit: impl FnMut(i64, i64, Contrast),
+    ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
         let rect = Rect::of(picture, self.side.scale, area);
         if rect.is_empty() {
@@ -210,7 +251,6 @@ impl<'a> Inked<'a> {
                 .entry(colour)
                 .or_insert_with(|| Contrast::of(centre, colour))
         };
-        let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
         let mut any_shown = false;
         for y in rect.top..rect.bottom {
             for x in rect.left..rect.right {
@@ -221,23 +261,16 @@ impl<'a> Inked<'a> {
                 let contrast = contrast(
                     pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel"),
                 );
-                if contrast == Contrast::Background {
-                    continue;
-                }
-                whole = Some(Rect::grown_to(whole, x, y));
-                if contrast == Contrast::Far {
-                    core = Some(Rect::grown_to(core, x, y));
+                if contrast != Contrast::Background {
+                    visit(x, y, contrast);
                 }
             }
         }
-        if !any_shown {
-            return Err(Unmeasured::AreaHidden);
+        if any_shown {
+            Ok(())
+        } else {
+            Err(Unmeasured::AreaHidden)
         }
-        let scale = self.side.scale;
-        Ok(core.zip(whole).map(|(core, whole)| Ink {
-            core: core.points(scale),
-            whole: whole.points(scale),
-        }))
     }
 }
 

@@ -474,6 +474,47 @@ fn a_label_no_element_draws_gives_no_glyph_slack() {
     assert!(warnings_with_slack(row(353.0, 390.0), row(353.0, 392.0), 0.25).is_empty());
 }
 
+#[test]
+fn a_title_that_breaks_its_lines_at_other_words_warns_of_its_breaks() {
+    // "Check that your other / device shows this code" on the board, "Check
+    // that your other device shows / this code" in the shot, centred in one
+    // 368 pt box.
+    let title = || {
+        let mut e = boxed(
+            Role::Text,
+            "Check that your other device shows this code",
+            161.0,
+            234.0,
+            368.0,
+            52.0,
+        );
+        e.text = Some(TextStyle {
+            size: Some(22.0),
+            weight: Some(700),
+            color: None,
+        });
+        e
+    };
+    let drawn = |lines: [(f64, f64); 2]| Drawing {
+        elements: vec![title()],
+        picture: painted(
+            600.0,
+            320.0,
+            SCALE,
+            &[
+                (at(lines[0].0, 238.0, lines[0].1 - lines[0].0, 16.0), WHITE),
+                (at(lines[1].0, 264.0, lines[1].1 - lines[1].0, 16.0), WHITE),
+            ],
+        ),
+    };
+    let board = drawn([(234.5, 456.5), (227.0, 463.5)]);
+    let shot = drawn([(168.0, 522.5), (299.0, 390.0)]);
+    assert!(warnings(&board, &shot).contains(
+        &"“Check that your other device shows this code” breaks its lines at other words in the shot: they are 222 and 237 pt wide on the board and 355 and 91 pt in the shot"
+            .to_string()
+    ));
+}
+
 fn note(width: f64, height: f64) -> Element {
     let mut e = boxed(
         Role::Text,

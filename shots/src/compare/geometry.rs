@@ -7,6 +7,7 @@
 
 use super::cover;
 use super::ink::{Ink, Unmeasured, edges, inked};
+use super::lines;
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use crate::backend;
@@ -271,6 +272,10 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 /// that no label sizes, which the checker cannot tell from a chip; a slider
 /// or a field, whose label is not drawn, keeps the tolerance alone.
 ///
+/// A text of several lines on either side that both sides set on as many
+/// lines, breaking them at other words, warns of its line breaks
+/// ([`lines::breaks`]).
+///
 /// When `wraps_by_font` (the board's font differs from the shot's, so
 /// `glyph_slack` is the font's), a text of several lines on either side may
 /// wrap at another word, so its size is not compared: no board or app change
@@ -335,6 +340,24 @@ pub(crate) fn drawn_places(
         let text_lines = b.kind == Role::Text
             && has_several_lines(&board.elements[b.index], &shot.elements[s.index]);
         let rewraps = wraps_by_font && text_lines;
+        if text_lines && let Some(size) = board.elements[b.index].text.as_ref().and_then(|t| t.size)
+        {
+            match lines::breaks(
+                (&board_ink, measured_area(board_box, shot_box)),
+                (&shot_ink, measured_area(shot_box, board_box)),
+                size,
+            ) {
+                Ok(Some(breaks)) => warnings.push(Warning::LineBreaks {
+                    entry: b.clone(),
+                    breaks,
+                }),
+                Ok(None) => {}
+                Err(why) => crate::log::note(format_args!(
+                    "line breaks of “{}” not compared: an area {why}",
+                    b.words
+                )),
+            }
+        }
         let sized = |axis: Axis| {
             if rewraps {
                 Axis { grow: 0.0, ..axis }

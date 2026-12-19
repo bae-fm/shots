@@ -11,6 +11,7 @@ mod corners;
 mod cover;
 pub(crate) mod geometry;
 mod ink;
+mod lines;
 pub(crate) mod normalize;
 pub(crate) mod regions;
 mod spaces;
@@ -559,6 +560,12 @@ pub(crate) enum Warning {
         entry: Entry,
         gap: spaces::Gap,
     },
+    /// The text breaks its lines at other words in the shot, as each line's
+    /// width on each side shows.
+    LineBreaks {
+        entry: Entry,
+        breaks: lines::Breaks,
+    },
     Colour {
         entry: Entry,
         part: Part,
@@ -949,7 +956,10 @@ pub(crate) fn picture_size(board: &Side, shot: &Side) -> Option<Warning> {
             0.0
         }
     };
-    let (dw, dh) = (past(shot_width - board_width), past(shot_height - board_height));
+    let (dw, dh) = (
+        past(shot_width - board_width),
+        past(shot_height - board_height),
+    );
     (dw != 0.0 || dh != 0.0).then_some(Warning::Size { dw, dh })
 }
 
@@ -970,14 +980,14 @@ impl Warning {
             | Self::FontWeight { entry, .. }
             | Self::FontUnavailable { entry }
             | Self::Spaces { entry, .. }
+            | Self::LineBreaks { entry, .. }
             | Self::InkWeight { entry, .. }
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Size { .. }
-            | Self::Region(_)
-            | Self::WindowCorners
-            | Self::WindowButtons(_) => None,
+            Self::Size { .. } | Self::Region(_) | Self::WindowCorners | Self::WindowButtons(_) => {
+                None
+            }
         }
     }
 
@@ -1029,6 +1039,23 @@ impl Warning {
                     "heavier"
                 }
             ),
+            Self::LineBreaks { entry, breaks } => {
+                let widths = |widths: &[f64]| {
+                    let points: Vec<String> =
+                        widths.iter().map(|w| format!("{}", w.round())).collect();
+                    match points.split_last() {
+                        Some((last, [])) => last.clone(),
+                        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                        None => String::new(),
+                    }
+                };
+                format!(
+                    "{} breaks its lines at other words in the shot: they are {} pt wide on the board and {} pt in the shot",
+                    quoted_words(entry),
+                    widths(&breaks.board),
+                    widths(&breaks.shot)
+                )
+            }
             Self::Spaces { entry, gap } => {
                 let spaces = |count: usize| {
                     if count == 1 {

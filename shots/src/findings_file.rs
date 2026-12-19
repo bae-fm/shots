@@ -313,6 +313,13 @@ pub(crate) enum What {
         dw: f64,
         dh: f64,
     },
+    /// `board` and `shot` are the widths of the text's lines on each side,
+    /// top to bottom, in points.
+    LineBreaks {
+        element: Element,
+        board: Vec<f64>,
+        shot: Vec<f64>,
+    },
     /// `moved` is the move by which alone the area differs, when it does
     /// (regions.rs `Region`).
     Region {
@@ -353,6 +360,7 @@ impl What {
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
             Self::FontUnavailable { .. } => Some(WarningKind::FontUnavailable),
             Self::Spaces { .. } => Some(WarningKind::Spaces),
+            Self::LineBreaks { .. } => Some(WarningKind::LineBreaks),
             Self::InkWeight { .. } => Some(WarningKind::InkWeight),
             Self::Size { .. } => Some(WarningKind::Size),
             Self::Region { .. } => Some(WarningKind::Region),
@@ -476,6 +484,11 @@ impl From<&Warning> for What {
             Warning::Size { dw, dh } => Self::Size {
                 dw: tenth(*dw),
                 dh: tenth(*dh),
+            },
+            Warning::LineBreaks { entry, breaks } => Self::LineBreaks {
+                element: entry.into(),
+                board: breaks.board.iter().map(|w| w.round()).collect(),
+                shot: breaks.shot.iter().map(|w| w.round()).collect(),
             },
             Warning::Region(Region {
                 bounds,

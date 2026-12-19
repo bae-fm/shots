@@ -36,6 +36,7 @@ impl What {
             | Self::TextColourUnavailable { element }
             | Self::FontUnavailable { element }
             | Self::Spaces { element, .. }
+            | Self::LineBreaks { element, .. }
             | Self::InkWeight { element, .. } => Some(element),
             _ => None,
         }
@@ -184,7 +185,9 @@ impl What {
                     dw: now_dw,
                     dh: now_dh,
                 },
-            ) => no_farther(*now_dw, *dw, EDGE_TOLERANCE) && no_farther(*now_dh, *dh, EDGE_TOLERANCE),
+            ) => {
+                no_farther(*now_dw, *dw, EDGE_TOLERANCE) && no_farther(*now_dh, *dh, EDGE_TOLERANCE)
+            }
             (
                 Self::InkWeight {
                     element,
@@ -202,6 +205,30 @@ impl What {
                     && board == now_board
                     && ((*ratio > 1.0 && (1.0..=*ratio).contains(now_ratio))
                         || (*ratio < 1.0 && (*ratio..=1.0).contains(now_ratio)))
+            }
+            (
+                Self::LineBreaks {
+                    element,
+                    board,
+                    shot,
+                },
+                Self::LineBreaks {
+                    element: now,
+                    board: now_board,
+                    shot: now_shot,
+                },
+            ) => {
+                // As many lines, each no farther from its board width.
+                element == now
+                    && board.len() == now_board.len()
+                    && shot.len() == now_shot.len()
+                    && board
+                        .iter()
+                        .zip(shot)
+                        .zip(now_board.iter().zip(now_shot))
+                        .all(|((board, shot), (now_board, now_shot))| {
+                            no_farther(now_shot - now_board, shot - board, INK_TOLERANCE)
+                        })
             }
             (Self::WindowCorners, Self::WindowCorners) => true,
             (
