@@ -140,7 +140,7 @@ fn the_renderer_waits_for_a_browsers_address_longer_than_chromiumoxides_default(
 }
 
 #[test]
-fn a_browser_that_prints_no_address_fails_naming_the_window_server() {
+fn a_browser_that_prints_no_address_fails_saying_that_one_launch_stopped() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let browser = dir.path().join("browser");
@@ -159,7 +159,7 @@ fn a_browser_that_prints_no_address_fails_naming_the_window_server() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("in 2 seconds"), "{error}");
-    assert!(error.contains("window server"), "{error}");
+    assert!(error.contains("launches beside it start"), "{error}");
     // chromiumoxide's own default is 20 seconds: giving up near 2 shows that it
     // got the deadline.
     assert!(started.elapsed() < Duration::from_secs(10), "{error}");

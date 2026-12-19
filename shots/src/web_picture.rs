@@ -50,7 +50,7 @@ pub struct WebPicture {
 #[derive(Debug)]
 pub enum WebPictureError {
     /// Chrome ran and printed no debugging address in its deadline: on macOS,
-    /// a window server that does not answer.
+    /// a main thread that stopped while it registered with the window server.
     NoAddress(String),
     /// Chrome did not start for another reason.
     Chrome(String),

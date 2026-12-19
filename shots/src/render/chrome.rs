@@ -757,7 +757,7 @@ async fn connect(
         let text = e.to_string();
         if matches!(e, chromiumoxide::error::CdpError::LaunchTimeout(_)) {
             ChromeError::NoAddress(format!(
-                "Chrome printed no debugging address in {} seconds. On macOS its main thread waits for the window server to answer; when the window server does not, every AppKit program on the host hangs the same way, Chrome and chrome-headless-shell alike ({text})",
+                "Chrome printed no debugging address in {} seconds. On macOS its main thread can stop while it registers as an app with the window server, though launches beside it start in seconds ({text})",
                 launch_deadline.as_secs()
             ))
         } else {
