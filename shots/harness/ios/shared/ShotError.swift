@@ -46,7 +46,7 @@ enum ShotError: Error, CustomStringConvertible {
     /// reaches.
     case reachedLine(String)
     /// The Links rotor of the text it names gave a link with no element.
-    case linkWithoutElement(String)
+    case linkWithoutElement(String?)
 
     var description: String {
         switch self {
@@ -103,8 +103,11 @@ enum ShotError: Error, CustomStringConvertible {
         case .reachedLine(let line):
             "the shots host app gave \(line) for the frame of an element "
                 + "VoiceOver reaches, which is no x, y, width and height"
-        case .linkWithoutElement(let text):
+        case .linkWithoutElement(.some(let text)):
             "the Links rotor of the text “\(text)” gave a link with no element"
+        case .linkWithoutElement(nil):
+            "the Links rotor of a text with no accessibility label gave a link "
+                + "with no element"
         }
     }
 }

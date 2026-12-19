@@ -30,9 +30,7 @@ enum ShotTextLinks {
                 return links
             }
             guard let link = result.targetElement as? NSObject else {
-                throw ShotError.linkWithoutElement(
-                    element.accessibilityLabel ?? ""
-                )
+                throw ShotError.linkWithoutElement(element.accessibilityLabel)
             }
             if links.contains(where: { $0 === link }) { return links }
             links.append(link)
