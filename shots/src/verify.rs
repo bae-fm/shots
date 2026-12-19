@@ -256,6 +256,14 @@ pub(crate) struct Drawn {
     pub(crate) hash: String,
 }
 
+/// A drawn board's record in a checked pair: its element list, the path of its
+/// picture and its hash (`Checked::board_hash`).
+struct Board {
+    list: ElementList,
+    png: PathBuf,
+    hash: String,
+}
+
 /// The areas of the board <list> that the picture check leaves out: its unshot
 /// parts, and its slots, which are areas its picture draws a stand-in for.
 fn left_out_of(list: &ElementList) -> Vec<crate::shots::Bounds> {
@@ -278,9 +286,11 @@ pub(crate) fn compare_pair(
     let analysis = analyze(name, &board.list, &board.picture, shot);
     analysis.checked(
         name,
-        board.list,
-        board.png,
-        board.hash,
+        Board {
+            list: board.list,
+            png: board.png,
+            hash: board.hash,
+        },
         shot.list.clone(),
         shot_png,
         failing,
@@ -384,18 +394,16 @@ impl Analysis {
     fn checked(
         self,
         name: &Name,
-        board: ElementList,
-        board_png: PathBuf,
-        board_hash: String,
+        board: Board,
         shot: ElementList,
         shot_png: PathBuf,
         failing: &Failing,
     ) -> Checked {
         Checked {
             name: name.clone(),
-            board,
-            board_png,
-            board_hash,
+            board: board.list,
+            board_png: board.png,
+            board_hash: board.hash,
             shot,
             shot_png,
             analysis: self,
@@ -526,7 +534,12 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
             ),
         };
         let failing = &job.settings.failing;
-        let mut pair = analysis.checked(name, board, board_png, hash, shot, shot_png, failing);
+        let board = Board {
+            list: board,
+            png: board_png,
+            hash,
+        };
+        let mut pair = analysis.checked(name, board, shot, shot_png, failing);
         pair.against = match job.comparison {
             Comparison::Nothing => None,
             Comparison::Base => Some(Against::Base),
