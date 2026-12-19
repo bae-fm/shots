@@ -60,6 +60,21 @@ private enum TestApp {
     }
 }
 
+extension Wait.Notice {
+    /// Another app comes to the front.
+    fileprivate static var frontApp: Self {
+        Self { fire in
+            let center = NSWorkspace.shared.notificationCenter
+            let observer = center.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: nil
+            ) { _ in fire() }
+            return Wait.Listener { center.removeObserver(observer) }
+        }
+    }
+}
+
 /// The words a test's field holds, which the test reads after its scene.
 @MainActor
 private final class FieldText {
@@ -259,6 +274,36 @@ private struct HoldingView: NSViewRepresentable {
 @MainActor
 @Suite(.serialized)
 struct ShotDisplayTests {
+    @Test
+    func keyFocusGoesBackToTheEarlierAppAndNeverToATestHost()
+        async throws
+    {
+        try await TestApp.launch()
+        let finder = try #require(ShotRenderer.finder)
+        let earlier = try #require(
+            ShotRenderer.keyFocusReturnApp(excluding: [])
+        )
+        let earlierIdentifier = try #require(earlier.bundleIdentifier)
+        #expect(
+            ShotRenderer.keyFocusReturnApp(excluding: [earlierIdentifier])
+                == finder
+        )
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        try await Wait.until(notices: [.frontApp]) {
+            NSWorkspace.shared.frontmostApplication == .current
+        }
+        #expect(ShotRenderer.keyFocusReturnApp(excluding: []) == finder)
+        try await ShotRenderer.leaveKeyFocus(
+            .launch,
+            returningTo: earlier,
+            by: ContinuousClock.now.advanced(by: HangGuard.duration)
+        )
+        #expect(!NSApplication.shared.isActive)
+        try await Wait.until(notices: [.frontApp]) {
+            NSWorkspace.shared.frontmostApplication == earlier
+        }
+    }
+
     init() async throws {
         try await TestApp.launch()
     }

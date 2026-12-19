@@ -40,8 +40,7 @@ enum ShotRunner {
         )
         try KeyAppearance.require()
         try await ShotRenderer.leaveKeyFocus(
-            after: nil,
-            failure: nil,
+            .launch,
             returningTo: ShotRenderer.finder,
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         )

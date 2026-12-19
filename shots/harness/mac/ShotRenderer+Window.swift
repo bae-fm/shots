@@ -283,11 +283,10 @@ extension ShotRenderer {
     /// the key focus activates it during its turn. The app hands the key
     /// focus to `returnApp`, so that macOS does not pick another app, which
     /// can be another test host. Fails when `returnApp` is nil or cannot
-    /// be activated, and when the app is still active by `deadline`, naming `scene`, whose turn ends, and carrying `failure`,
-    /// why that scene was not captured, when it was not.
+    /// be activated, and when the app is still active by `deadline`, saying
+    /// that it failed `handback`.
     static func leaveKeyFocus(
-        after scene: ShotScene?,
-        failure: (any Error)?,
+        _ handback: FocusHandback,
         returningTo returnApp: NSRunningApplication?,
         by deadline: ContinuousClock.Instant
     ) async throws {
@@ -306,17 +305,14 @@ extension ShotRenderer {
                     guard let returnApp,
                         returnApp.activate(from: .current, options: [])
                     else {
-                        throw ShotError.keyFocusNowhere(
-                            after: scene?.id,
-                            failure: failure
-                        )
+                        throw ShotError.keyFocusNowhere(handback)
                     }
                 }
                 return !app.isActive
             }
         }
         catch is Wait.TimedOut {
-            throw ShotError.keyFocusKept(after: scene?.id, failure: failure)
+            throw ShotError.keyFocusKept(handback)
         }
     }
 

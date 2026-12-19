@@ -228,8 +228,7 @@ enum ShotRenderer {
                 if case .failure(let error) = result { error }
                 else { nil }
             try await leaveKeyFocus(
-                after: scene,
-                failure: failure,
+                .turn(of: scene.id, failure: failure),
                 returningTo: returnApp,
                 by: clock.now.advanced(by: HangGuard.duration)
             )
