@@ -9,7 +9,7 @@ import Foundation
 /// parts of one capture take each selected scene once, and each part takes
 /// an even share of the screens and of the component rows. The mac and ios
 /// harnesses both compile this file.
-struct ShotPart: Equatable {
+struct ShotPart {
     /// The variable in which Bazel names the number of shards.
     static let countVariable = "TEST_TOTAL_SHARDS"
     /// The variable in which Bazel names the run's shard.
