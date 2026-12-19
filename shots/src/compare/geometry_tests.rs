@@ -449,6 +449,31 @@ fn a_chip_after_others_on_its_line_may_sit_off_by_their_glyph_rounding() {
     assert!(warnings_with_slack(row(246.5, 139.5), row(245.0, 138.5), 0.25).is_empty());
 }
 
+#[test]
+fn a_label_no_element_draws_gives_no_glyph_slack() {
+    // A seek bar: the time, a slider an accessibility reader calls
+    // "Position", and the duration. The slider draws no glyphs, so its own
+    // width and the place of the duration after it keep the tolerance alone.
+    let row = |slider_width: f64, end_x: f64| {
+        vec![
+            boxed(Role::Text, "1:42", 0.0, 4.0, 21.0, 12.5),
+            boxed(Role::Slider, "Position", 29.0, 4.0, slider_width, 12.5),
+            boxed(Role::Text, "5:03", end_x, 4.0, 21.0, 12.5),
+        ]
+    };
+    assert_eq!(
+        warnings_with_slack(row(353.0, 390.0), row(355.5, 390.0), 0.25),
+        ["“Position” is 2.5 pt wider in the shot"]
+    );
+    assert_eq!(
+        warnings_with_slack(row(353.0, 390.0), row(353.0, 393.5), 0.25),
+        ["“5:03” moved 3.5 pt right in the shot"]
+    );
+    // The time before the duration still gives it its 4 glyphs' slack, 1 pt
+    // past the tolerance.
+    assert!(warnings_with_slack(row(353.0, 390.0), row(353.0, 392.0), 0.25).is_empty());
+}
+
 fn note(width: f64, height: f64) -> Element {
     let mut e = boxed(
         Role::Text,

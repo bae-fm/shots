@@ -170,9 +170,29 @@ fn has_several_lines(board: &Element, shot: &Element) -> bool {
     })
 }
 
-/// The glyphs of the labels of <pairs> other than <entry>'s that start at or
-/// left of the left edge of <entry>'s box in <board> and share most of its
-/// height: those before it on its line.
+/// The glyphs that <entry> draws: its words' characters for a text and for a
+/// control that draws its label as text (a button, a link, a tab, a toggle or
+/// radio and its chip, a pop-up's choice); none for a slider, a progress
+/// indicator, a field, a stepper, an image or other element, whose label only
+/// an accessibility reader speaks.
+fn drawn_glyphs(entry: &Entry) -> usize {
+    match entry.kind {
+        Role::Text
+        | Role::Button
+        | Role::Link
+        | Role::Tab
+        | Role::Toggle
+        | Role::Radio
+        | Role::Popup => entry.words.chars().count(),
+        Role::Slider | Role::Progress | Role::Field | Role::Stepper | Role::Image | Role::Other => {
+            0
+        }
+    }
+}
+
+/// The glyphs drawn ([`drawn_glyphs`]) by the pairs other than <entry> that
+/// start at or left of the left edge of <entry>'s box in <board> and share
+/// most of its height: those before it on its line.
 fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> usize {
     let at = entry.bounds(board);
     pairs
@@ -186,7 +206,7 @@ fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> 
             let shared = (at.y + at.height).min(there.y + there.height) - at.y.max(there.y);
             there.x <= at.x && shared > at.height.min(there.height) / 2.0
         })
-        .map(|labelled| labelled.words.chars().count())
+        .map(drawn_glyphs)
         .sum()
 }
 
@@ -243,13 +263,13 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 ///
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
-/// each glyph that sets them: a width by the glyphs of its label, a place by
-/// the glyphs of the labels before it on its line. Its own glyphs move one of
-/// its edges, or both apart, so they move no part of it that both edges
-/// share. It holds for
-/// every element with a label, a text and a control alike (a chip's width and
-/// place come from its label), also for a control that no label sizes, which
-/// the checker cannot tell from a chip.
+/// each glyph that sets them: a width by the glyphs it draws, a place by the
+/// glyphs drawn before it on its line ([`drawn_glyphs`]). Its own glyphs move
+/// one of its edges, or both apart, so they move no part of it that both
+/// edges share. It holds for a text and for a control that draws its label
+/// (a chip's width and place come from its label), also for such a control
+/// that no label sizes, which the checker cannot tell from a chip; a slider
+/// or a field, whose label is not drawn, keeps the tolerance alone.
 ///
 /// When `wraps_by_font` (the board's font differs from the shot's, so
 /// `glyph_slack` is the font's), a text of several lines on either side may
@@ -310,7 +330,7 @@ pub(crate) fn drawn_places(
                 continue;
             }
         };
-        let width_slack = glyph_slack * b.words.chars().count() as f64;
+        let width_slack = glyph_slack * drawn_glyphs(b) as f64;
         let place_slack = glyph_slack * glyphs_before(board.elements, pairs, b) as f64;
         let text_lines = b.kind == Role::Text
             && has_several_lines(&board.elements[b.index], &shot.elements[s.index]);
