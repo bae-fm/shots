@@ -16,7 +16,8 @@ enum ShotRunner {
     }
 
     /// Captures the scenes of `scenes` that `environment` asks for, in
-    /// `look`. Every selected scene is attempted, and any failure fails the
+    /// `look`: of those, the run's part when Bazel runs the capture in parts
+    /// (`ShotPart`). Every selected scene is attempted, and any failure fails the
     /// capture with the full list, so a broken scene is never a silent skip.
     /// A capture with scenes shown in their windows draws them on the shot
     /// display that builds leases to the test (`ShotDisplay`), which no other
@@ -45,6 +46,7 @@ enum ShotRunner {
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         )
         let request = try ShotRequest(environment)
+        try request.part?.claim()
         try FileManager.default.createDirectory(
             at: request.out,
             withIntermediateDirectories: true

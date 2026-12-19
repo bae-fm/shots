@@ -45,6 +45,7 @@ fn the_program_carries_every_file_of_the_ios_harness() {
         .join("harness/ios");
     let mut wanted = paths(&harness);
     wanted.insert("shared/ShotSelection.swift".to_string());
+    wanted.insert("shared/ShotPart.swift".to_string());
     assert_eq!(carried(IOS.bundle), wanted);
 }
 

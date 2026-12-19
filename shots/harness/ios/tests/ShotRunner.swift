@@ -18,8 +18,9 @@ enum ShotRunner {
     }
 
     /// Captures the scenes of the shots host app `host` that `environment`
-    /// asks for. One launch of the host lists the scenes the request
-    /// selects, then shows each in turn, and the capture tells the host to go
+    /// asks for: of those, the run's part when Bazel runs the capture in
+    /// parts (`ShotPart`). One launch of the host lists the scenes the
+    /// request selects, then shows each in turn, and the capture tells the host to go
     /// on once it has written a scene's shot or recorded its failure. When
     /// the host ends or shows no mark for a scene, as after a crash or a hang,
     /// the capture launches the host again for the scenes it has not shown.
@@ -35,6 +36,7 @@ enum ShotRunner {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws {
         let request = try ShotRequest(environment)
+        try request.part?.claim()
         try FileManager.default.createDirectory(
             at: request.out,
             withIntermediateDirectories: true
@@ -76,6 +78,7 @@ enum ShotRunner {
         var launching = environment.filter {
             $0.key.hasPrefix(ShotLaunch.variablePrefix)
                 || $0.key == ShotRequest.outputsVariable
+                || ShotPart.variables.contains($0.key)
         }
         var failures: [String] = []
         // The scenes a launch after the first is for: those the host had

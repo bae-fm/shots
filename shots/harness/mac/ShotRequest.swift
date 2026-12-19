@@ -8,6 +8,9 @@ struct ShotRequest {
     let out: URL
     /// The scenes to take.
     let selection: ShotSelection
+    /// The part of the selection the run takes, when Bazel runs the capture
+    /// in parts; nil when the run takes the whole selection.
+    let part: ShotPart?
     /// Whether the run also takes the scenes that take the keyboard focus.
     let takesFocus: Bool
     /// The component scenes' board sizes (`ShotBoardSizes`).
@@ -28,16 +31,19 @@ struct ShotRequest {
         self.out = URL(fileURLWithPath: out, isDirectory: true)
         self.boardSizes = boardSizes
         selection = ShotSelection(environment["BUILDS_SHOTS_SELECT_MAC"])
+        part = try ShotPart.of(environment)
         takesFocus = value("BUILDS_SHOTS_WINDOWS_MAC") == "1"
     }
 
     /// The scenes of `scenes` the run takes: those the selection picks, or
     /// all of them, without the ones that take the focus unless the run takes
-    /// those. An entry of the selection that picks none fails.
+    /// those, and of those the run's part. An entry of the selection that
+    /// picks none fails.
     @MainActor
     func selected(of scenes: [ShotScene]) throws -> [ShotScene] {
-        try selection.selected(
+        let selected = try selection.selected(
             of: scenes.filter { takesFocus || !$0.takesFocus }
         ) { $0.id }
+        return part?.share(of: selected) ?? selected
     }
 }

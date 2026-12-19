@@ -1,8 +1,9 @@
 import CoreGraphics
 
 /// What the UI test and the shots host app say to each other. The UI test
-/// launches the host once with the checker's `BUILDS_SHOTS_*` variables. The
-/// host answers with a mark that lists the scenes the request selects, then
+/// launches the host once with the checker's `BUILDS_SHOTS_*` variables and
+/// Bazel's variables of the run's part (`ShotPart`). The host answers with a
+/// mark that lists the scenes the request selects of the part, then
 /// shows each of those scenes in turn, answering each with its marks: an
 /// accessibility element of a window of its own, which no alert or sheet of
 /// the scene hides, and which the element list leaves out. After each

@@ -5,6 +5,9 @@ enum ShotError: Error, CustomStringConvertible {
     /// A variable the checker sets for a capture is unset.
     case unset(String)
     case unknownSelection(String)
+    /// Bazel's `TEST_TOTAL_SHARDS` and `TEST_SHARD_INDEX` name no part of
+    /// the capture (`ShotPart`).
+    case unreadablePart(count: String, index: String)
     case noBoardSize(String)
     case unreadableBoardSize(String)
     /// A component scene's board is wider or taller than the screen.
@@ -52,6 +55,9 @@ enum ShotError: Error, CustomStringConvertible {
                 + "sets it and its TEST_RUNNER_ copy"
         case .unknownSelection(let prefix):
             "no scene the run takes starts with \(prefix)"
+        case .unreadablePart(let count, let index):
+            "Bazel names shard \"\(index)\" of \"\(count)\" shards, which is "
+                + "no part of the capture"
         case .unreadableBoardSize(let entry):
             "the board sizes hold the unreadable entry \(entry)"
         case .noBoardSize(let id):

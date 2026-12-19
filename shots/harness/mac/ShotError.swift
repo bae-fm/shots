@@ -49,6 +49,9 @@ enum ShotError: Error, CustomStringConvertible {
         room: CGSize
     )
     case unknownSelection(String)
+    /// Bazel's `TEST_TOTAL_SHARDS` and `TEST_SHARD_INDEX` name no part of
+    /// the capture (`ShotPart`).
+    case unreadablePart(count: String, index: String)
     case noBoardSize(String)
     case unreadableBoardSize(String)
     /// The process's launch arguments set no multicolour accent; the value
@@ -141,6 +144,9 @@ enum ShotError: Error, CustomStringConvertible {
                 + "with \(ShotAccent.launchArgument), the multicolour accent"
         case .unknownSelection(let prefix):
             "no scene the run takes starts with \(prefix)"
+        case .unreadablePart(let count, let index):
+            "Bazel names shard \"\(index)\" of \"\(count)\" shards, which is "
+                + "no part of the capture"
         }
     }
 }

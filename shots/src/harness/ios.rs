@@ -11,6 +11,13 @@ const SELECTION: File = (
     include_str!("../../harness/swift/ShotSelection.swift"),
 );
 
+/// The part of a capture, which the mac and ios harnesses share, and which
+/// the written folder keeps with the files both ios targets compile.
+const PART: File = (
+    "shared/ShotPart.swift",
+    include_str!("../../harness/swift/ShotPart.swift"),
+);
+
 pub(crate) static IOS: Harness = Harness {
     bundle: &[
         file!("ios", "host/ShotBoardSizes.swift"),
@@ -28,6 +35,7 @@ pub(crate) static IOS: Harness = Harness {
         file!("ios", "shared/HangGuard.swift"),
         file!("ios", "shared/ShotError.swift"),
         file!("ios", "shared/ShotLaunch.swift"),
+        PART,
         file!("ios", "shared/ShotRequest.swift"),
         file!("ios", "shared/ShotTextLinks.swift"),
         file!("ios", "shared/ShotTouch.swift"),

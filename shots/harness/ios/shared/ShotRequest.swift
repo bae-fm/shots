@@ -17,6 +17,9 @@ struct ShotRequest {
     }
     /// The scenes to take.
     let selection: ShotSelection
+    /// The part of the selection the run takes, when Bazel runs the capture
+    /// in parts; nil when the run takes the whole selection.
+    let part: ShotPart?
     /// The component scenes' board sizes (`ShotBoardSizes`).
     let boardSizes: String
     /// The request `environment` holds.
@@ -34,15 +37,29 @@ struct ShotRequest {
         self.out = URL(fileURLWithPath: out, isDirectory: true)
         self.boardSizes = boardSizes
         selection = ShotSelection(environment["BUILDS_SHOTS_SELECT_IOS"])
+        part = try ShotPart.of(environment)
+    }
+
+    /// The scenes of `scenes`, each named by `id`, that the run takes: those
+    /// the selection picks, and of those the run's part. An entry of the
+    /// selection that picks none fails.
+    func selected<Scene>(
+        of scenes: [Scene],
+        id: (Scene) -> String
+    ) throws -> [Scene] {
+        let selected = try selection.selected(of: scenes, id: id)
+        return part?.share(of: selected) ?? selected
     }
 
     /// `environment` asking for scenes `ids` alone: a selection of each
-    /// whole id.
+    /// whole id, which no part divides again.
     static func selecting(
         _ ids: [String],
         in environment: [String: String]
     ) -> [String: String] {
-        var asking = environment
+        var asking = environment.filter {
+            !ShotPart.variables.contains($0.key)
+        }
         asking["BUILDS_SHOTS_SELECT_IOS"] = ids.map { "=\($0)" }
             .joined(separator: ":")
         return asking
