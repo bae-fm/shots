@@ -17,6 +17,7 @@ const PART: File = (
 pub(crate) static MAC: Harness = Harness {
     bundle: &[
         file!("mac", "AccessibilityTree.swift"),
+        file!("mac", "EventDrop.swift"),
         file!("mac", "FocusHolder.swift"),
         file!("mac", "HangGuard.swift"),
         file!("mac", "KeyAppearance.swift"),
