@@ -327,8 +327,8 @@ fn cell_delta(
         vec![Line::default(); steps],
         vec![Line::default(); steps],
     );
-    for dy in 0..steps {
-        for dx in 0..steps {
+    for (dy, row) in rows.iter_mut().enumerate() {
+        for (dx, column) in columns.iter_mut().enumerate() {
             let point = (x + dx as f64 + 0.5, y + dy as f64 + 0.5);
             let Some(pixels) = pixels_at(board, shot, placement, window, point) else {
                 continue;
@@ -347,8 +347,8 @@ fn cell_delta(
             count += 1;
             let (at_x, at_y) = (x + dx as f64, y + dy as f64);
             let lines = [
-                (!rim(at_y, last_row)).then_some(&mut rows[dy]),
-                (!rim(at_x, last_column)).then_some(&mut columns[dx]),
+                (!rim(at_y, last_row)).then_some(&mut *row),
+                (!rim(at_x, last_column)).then_some(&mut *column),
             ];
             for line in lines.into_iter().flatten() {
                 line.sum += unheld;
