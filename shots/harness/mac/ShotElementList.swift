@@ -380,13 +380,14 @@ extension ShotElementList.Element {
     }
 
     /// The weight, 100 to 900, that a font's name names: SwiftUI names the
-    /// system font `.SFNS-Semibold`, with the weight after the last dash, and
-    /// AppKit `.AppleSystemUIFontDemi`, with the weight after the family and
-    /// none for the regular weight. Nil for a name that names none of the
-    /// nine weights.
+    /// system font `.SFNS-Semibold` and AppKit its monospaced system font
+    /// `.AppleSystemUIFontMonospaced-Regular`, with the weight after the last
+    /// dash, and AppKit names its system font `.AppleSystemUIFontDemi`, with
+    /// the weight after the family and none for the regular weight. Nil for a
+    /// name that names none of the nine weights.
     static func weight(ofFont name: String) -> Int? {
         let named =
-            name.hasPrefix(appKitSystemFont)
+            !name.contains("-") && name.hasPrefix(appKitSystemFont)
             ? String(name.dropFirst(appKitSystemFont.count))
             : name.split(separator: "-").last.map(String.init) ?? ""
         let weight = named.replacingOccurrences(of: "Italic", with: "")

@@ -54,8 +54,9 @@ struct ShotElementTests {
     }
 
     /// AppKit names its system font by family and weight, with none for the
-    /// regular weight and `Demi` for semibold; SwiftUI names it with the
-    /// weight after a dash. Both read as the weight on the 100 to 900 scale.
+    /// regular weight and `Demi` for semibold; SwiftUI names it, and AppKit
+    /// its monospaced system font, with the weight after a dash. Each reads as
+    /// the weight on the 100 to 900 scale.
     @Test
     func readsTheWeightOfAppKitsAndSwiftUIsSystemFontNames() {
         let weight = ShotElementList.Element.weight(ofFont:)
@@ -65,6 +66,8 @@ struct ShotElementTests {
         #expect(weight(".AppleSystemUIFontUltraLight") == 100)
         #expect(weight(".SFNS-Semibold") == 600)
         #expect(weight(".SFNS-Regular") == 400)
+        #expect(weight(".AppleSystemUIFontMonospaced-Regular") == 400)
+        #expect(weight(".AppleSystemUIFontMonospaced-Semibold") == 600)
         #expect(weight("Helvetica") == nil)
     }
 
