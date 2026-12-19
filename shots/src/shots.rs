@@ -219,8 +219,21 @@ impl ElementList {
         Self::parse(&text).map_err(|e| ShotError::List(path.display().to_string(), e))
     }
 
+    /// The list in `json`, with the style of each selectable text's inner
+    /// half on its outer half, which stands for the pair
+    /// (`normalize::is_selectable_copy`): the Mac's tree gives the font and
+    /// colour of the words only on the inner one.
     pub(crate) fn parse(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
+        let mut list: Self = serde_json::from_str(json)?;
+        for index in 0..list.elements.len() {
+            if let Some(parent) = list.elements[index].parent
+                && list.elements[parent].text.is_none()
+                && crate::compare::normalize::is_selectable_copy(&list.elements, index)
+            {
+                list.elements[parent].text = list.elements[index].text.clone();
+            }
+        }
+        Ok(list)
     }
 }
 

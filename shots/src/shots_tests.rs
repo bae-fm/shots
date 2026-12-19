@@ -313,3 +313,34 @@ fn a_straight_cut_corner_drops_the_triangle_at_the_tip() {
 fn a_window_with_no_radius_covers_its_whole_frame() {
     assert!(window(0.0, 2.0).contains(10.0, 20.0));
 }
+
+/// mac.settings.subsonic.every-network: SwiftUI lists a selectable text as a
+/// text with no style that holds a text of the same words and box with the
+/// font and colour. The outer one, which stands for the pair, reads with the
+/// inner one's style.
+#[test]
+fn a_selectable_texts_outer_half_reads_with_its_inner_halfs_style() {
+    let text = |parent: &str, style: &str| {
+        format!(
+            r#"{{ "bounds": {{ "height": 14, "width": 133.5, "x": 246, "y": 155 }},
+              "enabled": true, "focused": null, "label": "http://192.168.1.20:4533",
+              "native": "AXStaticText", "parent": {parent}, "role": "text",
+              "selected": null, {style} "value": null }}"#
+        )
+    };
+    let style = r##""text": { "color": "#B7B7C0FF", "size": 11.5, "weight": 400 },"##;
+    let list = format!(
+        r#"{{ "board": "mac.settings.subsonic.every-network", "elements": [{}, {}],
+           "platform": "macos", "scale": 2, "size": {{ "height": 190, "width": 400 }} }}"#,
+        text("null", ""),
+        text("0", style)
+    );
+    let elements = ElementList::parse(&list).unwrap().elements;
+    for element in &elements {
+        let text = element.text.as_ref().unwrap();
+        assert_eq!(
+            (text.size, text.weight, text.color.as_deref()),
+            (Some(11.5), Some(400), Some("#B7B7C0FF"))
+        );
+    }
+}
