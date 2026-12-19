@@ -9,6 +9,10 @@
 /// and main (`KeyAppearance`) and takes no turn.
 @MainActor
 protocol ShotForeground {
+    /// The bundle identifiers of the Mac apps that host the app's tests,
+    /// which no turn hands the key focus back to. The app knows them.
+    var testHostBundleIdentifiers: Set<String> { get }
+
     /// Runs `body` during a turn of this process in the Mac's foreground, and
     /// ends the turn when `body` returns or throws.
     func inTurn<Result>(

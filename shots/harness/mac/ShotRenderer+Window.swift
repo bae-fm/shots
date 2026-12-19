@@ -254,19 +254,15 @@ extension ShotRenderer {
             .contains(where: drawsInUseOnlyWithKeyFocus)
     }
 
-    /// The bundle identifiers of the Mac apps that host tests, which no turn
-    /// hands the key focus to.
-    private static let testHostBundleIdentifiers: Set<String> = [
-        "fm.bae.desktop.xcode", "fm.bae.desktop.uitests", "fm.bae.bae",
-    ]
-
     /// The app a turn that begins now gives the key focus back to: the front
-    /// app, unless there is none or it is this app or a test host, and then
-    /// Finder.
-    static func keyFocusReturnApp() -> NSRunningApplication? {
+    /// app, unless there is none or it is this app or one of `testHosts`, and
+    /// then Finder.
+    static func keyFocusReturnApp(
+        excluding testHosts: Set<String>
+    ) -> NSRunningApplication? {
         if let front = NSWorkspace.shared.frontmostApplication,
             front != NSRunningApplication.current,
-            !testHostBundleIdentifiers.contains(front.bundleIdentifier ?? "")
+            !testHosts.contains(front.bundleIdentifier ?? "")
         {
             return front
         }

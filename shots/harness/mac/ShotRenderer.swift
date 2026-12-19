@@ -204,7 +204,9 @@ enum ShotRenderer {
         return try await foreground.inTurn {
             // Before the app activates: the app the turn gives the key focus
             // back to.
-            let returnApp = keyFocusReturnApp()
+            let returnApp = keyFocusReturnApp(
+                excluding: foreground.testHostBundleIdentifiers
+            )
             // The turn's work has a limit of its own, from the start of the
             // turn, which leaves out the wait for the turn.
             let turnEnd = clock.now.advanced(by: HangGuard.duration)

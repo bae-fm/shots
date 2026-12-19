@@ -896,6 +896,8 @@ struct ShotDisplayTests {
 /// The foreground of a Mac where no other test takes turns: each turn starts
 /// at once.
 private struct UnsharedForeground: ShotForeground {
+    let testHostBundleIdentifiers: Set<String> = []
+
     func inTurn<Result>(
         _ body: @MainActor () async throws -> Result
     ) async throws -> Result {
