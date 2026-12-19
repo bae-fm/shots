@@ -2,9 +2,7 @@
 /// element, and the label of the element, which the scene's element list
 /// holds once. A scene names a tap as the label alone (`"View"`), and a
 /// press and hold as `.hold("Track 3")`.
-struct ShotTouch: Equatable, ExpressibleByStringLiteral,
-    CustomStringConvertible
-{
+struct ShotTouch: ExpressibleByStringLiteral, CustomStringConvertible {
     enum Gesture: String {
         case tap
         /// A finger held on the element for a second, longer than a long
