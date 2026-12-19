@@ -234,17 +234,20 @@ extension ShotRenderer {
 
     /// Whether a window of the scene draws in use only while it holds the
     /// Mac's key focus: AppKit draws a default button's accent only in the
-    /// window that holds it, and the window server draws a system alert's
-    /// glass as inactive over a window that does not hold it. The check reads
-    /// `window`, the panels over it and every window hung from or over each,
-    /// since an alert can hang from a panel before the dressing lists the
-    /// panel.
+    /// window that holds it, the window server draws a system alert's glass
+    /// as inactive over a window that does not hold it, and macOS draws its
+    /// AutoFill button under a focused secure field only while the app is
+    /// active. The check reads `window`, the panels over it and every window
+    /// hung from or over each, since an alert can hang from a panel before
+    /// the dressing lists the panel.
     static func needsKeyFocus(
         _ window: NSWindow,
         dressing: any ShotDressing
     ) -> Bool {
         func drawsInUseOnlyWithKeyFocus(_ shown: NSWindow) -> Bool {
             shown.defaultButtonCell != nil
+                || (shown.firstResponder as? NSTextView)?.delegate
+                    is NSSecureTextField
                 || shown.drawnWindows.first !== shown
                 || shown.attachedSheet.map(drawsInUseOnlyWithKeyFocus) == true
                 || (shown.childWindows ?? [])

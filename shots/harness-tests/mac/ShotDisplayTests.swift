@@ -86,6 +86,19 @@ private struct FocusedField: View {
     }
 }
 
+/// A secure field that takes the focus as it shows.
+private struct FocusedSecureField: View {
+    @FocusState
+    private var focused: Bool
+
+    var body: some View {
+        SecureField("", text: .constant(""))
+            .focused($focused)
+            .frame(width: 200)
+            .onAppear { focused = true }
+    }
+}
+
 /// The person's key press at a test's field, then F19, which a field
 /// ignores, from a source of the test's own: once F19 arrives, the window
 /// server has handed the app the person's key before it.
@@ -922,6 +935,33 @@ struct ShotDisplayTests {
         )
     }
 
+    /// macOS draws its AutoFill button under a focused secure field only
+    /// while the app is active, so such a scene is captured in a turn.
+    @Test
+    func aFocusedSecureFieldIsShotInATurn() async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a focused secure field",
+            size: CGSize(width: 400, height: 200),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(
+                FocusedSecureField()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity),
+                isDrawn: { isEditing(in: $0) }
+            )
+        }
+        let turns = TurnCount()
+        _ = try await ShotRenderer.render(
+            scene,
+            in: PlainLook(),
+            boardSizes: ShotBoardSizes(""),
+            on: display,
+            foreground: CountedForeground(turns: turns)
+        )
+        #expect(turns.taken == 1)
+    }
+
     private func visibleWindows() -> Set<Int> {
         Set(
             NSApplication.shared.windows.filter(\.isVisible)
@@ -974,5 +1014,24 @@ private struct UnsharedForeground: ShotForeground {
         _ body: @MainActor () async throws -> Result
     ) async throws -> Result {
         try await body()
+    }
+}
+
+/// The turns a test's scene took.
+@MainActor
+private final class TurnCount {
+    var taken = 0
+}
+
+/// `UnsharedForeground`, counting its turns.
+private struct CountedForeground: ShotForeground {
+    let turns: TurnCount
+    let testHostBundleIdentifiers: Set<String> = []
+
+    func inTurn<Result>(
+        _ body: @MainActor () async throws -> Result
+    ) async throws -> Result {
+        turns.taken += 1
+        return try await body()
     }
 }
