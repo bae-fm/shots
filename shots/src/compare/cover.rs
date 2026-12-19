@@ -105,32 +105,16 @@ pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> O
         .folded
         .iter()
         .fold(entry.index, |last, i| last.max(*i));
-    let part_of_entry = |index: usize| {
-        let mut at = Some(index);
-        while let Some(i) = at {
-            if own(i) {
-                return true;
-            }
-            at = list[i].parent;
-        }
-        false
-    };
+    let part_of_entry = |index: usize| chain(list, Some(index)).into_iter().any(own);
     let tolerance = EDGE_TOLERANCE;
-    let root = |index: usize| {
-        let mut top = index;
-        while let Some(parent) = list[top].parent {
-            top = parent;
-        }
-        top
-    };
     let is_window =
         |top: usize| !reading.shot_lists_windows && (reading.window_role)(&list[top].native);
-    let tree = root(entry.index);
+    let tree = root(list, entry.index);
     let drawn_over = |index: usize| {
         if index > last {
-            !is_window(tree) || root(index) == tree || is_window(root(index))
+            !is_window(tree) || root(list, index) == tree || is_window(root(list, index))
         } else {
-            !is_window(tree) && is_window(root(index))
+            !is_window(tree) && is_window(root(list, index))
         }
     };
     (0..list.len()).find(|&index| {
@@ -162,7 +146,7 @@ pub(crate) fn under_window(
     list: &[Element],
     pairs: &[(Entry, Entry)],
     entry: &Entry,
-) -> bool {
+) -> Option<usize> {
     let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
     let outside = |window: usize| match side {
@@ -194,7 +178,7 @@ pub(crate) fn under_window(
         .filter(|&window| {
             board[window].parent.is_none() && (reading.window_role)(&board[window].native)
         })
-        .any(|window| at.middle_within(board[window].bounds) && outside(window))
+        .find(|&window| at.middle_within(board[window].bounds) && outside(window))
 }
 
 /// <start> and the elements above it in <list>, nearest first.

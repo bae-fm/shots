@@ -311,8 +311,17 @@ fn compare_kept(
             Step::Shot(s) => extra.push((at, gap, &shot[s])),
         }
     }
-    let shown =
-        |side, list, entry| !cover::under_window(platform, boards, side, list, &pairs, entry);
+    let shown = |side, list, entry: &Entry| {
+        let Some(window) = cover::under_window(platform, boards, side, list, &pairs, entry) else {
+            return true;
+        };
+        crate::log::note(format_args!(
+            "{:?} “{}” of the {side:?} side is not reported: the board's window at element \
+             {window} hides it",
+            entry.kind, entry.words
+        ));
+        false
+    };
     missing.retain(|(_, _, entry)| shown(PictureSide::Board, boards, entry));
     extra.retain(|(_, _, entry)| shown(PictureSide::Shot, shots, entry));
 
