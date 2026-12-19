@@ -2,6 +2,7 @@
 //! them.
 
 use super::cover;
+use super::geometry::Move;
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
 use crate::names::Platform;
@@ -486,12 +487,14 @@ pub(crate) fn hex(colour: Rgb) -> String {
     format!("#{:02X}{:02X}{:02X}", colour[0], colour[1], colour[2])
 }
 
-/// The colour warnings of the pairs, measured from each element's picture.
+/// The colour warnings of the pairs, measured from each element's picture,
+/// in the areas [`read_areas`] gives with the pairs' <moves>.
 pub(crate) fn pairs(
     platform: Platform,
     board: &Side,
     shot: &Side,
     pairs: &[(Entry, Entry)],
+    moves: &[Move],
 ) -> Vec<Warning> {
     let mut warnings = Vec::new();
     let differ = |entry: &Entry, part: Part, from: Rgb, to: Rgb| {
@@ -514,58 +517,103 @@ pub(crate) fn pairs(
             ));
             continue;
         }
-        let from = palette(
-            board.picture,
-            board.scale,
-            b.bounds(board.elements),
-            b.kind == Role::Text,
-        );
-        let to = palette(
-            shot.picture,
-            shot.scale,
-            shot.elements[s.index].bounds,
-            b.kind == Role::Text,
-        );
-        if let (Some(from), Some(to)) = (&from, &to) {
-            // A box that fits its glyph tightly is mostly glyph, and a looser
-            // box is mostly surface, so one side's majority colour can be the
-            // other's glyph. The backgrounds differ when each side's lacks in
-            // the other's box.
-            if !from.draws(to.background) && !to.draws(from.background) {
-                warnings.extend(differ(b, Part::Background, from.background, to.background));
+        let shift = moves
+            .iter()
+            .find(|m| m.shot_index == s.index)
+            .map_or((0.0, 0.0), |m| m.shift);
+        for (board_area, shot_area) in read_areas(board, shot, b, s, shift) {
+            let from = palette(board.picture, board.scale, board_area, b.kind == Role::Text);
+            let to = palette(shot.picture, shot.scale, shot_area, b.kind == Role::Text);
+            if let (Some(from), Some(to)) = (&from, &to) {
+                // A box that fits its glyph tightly is mostly glyph, and a looser
+                // box is mostly surface, so one side's majority colour can be the
+                // other's glyph. The backgrounds differ when each side's lacks in
+                // the other's box.
+                if !from.draws(to.background) && !to.draws(from.background) {
+                    warnings.extend(differ(b, Part::Background, from.background, to.background));
+                }
             }
-        }
-        match b.kind {
-            Role::Text => warnings.extend(
-                match (
-                    from.as_ref().and_then(Palette::glyph_colour),
-                    to.as_ref().and_then(Palette::glyph_colour),
-                ) {
-                    (Some(drawn), Some(measured))
-                        if matches!((&from, &to), (Some(from), Some(to))
-                            if is_partial_coverage(to, measured, from, drawn)
-                                || is_partial_coverage(from, drawn, to, measured)) =>
-                    {
-                        None
+            match b.kind {
+                Role::Text => warnings.extend(
+                    match (
+                        from.as_ref().and_then(Palette::glyph_colour),
+                        to.as_ref().and_then(Palette::glyph_colour),
+                    ) {
+                        (Some(drawn), Some(measured))
+                            if matches!((&from, &to), (Some(from), Some(to))
+                                if is_partial_coverage(to, measured, from, drawn)
+                                    || is_partial_coverage(from, drawn, to, measured)) =>
+                        {
+                            None
+                        }
+                        (Some(from), Some(to)) => differ(b, Part::Text, from, to),
+                        (None, Some(_)) => {
+                            Some(unmeasured(b, PictureSide::Board, &board.elements[b.index]))
+                        }
+                        (Some(_), None) => {
+                            Some(unmeasured(b, PictureSide::Shot, &shot.elements[s.index]))
+                        }
+                        (None, None) => None,
+                    },
+                ),
+                _ => {
+                    if let (Some(from), Some(to)) = (&from, &to) {
+                        warnings.extend(unmatched(b, from, to));
                     }
-                    (Some(from), Some(to)) => differ(b, Part::Text, from, to),
-                    (None, Some(_)) => {
-                        Some(unmeasured(b, PictureSide::Board, &board.elements[b.index]))
-                    }
-                    (Some(_), None) => {
-                        Some(unmeasured(b, PictureSide::Shot, &shot.elements[s.index]))
-                    }
-                    (None, None) => None,
-                },
-            ),
-            _ => {
-                if let (Some(from), Some(to)) = (&from, &to) {
-                    warnings.extend(unmatched(b, from, to));
                 }
             }
         }
     }
     warnings
+}
+
+/// How many times the area of one side's box a text's box on the other side
+/// covers, more than which it holds more than the text: a whole strip, an
+/// avatar, or a second text.
+const WIDE_BOX: f64 = 2.0;
+
+/// The areas, (board, shot), in which the colours of the pair <b>, <s> are
+/// read: the two boxes, except for a text whose box on one side is more than
+/// [`WIDE_BOX`] times the size of its box on the other. The text draws in the
+/// smaller box, so both sides read there, the larger side's area moved by the
+/// pair's measured <shift> (`geometry::Move::shift`). When the shot's box is
+/// more than that times each board text's box, as it is for a run of texts the
+/// shot reads as one, each board text reads apart in its own box: a run may
+/// set its texts in several colours.
+fn read_areas(
+    board: &Side,
+    shot: &Side,
+    b: &Entry,
+    s: &Entry,
+    (dx, dy): (f64, f64),
+) -> Vec<(Bounds, Bounds)> {
+    let (board_box, shot_box) = (b.bounds(board.elements), shot.elements[s.index].bounds);
+    if b.kind != Role::Text {
+        return vec![(board_box, shot_box)];
+    }
+    let area = |bounds: Bounds| bounds.width * bounds.height;
+    let moved = |bounds: Bounds, by: f64| Bounds {
+        x: bounds.x + by * dx,
+        y: bounds.y + by * dy,
+        ..bounds
+    };
+    let texts: Vec<Bounds> = std::iter::once(b.index)
+        .chain(b.folded.iter().copied())
+        .map(|index| board.elements[index].bounds)
+        .collect();
+    if texts
+        .iter()
+        .all(|text| area(shot_box) > WIDE_BOX * area(*text))
+    {
+        texts
+            .into_iter()
+            .map(|text| (text, moved(text, 1.0)))
+            .collect()
+    } else if area(board_box) > WIDE_BOX * area(shot_box) {
+        vec![(moved(shot_box, -1.0), shot_box)]
+    } else {
+        vec![(board_box, shot_box)]
+    }
 }
 
 /// Whether the glyph colour `thin` of `partial` is a glyph drawn in `full` of

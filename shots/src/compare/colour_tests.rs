@@ -257,6 +257,7 @@ fn warn(role: Role, board: &Picture, shot: &Picture) -> Vec<String> {
         &side(&b, board),
         &side(&s, shot),
         &found.pairs,
+        &[],
     )
     .iter()
     .map(Warning::sentence)
@@ -428,6 +429,7 @@ fn rendered_glyphs_of_the_same_colour_do_not_warn() {
         &side(&b, &board),
         &side(&s, &shot),
         &found.pairs,
+        &[],
     );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
@@ -527,6 +529,7 @@ fn warn_with_cover(
         &side(&b, board),
         &side(&s, shot),
         &found.pairs,
+        &[],
     )
     .iter()
     .map(Warning::sentence)
@@ -573,7 +576,8 @@ fn an_element_that_a_later_element_covers_is_compared_for_no_colour() {
             Platform::Mac,
             &side(&held, &board),
             &side(&held, &shot),
-            &found.pairs
+            &found.pairs,
+            &[]
         )
         .len(),
         1
@@ -683,6 +687,7 @@ fn warnings_in(platform: Platform, list: Vec<crate::shots::Element>) -> usize {
         &side(&list, &board),
         &side(&list, &shot),
         &found.pairs,
+        &[],
     )
     .len()
 }
@@ -777,6 +782,7 @@ fn an_android_shot_s_own_list_never_covers_a_text() {
             &side(&board_list, &board),
             &side(&shot_list, &shot),
             &found.pairs,
+            &[],
         )
         .len()
     };
@@ -806,6 +812,7 @@ fn a_board_element_the_reader_marked_covered_or_untested_has_no_colour_findings(
             &side(&b, &board),
             &side(&s, &shot),
             &found.pairs,
+            &[],
         )
         .len()
     };
@@ -813,4 +820,225 @@ fn a_board_element_the_reader_marked_covered_or_untested_has_no_colour_findings(
     assert_eq!(on(Cover::Covered), 0);
     assert_eq!(on(Cover::Untested), 0);
     assert_eq!(on(Cover::Clipped), 0);
+}
+
+/// A picture <width> by <height> points at scale 1, black, with each of
+/// <fills> painted over it in turn, and each of <glyphs> drawn as vertical
+/// strokes, one point wide every third point, as a text's letters are.
+fn drawn(width: u32, height: u32, fills: &[(Bounds, Rgb)], glyphs: &[(Bounds, Rgb)]) -> Picture {
+    let inside = |b: &Bounds, x: u32, y: u32| {
+        let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height
+    };
+    picture(width, height, |x, y| {
+        let glyph = glyphs
+            .iter()
+            .find(|(b, _)| x % 3 == 0 && inside(b, x, y))
+            .map(|(_, c)| *c);
+        let fill = fills
+            .iter()
+            .rev()
+            .find(|(b, _)| inside(b, x, y))
+            .map(|(_, c)| *c);
+        glyph.or(fill).unwrap_or([0, 0, 0])
+    })
+}
+
+fn boxed(
+    role: Role,
+    words: &str,
+    (x, y, width, height): (f64, f64, f64, f64),
+) -> crate::shots::Element {
+    let mut e = labelled(role, words, None);
+    e.bounds = Bounds {
+        x,
+        y,
+        width,
+        height,
+    };
+    e
+}
+
+/// The colour warnings of <platform>'s pair of lists, with no measured move.
+fn colour_warnings(
+    platform: Platform,
+    (b, board): (&[crate::shots::Element], &Picture),
+    (s, shot): (&[crate::shots::Element], &Picture),
+) -> Vec<String> {
+    let found = crate::compare::compare(platform, b, s, crate::compare::Slots::NONE, false);
+    pairs(platform, &side(b, board), &side(s, shot), &found.pairs, &[])
+        .iter()
+        .map(Warning::sentence)
+        .collect()
+}
+
+const CAPTION: Rgb = [0x1B, 0x16, 0x33];
+const GLYPH_WHITE: Rgb = [0xFF, 0xFF, 0xFF];
+
+#[test]
+fn a_text_whose_shot_box_is_the_whole_caption_strip_reads_its_colour_where_its_glyphs_are() {
+    // ios.component.lightbox.one-image: "front.jpg" is (176.8, 464.7,
+    // 48.3 x 14.3) on the board and the whole caption strip (0, 452,
+    // 402 x 68) in the shot. Both draw the name white on black, beside the
+    // strip's purple.
+    let strip = Bounds {
+        x: 0.0,
+        y: 482.0,
+        width: 402.0,
+        height: 38.0,
+    };
+    let name = Bounds {
+        x: 178.0,
+        y: 467.0,
+        width: 45.0,
+        height: 10.0,
+    };
+    let pictured = drawn(402, 520, &[(strip, CAPTION)], &[(name, GLYPH_WHITE)]);
+    let board = [boxed(Role::Text, "front.jpg", (176.8, 464.7, 48.3, 14.3))];
+    let shot = [boxed(Role::Text, "front.jpg", (0.0, 452.0, 402.0, 68.0))];
+    assert_eq!(
+        colour_warnings(Platform::Ios, (&board, &pictured), (&shot, &pictured)),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_badge_whose_shot_box_is_the_whole_avatar_reads_its_colour_in_the_badge() {
+    // ios.library.person-edit: "Main" is the badge (36, 206.3, 25.1 x 12.3)
+    // on the board and the whole avatar (21, 160, 70 x 70) in the shot. The
+    // badge draws the same dark letters on pink on both sides, and the shot
+    // draws it 2 pt right and 1 pt down, as the measured move says.
+    let pink: Rgb = [0xEE, 0x98, 0xC1];
+    let letters: Rgb = [0x40, 0x18, 0x3D];
+    let avatar = Bounds {
+        x: 21.0,
+        y: 160.0,
+        width: 70.0,
+        height: 70.0,
+    };
+    let badge = |dx: f64, dy: f64| {
+        let fills = [
+            (avatar, [0x55, 0x55, 0x60]),
+            (
+                Bounds {
+                    x: 36.0 + dx,
+                    y: 206.3 + dy,
+                    width: 25.1,
+                    height: 12.3,
+                },
+                pink,
+            ),
+        ];
+        let glyphs = [(
+            Bounds {
+                x: 39.0 + dx,
+                y: 208.5 + dy,
+                width: 19.0,
+                height: 8.0,
+            },
+            letters,
+        )];
+        drawn(402, 300, &fills, &glyphs)
+    };
+    let board = [boxed(Role::Text, "Main", (36.0, 206.3, 25.1, 12.3))];
+    let shot = [boxed(Role::Text, "Main", (21.0, 160.0, 70.0, 70.0))];
+    let (board_picture, shot_picture) = (badge(0.0, 0.0), badge(2.0, 1.0));
+    let found = crate::compare::compare(
+        Platform::Ios,
+        &board,
+        &shot,
+        crate::compare::Slots::NONE,
+        false,
+    );
+    let moved = crate::compare::geometry::Move {
+        board: board[0].bounds,
+        shot: shot[0].bounds,
+        shot_index: 0,
+        by: (0.0, 0.0),
+        shift: (2.0, 1.0),
+    };
+    assert!(
+        pairs(
+            Platform::Ios,
+            &side(&board, &board_picture),
+            &side(&shot, &shot_picture),
+            &found.pairs,
+            &[moved],
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_run_of_texts_in_two_colours_the_shot_reads_as_one_reads_each_text_apart() {
+    // ios.component.usage-key.library: the board's grey "Library" (12, 0.7,
+    // 39.5 x 14.3) and white "2.4 GB" (55.5, 0.7, 38.9 x 14.3) are the shot's
+    // one "Library, 2.4 GB" (0, 0.8, 94.6 x 14.3), in the same colours. The
+    // shot's font sets "2.4 GB" narrower, so white is the most of the board's
+    // glyphs and grey the most of the shot's.
+    let grey: Rgb = [0xA8, 0xA8, 0xB3];
+    let white: Rgb = [0xF2, 0xF2, 0xF4];
+    let glyph = |x: f64, width: f64, colour: Rgb| {
+        (
+            Bounds {
+                x,
+                y: 3.0,
+                width,
+                height: 10.0,
+            },
+            colour,
+        )
+    };
+    let board_picture = drawn(
+        95,
+        16,
+        &[],
+        &[glyph(13.0, 30.0, grey), glyph(57.0, 36.0, white)],
+    );
+    let shot_picture = drawn(
+        95,
+        16,
+        &[],
+        &[glyph(13.0, 30.0, grey), glyph(57.0, 24.0, white)],
+    );
+    let board = [
+        boxed(Role::Text, "Library", (12.0, 0.7, 39.5, 14.3)),
+        boxed(Role::Text, "2.4 GB", (55.5, 0.7, 38.9, 14.3)),
+    ];
+    let shot = [boxed(Role::Text, "Library, 2.4 GB", (0.0, 0.8, 94.6, 14.3))];
+    assert_eq!(
+        colour_warnings(
+            Platform::Ios,
+            (&board, &board_picture),
+            (&shot, &shot_picture)
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_text_whose_glyphs_differ_in_colour_in_boxes_of_one_size_still_warns() {
+    // ios.welcome.opening.damaged: "The library did not open" draws #F2F2F4
+    // on the board and grey in the shot.
+    let text = Bounds {
+        x: 22.0,
+        y: 12.0,
+        width: 150.0,
+        height: 10.0,
+    };
+    let list = [boxed(
+        Role::Text,
+        "The library did not open",
+        (20.0, 10.0, 155.0, 14.0),
+    )];
+    assert_eq!(
+        colour_warnings(
+            Platform::Ios,
+            (&list, &drawn(200, 40, &[], &[(text, [0xF2, 0xF2, 0xF4])])),
+            (&list, &drawn(200, 40, &[], &[(text, [0xA8, 0xA8, 0xB3])])),
+        ),
+        [
+            "The colour of the text “The library did not open” is #F2F2F4 on the board and #A8A8B3 in the shot"
+        ]
+    );
 }

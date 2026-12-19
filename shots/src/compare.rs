@@ -743,7 +743,7 @@ pub(crate) fn warnings(
         })
         .cloned()
         .collect();
-    found.extend(colour::pairs(platform, board, shot, &outside));
+    found.extend(colour::pairs(platform, board, shot, &outside, &moves));
     let window = window_of(platform, board, shot, window);
     if window.as_ref().is_some_and(window::Window::corners_differ) {
         found.push(Warning::WindowCorners);
