@@ -79,10 +79,12 @@ fn outcome(dir: &Path, words: &str) -> Outcome {
         },
         against: Some(crate::before::Against::New),
         failing: Default::default(),
-        board: ElementList::parse(LIST).unwrap(),
+        board: crate::verify::Board {
+            list: ElementList::parse(LIST).unwrap(),
+            png: pictures.join("board.png"),
+            hash: "b0a2".to_string(),
+        },
         shot: ElementList::parse(LIST).unwrap(),
-        board_png: pictures.join("board.png"),
-        board_hash: "b0a2".to_string(),
         shot_png: pictures.join("shot.png"),
     };
     Outcome {

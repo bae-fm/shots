@@ -42,10 +42,12 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
         },
         against: None,
         failing: Default::default(),
-        board,
+        board: crate::verify::Board {
+            list: board,
+            png: "board.png".into(),
+            hash: format!("hash-of-{name}"),
+        },
         shot: ElementList::parse(LIST).unwrap(),
-        board_png: "board.png".into(),
-        board_hash: format!("hash-of-{name}"),
         shot_png: "shot.png".into(),
     }
 }
@@ -140,8 +142,8 @@ fn each_finding_and_warning_is_a_record_with_its_kind_component_element_and_numb
             "mac.welcome.b": seen,
         },
         "sizes": {
-            "mac.welcome.a": {"board": checked[0].board.size, "shot": checked[0].shot.size},
-            "mac.welcome.b": {"board": checked[1].board.size, "shot": checked[1].shot.size},
+            "mac.welcome.a": {"board": checked[0].board.list.size, "shot": checked[0].shot.size},
+            "mac.welcome.b": {"board": checked[1].board.list.size, "shot": checked[1].shot.size},
         },
         "components": [],
         "findings": [
@@ -333,8 +335,8 @@ fn the_file_names_each_component_s_preview_rows_by_their_shots_in_the_preview_s_
 #[test]
 fn the_file_gives_each_pair_s_board_and_shot_sizes_in_points() {
     let mut pair = checked("mac.welcome.a", Vec::new(), Vec::new());
-    pair.board.size.width = 110.5;
-    pair.board.size.height = 16.0;
+    pair.board.list.size.width = 110.5;
+    pair.board.list.size.height = 16.0;
     pair.shot.size.width = 396.0;
     pair.shot.size.height = 40.0;
     let json: serde_json::Value = serde_json::from_str(&text(

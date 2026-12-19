@@ -12,7 +12,7 @@ use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};
 use crate::names::{App, Name, NameError, Platform};
 use crate::report::{board_list, board_picture, load_shot, shot_picture};
 use crate::shots::{ElementList, Picture};
-use crate::verify::{self, Drawn, Outcome};
+use crate::verify::{self, Board, Drawn, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -170,14 +170,16 @@ pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<St
         let [board_png, shot_png, board_elements, _] =
             ReportInputs::pair_files(scene).map(|file| report.join(file));
         let board = Drawn {
-            list: ElementList::load(&board_elements).map_err(|e| e.to_string())?,
             picture: Picture::load(&board_png)?,
-            png: board_png,
-            hash: named
-                .boards
-                .get(scene)
-                .ok_or_else(|| format!("{}: names no board hash for {scene}", file.display()))?
-                .clone(),
+            board: Board {
+                list: ElementList::load(&board_elements).map_err(|e| e.to_string())?,
+                png: board_png,
+                hash: named
+                    .boards
+                    .get(scene)
+                    .ok_or_else(|| format!("{}: names no board hash for {scene}", file.display()))?
+                    .clone(),
+            },
         };
         let shot = load_shot(report, scene)?;
         // The report reads no repo, so the shot's own list gives the platform

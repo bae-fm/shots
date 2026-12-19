@@ -77,7 +77,7 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
     let (mut board, mut shot) = (Vec::new(), Vec::new());
     let on_board = |index: usize, class, sentence: &str| Mark {
         class,
-        bounds: pair.board.elements[index].bounds,
+        bounds: pair.board.list.elements[index].bounds,
         sentence: sentence.to_string(),
     };
     let on_shot = |index: usize, class, sentence: &str| Mark {
@@ -195,7 +195,7 @@ fn checked_row(pair: &Checked) -> String {
     put!(
         html,
         "<div class=\"pair\"><figure>{board}<figcaption>Board</figcaption></figure><figure>{shot}<figcaption>Shot</figcaption></figure></div></article>",
-        board = frame(&board_picture(&name), &pair.board.size, &board_marks),
+        board = frame(&board_picture(&name), &pair.board.list.size, &board_marks),
         shot = frame(&shot_picture(&name), &pair.shot.size, &shot_marks),
     );
     html
@@ -447,10 +447,10 @@ pub(crate) fn write(dir: &Path, outcome: &Outcome, header: &Header) -> Result<()
     for pair in &outcome.checked {
         let name = pair.name.to_string();
         for (from, to) in [
-            (&pair.board_png, dir.join(board_picture(&name))),
+            (&pair.board.png, dir.join(board_picture(&name))),
             (&pair.shot_png, dir.join(shot_picture(&name))),
             (
-                &pair.board_png.with_extension("json"),
+                &pair.board.png.with_extension("json"),
                 dir.join(board_list(&name)),
             ),
             (

@@ -79,14 +79,9 @@ pub(crate) enum Boards<'a> {
 /// One pair that was compared.
 pub(crate) struct Checked {
     pub(crate) name: Name,
-    pub(crate) board: ElementList,
+    pub(crate) board: Board,
     pub(crate) shot: ElementList,
     pub(crate) analysis: Analysis,
-    pub(crate) board_png: PathBuf,
-    /// The hash of everything the board's picture depends on
-    /// (`render::hashes`): two runs whose pairs of a scene have the same
-    /// hash drew the same board.
-    pub(crate) board_hash: String,
     pub(crate) shot_png: PathBuf,
     /// Where the pair stands against the before run; None when the run has
     /// none.
@@ -246,22 +241,20 @@ impl Outcome {
     }
 }
 
-/// A board's drawing: its element list, its decoded picture and the file the
-/// picture came from.
-pub(crate) struct Drawn {
+/// A drawn board on disk.
+pub(crate) struct Board {
     pub(crate) list: ElementList,
-    pub(crate) picture: Picture,
     pub(crate) png: PathBuf,
-    /// The board's hash (`Checked::board_hash`).
+    /// The hash of everything the board's picture depends on
+    /// (`render::hashes`): two runs whose pairs of a scene have the same
+    /// hash drew the same board.
     pub(crate) hash: String,
 }
 
-/// A drawn board's record in a checked pair: its element list, the path of its
-/// picture and its hash (`Checked::board_hash`).
-struct Board {
-    list: ElementList,
-    png: PathBuf,
-    hash: String,
+/// A drawn board with its decoded picture.
+pub(crate) struct Drawn {
+    pub(crate) board: Board,
+    pub(crate) picture: Picture,
 }
 
 /// The areas of the board <list> that the picture check leaves out: its unshot
@@ -283,18 +276,8 @@ pub(crate) fn compare_pair(
     shot_png: PathBuf,
     failing: &Failing,
 ) -> Checked {
-    let analysis = analyze(name, &board.list, &board.picture, shot);
-    analysis.checked(
-        name,
-        Board {
-            list: board.list,
-            png: board.png,
-            hash: board.hash,
-        },
-        shot.list.clone(),
-        shot_png,
-        failing,
-    )
+    let analysis = analyze(name, &board.board.list, &board.picture, shot);
+    analysis.checked(name, board.board, shot.list.clone(), shot_png, failing)
 }
 
 /// The part of the comparison that depends on the shot and the drawing,
@@ -401,9 +384,7 @@ impl Analysis {
     ) -> Checked {
         Checked {
             name: name.clone(),
-            board: board.list,
-            board_png: board.png,
-            board_hash: board.hash,
+            board,
             shot,
             shot_png,
             analysis: self,
@@ -599,7 +580,7 @@ fn against(before: &Before, pair: &Checked) -> Result<Against, String> {
     let (findings, warnings) = (pair.whats(), pair.warned_whats());
     Ok(match before.drawn(&scene) {
         None => before.against(&scene, &findings, &warnings, None),
-        Some((board, report)) if board == pair.board_hash => {
+        Some((board, report)) if board == pair.board.hash => {
             // The pictures are read only for a warning to judge by them.
             let since = if pair
                 .analysis
@@ -608,7 +589,7 @@ fn against(before: &Before, pair: &Checked) -> Result<Against, String> {
                 .any(Warning::reads_the_base_shot)
             {
                 let base = report::load_shot(report, &scene)?;
-                let picture = Picture::load(&pair.board_png)?;
+                let picture = Picture::load(&pair.board.png)?;
                 since_base(&base, &picture, pair, &shot()?)
             } else {
                 SinceBase::default()
@@ -629,15 +610,17 @@ fn against(before: &Before, pair: &Checked) -> Result<Against, String> {
 fn against_on_this_board(report: &Path, pair: &Checked, shot: &Shot) -> Result<Against, String> {
     let scene = pair.name.to_string();
     let base = report::load_shot(report, &scene)?;
-    let picture = Picture::load(&pair.board_png)?;
+    let picture = Picture::load(&pair.board.png)?;
     let since = since_base(&base, &picture, pair, shot);
     let base_pair = compare_pair(
         &pair.name,
         Drawn {
-            list: pair.board.clone(),
+            board: Board {
+                list: pair.board.list.clone(),
+                png: pair.board.png.clone(),
+                hash: pair.board.hash.clone(),
+            },
             picture,
-            png: pair.board_png.clone(),
-            hash: pair.board_hash.clone(),
         },
         &base,
         report.join(report::shot_picture(&scene)),
@@ -670,21 +653,21 @@ fn keeps_shot(report: &Path, scene: &str) -> Result<bool, String> {
 /// What the before run's shot <base> says of the warnings of <pair>, whose
 /// shot is <shot> and whose board's picture is <board_picture>.
 fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot) -> SinceBase {
-    let board_unshot = left_out_of(&pair.board);
+    let board_unshot = left_out_of(&pair.board.list);
     let board = Side {
-        elements: &pair.board.elements,
+        elements: &pair.board.list.elements,
         picture: board_picture,
-        scale: pair.board.scale,
+        scale: pair.board.list.scale,
         unshot: &board_unshot,
     };
     let platform = pair.name.platform();
     let matched = |shot: &'_ Shot| {
         compare::compare(
             platform,
-            &pair.board.elements,
+            &pair.board.list.elements,
             &shot.list.elements,
-            Slots::new(&pair.board.slots, pair.board.size),
-            pair.board.states_selection,
+            Slots::new(&pair.board.list.slots, pair.board.list.size),
+            pair.board.list.states_selection,
         )
         .pairs
     };
@@ -699,7 +682,7 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
     compare::since_base(
         platform,
         &board,
-        pair.board.window.as_ref(),
+        pair.board.list.window.as_ref(),
         &compare::Matched {
             side: side(shot),
             pairs: matched(shot),

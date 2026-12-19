@@ -61,10 +61,12 @@ fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
     let pair = verify::compare_pair(
         &name,
         Drawn {
-            list: board_list,
+            board: verify::Board {
+                list: board_list,
+                png: pictures.join("board.png"),
+                hash: "b0a2".to_string(),
+            },
             picture: Picture::decode(&png).unwrap(),
-            png: pictures.join("board.png"),
-            hash: "b0a2".to_string(),
         },
         &Shot {
             list: shot_list,

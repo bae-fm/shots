@@ -468,7 +468,7 @@ fn records(checked: &[Checked]) -> Vec<Record> {
     for pair in checked {
         let scene = pair.name.to_string();
         let component = |entry: Option<&Entry>| {
-            entry.and_then(|entry| pair.board.elements[entry.index].component.clone())
+            entry.and_then(|entry| pair.board.list.elements[entry.index].component.clone())
         };
         for finding in &pair.analysis.findings {
             findings.push(Record {
@@ -509,7 +509,7 @@ struct Rechecked<'a> {
     capture_version: &'a str,
     commit: &'a str,
     scenes: Vec<String>,
-    /// The hash of each pair's board, by scene (`Checked::board_hash`): runs
+    /// The hash of each pair's board, by scene (`Board::hash`): runs
     /// of one scene with the same hash drew the same board.
     boards: BTreeMap<String, String>,
     /// The elements each pair compared, by scene.
@@ -591,7 +591,7 @@ fn compared<'a>(
         scenes: checked.iter().map(|pair| pair.name.to_string()).collect(),
         boards: checked
             .iter()
-            .map(|pair| (pair.name.to_string(), pair.board_hash.clone()))
+            .map(|pair| (pair.name.to_string(), pair.board.hash.clone()))
             .collect(),
         seen: checked
             .iter()
@@ -639,7 +639,7 @@ pub(crate) fn text(
             .iter()
             .map(|pair| {
                 let sizes = Sizes {
-                    board: pair.board.size,
+                    board: pair.board.list.size,
                     shot: pair.shot.size,
                 };
                 (pair.name.to_string(), sizes)

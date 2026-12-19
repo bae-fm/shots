@@ -275,10 +275,12 @@ fn a_staged_page_waits_for_its_ready_selector_runs_a_click_and_compares_with_its
     let pair = verify::compare_pair(
         &name(),
         Drawn {
-            list,
+            board: verify::Board {
+                list,
+                png: PathBuf::new(),
+                hash: String::new(),
+            },
             picture: Picture::decode(&rendered.png).unwrap(),
-            png: PathBuf::new(),
-            hash: String::new(),
         },
         &shot,
         out.join(name().file_name("png")),

@@ -297,13 +297,15 @@ fn a_run_records_the_elements_as_the_comparison_read_them() {
     let pair = compare_pair(
         &scene,
         Drawn {
-            list: list(vec![
-                element(Role::Field, Some("Name"), None),
-                element(Role::Text, Some("Required"), None),
-            ]),
+            board: Board {
+                list: list(vec![
+                    element(Role::Field, Some("Name"), None),
+                    element(Role::Text, Some("Required"), None),
+                ]),
+                png: PathBuf::new(),
+                hash: String::new(),
+            },
             picture: window_picture(1, 0, [0, 0, 0, 0], false),
-            png: PathBuf::new(),
-            hash: String::new(),
         },
         &Shot {
             list: list(vec![element(Role::Field, Some("Name Required"), None)]),
@@ -454,10 +456,12 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
     let list = crate::shots::ElementList::parse(crate::shots::tests::LIST).unwrap();
     Checked {
         name: name("mac.welcome.a"),
-        board: list.clone(),
+        board: Board {
+            list: list.clone(),
+            png: PathBuf::new(),
+            hash: String::new(),
+        },
         shot: list,
-        board_png: PathBuf::new(),
-        board_hash: String::new(),
         shot_png: PathBuf::new(),
         analysis: crate::verify::Analysis {
             seen: crate::shots::tests::list_seen(),
@@ -786,10 +790,12 @@ fn blocks_pair(dir: &std::path::Path, board: Screen, hash: &str, shot: Screen) -
     let pair = compare_pair(
         &name("mac.welcome.a"),
         Drawn {
-            list: cells_list(board.1),
+            board: Board {
+                list: cells_list(board.1),
+                png: board_png,
+                hash: hash.to_string(),
+            },
             picture: board.0,
-            png: board_png,
-            hash: hash.to_string(),
         },
         &shot,
         dir.join("shot.png"),
@@ -890,7 +896,7 @@ fn a_cached_region_at_the_board_edge_has_no_pixels() {
     cells[0] = (4, 3);
     let error = pair
         .analysis
-        .validate(&pair.name, &pair.board, &pair.board_png, &pair.shot)
+        .validate(&pair.name, &pair.board.list, &pair.board.png, &pair.shot)
         .unwrap_err();
     assert!(error.contains("outside its board"), "{error}");
 }
@@ -1063,10 +1069,12 @@ fn warnings_with_material(materials: Vec<crate::shots::Bounds>) -> Vec<Warning> 
     compare_pair(
         &name("ios.welcome.a"),
         Drawn {
-            list: cells_list(&board),
+            board: Board {
+                list: cells_list(&board),
+                png: "board.png".into(),
+                hash: "board".to_string(),
+            },
             picture: marks_picture(GREY, WHITE, &board),
-            png: "board.png".into(),
-            hash: "board".to_string(),
         },
         &shot,
         "shot.png".into(),
