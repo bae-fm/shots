@@ -78,13 +78,6 @@ impl Rect {
             },
         )
     }
-
-    fn meets(&self, other: &Self) -> bool {
-        self.left < other.right
-            && other.left < self.right
-            && self.top < other.bottom
-            && other.top < self.bottom
-    }
 }
 
 /// Whether <element> is a progress indicator with no value, a spinner or a
@@ -200,27 +193,40 @@ impl<'a> Inked<'a> {
         Ok(rows.iter().map(|line| line.points(scale)).collect())
     }
 
-    /// The colours of the shown pixels of <area>, row by row: the pixels of
-    /// the area cut to the picture, with the hidden areas left out. An error
-    /// when the area covers no pixel of the picture or hides every pixel.
+    /// The colours of the shown pixels of <area>, row by row
+    /// ([`Inked::shown_pixels`]).
     pub(crate) fn shown(&self, area: Bounds) -> Result<Vec<Rgb>, Unmeasured> {
+        let (_, pixels) = self.shown_pixels(area)?;
+        Ok(pixels.into_iter().map(|(_, _, colour)| colour).collect())
+    }
+
+    /// Whether no hidden area holds the pixel at (`x`, `y`).
+    fn is_shown(&self, x: i64, y: i64) -> bool {
+        !self.hidden.iter().any(|h| h.holds(x, y))
+    }
+
+    /// The pixels of <area> cut to the picture, as that rectangle, and each of
+    /// them that no hidden area holds, row by row, with its colour. An error
+    /// when the area covers no pixel of the picture or hides every pixel.
+    fn shown_pixels(&self, area: Bounds) -> Result<(Rect, Vec<(i64, i64, Rgb)>), Unmeasured> {
         let picture = self.side.picture;
         let rect = Rect::of(picture, self.side.scale, area);
         if rect.is_empty() {
             return Err(Unmeasured::NoPixels);
         }
-        let hidden: Vec<&Rect> = self.hidden.iter().filter(|h| h.meets(&rect)).collect();
-        let colours: Vec<Rgb> = (rect.top..rect.bottom)
+        let pixels: Vec<(i64, i64, Rgb)> = (rect.top..rect.bottom)
             .flat_map(|y| (rect.left..rect.right).map(move |x| (x, y)))
-            .filter(|(x, y)| !hidden.iter().any(|h| h.holds(*x, *y)))
+            .filter(|(x, y)| self.is_shown(*x, *y))
             .map(|(x, y)| {
-                pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel")
+                let colour =
+                    pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel");
+                (x, y, colour)
             })
             .collect();
-        if colours.is_empty() {
+        if pixels.is_empty() {
             return Err(Unmeasured::AreaHidden);
         }
-        Ok(colours)
+        Ok((rect, pixels))
     }
 
     /// Calls <visit> with each shown pixel of <area>, row by row, that is not
@@ -234,21 +240,16 @@ impl<'a> Inked<'a> {
         mut visit: impl FnMut(i64, i64, Contrast),
     ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
-        let rect = Rect::of(picture, self.side.scale, area);
-        if rect.is_empty() {
-            return Err(Unmeasured::NoPixels);
-        }
+        let (rect, pixels) = self.shown_pixels(area)?;
         let ring = Rect {
             left: (rect.left - 1).max(0),
             top: (rect.top - 1).max(0),
             right: (rect.right + 1).min(i64::from(picture.width)),
             bottom: (rect.bottom + 1).min(i64::from(picture.height)),
         };
-        let hidden: Vec<&Rect> = self.hidden.iter().filter(|h| h.meets(&ring)).collect();
-        let shown = |x: i64, y: i64| !hidden.iter().any(|h| h.holds(x, y));
         let mut counts: HashMap<Rgb, usize> = HashMap::new();
         let mut count = |x: i64, y: i64| {
-            if shown(x, y)
+            if self.is_shown(x, y)
                 && let Some(colour) = pixel(picture, x, y)
             {
                 *counts.entry(colour).or_default() += 1;
@@ -266,34 +267,19 @@ impl<'a> Inked<'a> {
         // Most of an area is its background, and a drawing has few colours,
         // so each colour is judged once.
         let mut judged: HashMap<Rgb, Contrast> = HashMap::new();
-        let mut contrast = |colour: Rgb| {
-            if colour == background {
-                return Contrast::Background;
-            }
-            *judged
-                .entry(colour)
-                .or_insert_with(|| Contrast::of(centre, colour))
-        };
-        let mut any_shown = false;
-        for y in rect.top..rect.bottom {
-            for x in rect.left..rect.right {
-                if !shown(x, y) {
-                    continue;
-                }
-                any_shown = true;
-                let contrast = contrast(
-                    pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel"),
-                );
-                if contrast != Contrast::Background {
-                    visit(x, y, contrast);
-                }
+        for (x, y, colour) in pixels {
+            let contrast = if colour == background {
+                Contrast::Background
+            } else {
+                *judged
+                    .entry(colour)
+                    .or_insert_with(|| Contrast::of(centre, colour))
+            };
+            if contrast != Contrast::Background {
+                visit(x, y, contrast);
             }
         }
-        if any_shown {
-            Ok(())
-        } else {
-            Err(Unmeasured::AreaHidden)
-        }
+        Ok(())
     }
 }
 
