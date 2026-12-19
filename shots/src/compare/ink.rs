@@ -33,6 +33,20 @@ impl Rect {
         }
     }
 
+    /// The pixels of <area>, in points, in <picture>, which is <scale> pixels
+    /// to the point, that the area covers any part of, cut to the picture.
+    pub(super) fn covered_by(picture: &Picture, scale: f64, area: Bounds) -> Self {
+        let at = |points: f64, round: fn(f64) -> f64, last: u32| {
+            (round(points * scale) as i64).clamp(0, i64::from(last))
+        };
+        Self {
+            left: at(area.x, f64::floor, picture.width),
+            top: at(area.y, f64::floor, picture.height),
+            right: at(area.x + area.width, f64::ceil, picture.width),
+            bottom: at(area.y + area.height, f64::ceil, picture.height),
+        }
+    }
+
     /// The rectangle in points of a picture that is <scale> pixels to the
     /// point.
     pub(super) fn points(&self, scale: f64) -> Bounds {
@@ -130,7 +144,8 @@ impl fmt::Display for Unmeasured {
 /// One side's picture, as the ink measure reads it.
 pub(crate) struct Inked<'a> {
     pub(crate) side: &'a Side<'a>,
-    /// The pixels the measure leaves out.
+    /// The pixels the measure leaves out: each that a hidden area covers any
+    /// part of, since its colour blends in what the area hides.
     hidden: Vec<Rect>,
 }
 
@@ -147,7 +162,7 @@ impl<'a> Inked<'a> {
     fn new(side: &'a Side<'a>, hidden: &[Bounds]) -> Self {
         let hidden = hidden
             .iter()
-            .map(|area| Rect::of(side.picture, side.scale, *area))
+            .map(|area| Rect::covered_by(side.picture, side.scale, *area))
             .filter(|rect| !rect.is_empty())
             .collect();
         Self { side, hidden }

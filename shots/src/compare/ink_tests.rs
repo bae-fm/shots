@@ -182,6 +182,29 @@ fn a_hidden_area_is_left_out_of_the_ink_and_the_background() {
 }
 
 #[test]
+fn a_hidden_area_hides_each_pixel_it_covers_part_of() {
+    // The hidden area ends a fifth of a pixel into the column at 49.5 pt,
+    // where the other side's drawing at the area's edge lands.
+    let picture = painted(
+        100.0,
+        60.0,
+        2.0,
+        &[
+            (at(10.0, 10.0, 10.0, 10.0), WHITE),
+            (at(49.5, 10.0, 0.5, 10.0), WHITE),
+        ],
+    );
+    assert_eq!(
+        ink_of(
+            &picture,
+            at(5.0, 5.0, 50.0, 20.0),
+            &[at(35.0, 5.0, 14.6, 20.0)]
+        ),
+        Ok(Some(solid(at(10.0, 10.0, 10.0, 10.0))))
+    );
+}
+
+#[test]
 fn a_side_hides_what_the_other_does_not_draw_and_its_spinners() {
     let mut spinner = element(Role::Progress, Some("Loading"), None);
     spinner.bounds = at(40.0, 10.0, 10.0, 10.0);
