@@ -91,7 +91,13 @@ struct AccessibilityTree: Sendable {
     @MainActor
     static func read(of window: NSWindow, subject: String) throws -> Self {
         let listed = try listedWindow(window, subject: subject)
-        var reader = Reader(origin: listed.origin, subject: subject)
+        let typing = TypingField.mark(in: window)
+        defer { typing?.unmark() }
+        var reader = Reader(
+            origin: listed.origin,
+            subject: subject,
+            typingField: typing?.token
+        )
         try reader.add(heldBy: listed.element)
         return Self(nodes: reader.nodes)
     }
@@ -114,7 +120,13 @@ struct AccessibilityTree: Sendable {
         named matches: (String) -> Bool
     ) throws -> Node? {
         let listed = try listedWindow(window, subject: subject)
-        var reader = Reader(origin: listed.origin, subject: subject)
+        let typing = TypingField.mark(in: window)
+        defer { typing?.unmark() }
+        var reader = Reader(
+            origin: listed.origin,
+            subject: subject,
+            typingField: typing?.token
+        )
         return try reader.control(
             heldBy: listed.element,
             role: role,
@@ -126,6 +138,10 @@ struct AccessibilityTree: Sendable {
         let origin: CGPoint
         /// What the tree is read for, which an error names.
         let subject: String
+        /// The identifier of the field that takes the keys typed in the
+        /// window drawn as key (`TypingField`), which the read lists as
+        /// focused.
+        let typingField: String?
         var nodes: [Node] = []
 
         /// Lists the elements `top` holds, at any depth.
@@ -322,7 +338,7 @@ struct AccessibilityTree: Sendable {
                 height: frame.height,
                 enabled: try Self.enabled(element),
                 selected: try Self.bool(element, kAXSelectedAttribute),
-                focused: try Self.bool(element, kAXFocusedAttribute),
+                focused: try focused(element, role: role),
                 selection: Self.textFieldRoles.contains(role)
                     ? try Self.string(element, kAXSelectedTextAttribute) : nil,
                 style: try Self.style(
@@ -335,6 +351,20 @@ struct AccessibilityTree: Sendable {
                     try Self.wordsBox(of: element, words: words)
                     .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
             )
+        }
+
+        /// Whether `element` holds the keyboard focus: the accessibility API
+        /// says so of a field only in the key window, and the read says so
+        /// of the field that takes the keys typed in the window drawn as key.
+        private func focused(
+            _ element: AXUIElement,
+            role: String
+        ) throws -> Bool? {
+            let reported = try Self.bool(element, kAXFocusedAttribute)
+            guard let typingField, Self.textFieldRoles.contains(role),
+                try Self.string(element, kAXIdentifierAttribute) == typingField
+            else { return reported }
+            return true
         }
 
         /// The roles of the fields a person types text into, which can hold a
