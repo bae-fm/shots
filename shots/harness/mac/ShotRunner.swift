@@ -54,8 +54,8 @@ enum ShotRunner {
         // The person's clicks and scrolls would reach a scene's window.
         let personInput = try PersonInputDrop()
         defer { personInput.stop() }
-        // The window server would take the key look of a window the harness
-        // draws as key.
+        // The window server would take the key or main look of a window the
+        // harness draws as key or main.
         let keyLoss = try KeyLossDrop()
         defer { keyLoss.stop() }
         let boardSizes = try ShotBoardSizes(request.boardSizes)

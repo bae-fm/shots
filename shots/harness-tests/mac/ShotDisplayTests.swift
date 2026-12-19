@@ -249,6 +249,14 @@ private struct AlertOverSheetDressing: ShotDressing {
     func undress() { alert.takeDown() }
 }
 
+/// Whether the event a test posts after others has reached the app, which
+/// handles the events it is posted in order.
+@MainActor
+@Observable
+private final class EventArrival {
+    var arrived = false
+}
+
 /// The view a test's sheet holds, which the test keeps past the scene.
 @MainActor
 private final class HeldView {
@@ -619,6 +627,69 @@ struct ShotDisplayTests {
         #expect(
             capture.elements.elements.contains { $0.label == "Alert words" }
         )
+    }
+
+    /// The window server sends the AppKit-defined event of subtype 23 to a
+    /// window that AppKit draws as main while the app is not active, as
+    /// when another app's turn in the Mac's foreground ends, and AppKit
+    /// would take the window's main look as it handles the event: a window
+    /// the harness draws as main keeps that look.
+    @Test
+    func aWindowDrawnAsMainKeepsItsLookThroughTheWindowServersMainChange()
+        async throws
+    {
+        try await ShotRenderer.leaveKeyFocus(
+            .launch,
+            returningTo: ShotRenderer.finder,
+            by: ContinuousClock.now.advanced(by: HangGuard.duration)
+        )
+        let window = NSWindow(
+            contentRect: try ShotDisplay.leased().visibleFrame()
+                .insetBy(dx: 400, dy: 300),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        let keyLoss = try KeyLossDrop()
+        defer { keyLoss.stop() }
+        try KeyAppearance.give(.main, to: window, from: [], scene: "test")
+        let arrival = EventArrival()
+        let marker = try EventDrop(
+            matching: .applicationDefined,
+            to: "mark that AppKit handled the events posted before it",
+            drops: { _ in
+                MainActor.assumeIsolated { arrival.arrived = true }
+                return true
+            }
+        )
+        defer { marker.stop() }
+        for (type, subtype) in [
+            (NSEvent.EventType.appKitDefined, Int16(23)),
+            (.applicationDefined, 0),
+        ] {
+            NSApplication.shared.postEvent(
+                try #require(
+                    NSEvent.otherEvent(
+                        with: type,
+                        location: .zero,
+                        modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber,
+                        context: nil,
+                        subtype: subtype,
+                        data1: 0,
+                        data2: 0
+                    )
+                ),
+                atStart: false
+            )
+        }
+        try await Wait.until { arrival.arrived }
+        #expect(KeyAppearance.shows(.main, window))
     }
 
     /// A sheet's content leaves its window as the scene is torn down: work
