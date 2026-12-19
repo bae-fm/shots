@@ -1,6 +1,6 @@
 use super::*;
 use crate::compare::caret::tests::{PINK, field as caret_field};
-use crate::compare::ink::tests::{at, painted};
+use crate::compare::ink::tests::{FILL, at, painted};
 use crate::compare::normalize::tests::element;
 use crate::shots::Role;
 
@@ -906,4 +906,132 @@ fn a_progress_bar_with_a_value_is_compared_as_a_picture() {
             .any(|r| r.bounds.x >= 272.0 && r.bounds.x < 304.0),
         "{found:?}"
     );
+}
+
+/// A 64 by 64 pt picture of the grey with a divider 1 pt thick across it at
+/// y 42, drawn in <divider>.
+fn divided(divider: [u8; 3]) -> Picture {
+    painted(
+        64.0,
+        64.0,
+        2.0,
+        &[(
+            Bounds {
+                x: 0.0,
+                y: 42.0,
+                width: 64.0,
+                height: 1.0,
+            },
+            divider,
+        )],
+    )
+}
+
+#[test]
+fn a_divider_in_another_colour_marks_a_region_along_it() {
+    // mac.component.find-online.nothing-found-an-answer: #30303B on the
+    // board, #6A6A7A in the shot, ΔE 20.1, a cell mean of 1.26.
+    let (board, shot) = (divided([0x30, 0x30, 0x3B]), divided([0x6A, 0x6A, 0x7A]));
+    let found = regions(
+        &side(&[], &board, 2.0),
+        &side(&[], &shot, 2.0),
+        &IN_PLACE,
+        None,
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].bounds.y, 32.0, "{found:?}");
+    assert_eq!(found[0].bounds.width, 64.0, "{found:?}");
+}
+
+#[test]
+fn a_divider_the_shot_does_not_draw_marks_a_region() {
+    let board = divided([0x6A, 0x6A, 0x7A]);
+    let shot = painted(64.0, 64.0, 2.0, &[]);
+    let found = regions(
+        &side(&[], &board, 2.0),
+        &side(&[], &shot, 2.0),
+        &IN_PLACE,
+        None,
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn rows_that_differ_as_much_as_the_rows_around_them_mark_no_region() {
+    // A picture two renderers scale: every other row of points differs by
+    // ΔE 5 and the rest not at all, so each such row passes the tolerance and
+    // stands out from the cell's other points by half of that.
+    let stripes: Vec<(Bounds, [u8; 3])> = (0..32)
+        .map(|row| {
+            (
+                Bounds {
+                    x: 0.0,
+                    y: f64::from(row) * 2.0,
+                    width: 64.0,
+                    height: 1.0,
+                },
+                FILL,
+            )
+        })
+        .collect();
+    let (board, shot) = (
+        painted(64.0, 64.0, 2.0, &[]),
+        painted(64.0, 64.0, 2.0, &stripes),
+    );
+    let found = regions(
+        &side(&[], &board, 2.0),
+        &side(&[], &shot, 2.0),
+        &IN_PLACE,
+        None,
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A 64 by 64 pt picture with a divider 1 pt thick across it at <y>.
+fn divider_at(y: f64) -> Picture {
+    painted(
+        64.0,
+        64.0,
+        2.0,
+        &[(
+            Bounds {
+                x: 0.0,
+                y,
+                width: 64.0,
+                height: 1.0,
+            },
+            [0x6A, 0x6A, 0x7A],
+        )],
+    )
+}
+
+/// The regions of a board that draws a divider at y 42 and a shot that
+/// draws it at <y>.
+fn divider_regions(y: f64) -> Vec<Region> {
+    regions(
+        &side(&[], &divider_at(42.0), 2.0),
+        &side(&[], &divider_at(y), 2.0),
+        &IN_PLACE,
+        None,
+    )
+}
+
+#[test]
+fn a_divider_drawn_one_pixel_lower_marks_no_region() {
+    let found = divider_regions(42.5);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_divider_drawn_one_point_lower_marks_no_region() {
+    // mac.settings.add-device.ended: the sheet's bottom edge 1 pt higher,
+    // within the drawn-edge tolerance that the element checks allow.
+    let found = divider_regions(43.0);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_divider_drawn_three_points_lower_marks_a_region() {
+    let found = divider_regions(45.0);
+    assert!(!found.is_empty(), "{found:?}");
 }

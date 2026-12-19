@@ -376,6 +376,33 @@ fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Pict
     )
 }
 
+#[test]
+fn a_window_rim_drawn_in_another_colour_marks_no_region() {
+    // mac.import.lightbox: the board draws the window's 1 pt rim in
+    // (29, 29, 30) and the shot in (7, 7, 9); the system draws the rim.
+    let rimmed = |outside: [u8; 4], rim: [u8; 4]| {
+        let mut picture = window_picture(2, 16, outside, false);
+        let width = picture.width;
+        for y in 0..width {
+            for x in 0..width {
+                let inside = x.min(width - 1 - x) + y.min(width - 1 - y) >= 32;
+                let edge = x < 2 || y < 2 || x >= width - 2 || y >= width - 2;
+                if inside && edge {
+                    let at = ((y * width + x) * 4) as usize;
+                    picture.pixels[at..at + 4].copy_from_slice(&rim);
+                }
+            }
+        }
+        picture
+    };
+    let pair = compare_window(
+        "mac.welcome.a",
+        rimmed([34, 34, 48, 255], [80, 80, 86, 255]),
+        rimmed([0, 0, 0, 0], [40, 40, 40, 255]),
+    );
+    assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
+}
+
 /// A flat 64 pt picture with four diagonal cuts and an optional white mark.
 fn window_picture(scale: u32, cut: u32, outside: [u8; 4], mark: bool) -> Picture {
     let width = 64 * scale;

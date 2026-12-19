@@ -10,7 +10,7 @@ use super::geometry::Move;
 use super::ink::hidden;
 use super::normalize::entries;
 use super::window::Window;
-use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
+use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Element, Picture, Role};
 use serde::{Deserialize, Serialize};
 
@@ -222,23 +222,6 @@ fn pixels_at(
     Some([at(board.scale, point), at(shot.scale, there)])
 }
 
-/// The colours of the two pictures at the point (`px`, `py`) of the board's
-/// frame, as the picture comparison reads them: none where either picture
-/// has no pixel or the window leaves the point out.
-fn colours_at(
-    board: &Side,
-    shot: &Side,
-    placement: Placement,
-    window: Option<&Window>,
-    point: (f64, f64),
-) -> Option<(Rgb, Rgb)> {
-    colours_of(
-        board,
-        shot,
-        pixels_at(board, shot, placement, window, point)?,
-    )
-}
-
 /// The colours of the two pictures at the pixels `pixels_at` gives, when both
 /// pictures have them.
 fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb, Rgb)> {
@@ -251,12 +234,16 @@ fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb
 /// How far each channel of `colour` lies outside the range of that channel
 /// over the pixels within <reach> pixels of (`x`, `y`) in `picture`, leaving
 /// out positions past its edge.
-fn outside_neighbourhood(
-    picture: &Picture,
-    (x, y): (i64, i64),
-    reach: i64,
-    colour: Rgb,
-) -> [u8; 3] {
+fn outside_neighbourhood(picture: &Picture, at: (i64, i64), reach: i64, colour: Rgb) -> [u8; 3] {
+    let nearest = nearest_in_neighbourhood(picture, at, reach, colour);
+    std::array::from_fn(|channel| colour[channel].abs_diff(nearest[channel]))
+}
+
+/// `colour` with each channel brought inside the range of that channel over
+/// the pixels within <reach> pixels of (`x`, `y`) in `picture`, leaving out
+/// positions past its edge: the nearest colour that the neighbourhood's
+/// channels hold.
+fn nearest_in_neighbourhood(picture: &Picture, (x, y): (i64, i64), reach: i64, colour: Rgb) -> Rgb {
     let mut low = [u8::MAX; 3];
     let mut high = [u8::MIN; 3];
     for ny in y - reach..=y + reach {
@@ -270,15 +257,56 @@ fn outside_neighbourhood(
         }
     }
     std::array::from_fn(|channel| {
-        colour[channel]
-            .saturating_sub(high[channel])
-            .max(low[channel].saturating_sub(colour[channel]))
+        if low[channel] > high[channel] {
+            colour[channel]
+        } else {
+            colour[channel].clamp(low[channel], high[channel])
+        }
     })
 }
 
-/// The mean difference of the two pictures over the cell at (`x`, `y`) of the
+/// How far the colours <a> of the board's pixel <at> and <b> of the shot's
+/// pixel <there> lie from what the other picture draws within the drawn-edge
+/// tolerance ([`INK_TOLERANCE`]) of its own: the larger difference of each
+/// colour from the nearest colour that the other's neighbourhood holds
+/// ([`nearest_in_neighbourhood`]). An edge that two renderers set within the
+/// tolerance of each other, as the element checks allow, differs by none of
+/// it.
+fn unheld(board: &Side, shot: &Side, [at, there]: [(i64, i64); 2], (a, b): (Rgb, Rgb)) -> f64 {
+    let from = |colour: Rgb, other: &Side, near: (i64, i64)| {
+        let reach = (INK_TOLERANCE * other.scale).round() as i64;
+        delta_e(
+            Lab::of(colour),
+            Lab::of(nearest_in_neighbourhood(other.picture, near, reach, colour)),
+        )
+    };
+    from(a, shot, there).max(from(b, board, at))
+}
+
+/// One row or column of a cell's points: the sum of their differences, how
+/// many the pictures draw, and how many of those differ past the tolerance.
+#[derive(Debug, Clone, Copy, Default)]
+struct Line {
+    sum: f64,
+    points: u32,
+    differing: u32,
+}
+
+/// How much the two pictures differ over the cell at (`x`, `y`) of the
 /// board's frame, sampled every point; the shot draws each point where
-/// `placement` puts it.
+/// `placement` puts it. It is the larger of the mean difference over the cell
+/// and how far the mean difference along any one row or column of its points
+/// that the pictures draw at least half of, and that differs past the
+/// tolerance at three of each four of those points, passes the mean over the
+/// cell's other points: a line 1 pt thick, such as a divider or a border in another
+/// colour, covers a sixteenth of the cell, and its difference would vanish in
+/// the cell's mean. A row or column reads each point's difference from what
+/// the other picture draws within the drawn-edge tolerance of it
+/// ([`unheld`]), so an edge that two renderers set that close makes no line, and a row of a picture
+/// that they scale differs at scattered points and about as much as the rows
+/// around it, so it stands out from none. In a window, the frame's outermost
+/// row and column of points make no line: the system draws the window's rim
+/// there.
 fn cell_delta(
     board: &Side,
     shot: &Side,
@@ -287,18 +315,63 @@ fn cell_delta(
     y: f64,
     window: Option<&Window>,
 ) -> Option<f64> {
-    let (mut total, mut count) = (0.0, 0);
-    let steps = REGION_CELL as i64;
+    let steps = REGION_CELL as usize;
+    let (last_column, last_row) = (
+        f64::from(board.picture.width) / board.scale - 1.0,
+        f64::from(board.picture.height) / board.scale - 1.0,
+    );
+    let rim = |at: f64, last: f64| window.is_some() && (at < 1.0 || at >= last);
+    let (mut total, mut count) = (0.0, 0_u32);
+    let (mut held_total, mut rows, mut columns) = (
+        0.0,
+        vec![Line::default(); steps],
+        vec![Line::default(); steps],
+    );
     for dy in 0..steps {
         for dx in 0..steps {
             let point = (x + dx as f64 + 0.5, y + dy as f64 + 0.5);
-            if let Some((a, b)) = colours_at(board, shot, placement, window, point) {
-                total += delta_e(Lab::of(a), Lab::of(b));
-                count += 1;
+            let Some(pixels) = pixels_at(board, shot, placement, window, point) else {
+                continue;
+            };
+            let Some(colours) = colours_of(board, shot, pixels) else {
+                continue;
+            };
+            let delta = delta_e(Lab::of(colours.0), Lab::of(colours.1));
+            let unheld = if delta == 0.0 {
+                0.0
+            } else {
+                unheld(board, shot, pixels, colours)
+            };
+            total += delta;
+            held_total += unheld;
+            count += 1;
+            let (at_x, at_y) = (x + dx as f64, y + dy as f64);
+            let lines = [
+                (!rim(at_y, last_row)).then_some(&mut rows[dy]),
+                (!rim(at_x, last_column)).then_some(&mut columns[dx]),
+            ];
+            for line in lines.into_iter().flatten() {
+                line.sum += unheld;
+                line.points += 1;
+                line.differing += u32::from(unheld > DELTA_E_TOLERANCE);
             }
         }
     }
-    (count > 0).then(|| total / f64::from(count))
+    let line_excess = rows
+        .iter()
+        .chain(&columns)
+        .filter(|line| line.points as usize * 2 >= steps && line.differing * 4 >= line.points * 3)
+        .map(|line| {
+            let rest = count - line.points;
+            let rest_mean = if rest == 0 {
+                0.0
+            } else {
+                (held_total - line.sum) / f64::from(rest)
+            };
+            line.sum / f64::from(line.points) - rest_mean
+        })
+        .fold(0.0, f64::max);
+    (count > 0).then(|| (total / f64::from(count)).max(line_excess))
 }
 
 /// How two pictures differ at a pixel of each, in each channel: the larger of
