@@ -98,10 +98,11 @@ enum ShotRenderer {
             CATransaction.flush()
         }
         // Before the scene's view is up: the app that the key focus goes back
-        // to when the scene's own code takes it outside a turn.
+        // to when the scene's own code takes it outside a turn. That app can
+        // be another test host in the middle of its turn.
         let frontBeforeScene = keyFocusReturnApp(
             front: NSWorkspace.shared.frontmostApplication,
-            excluding: foreground.testHostBundleIdentifiers
+            excluding: []
         )
         if let windowScene {
             try place(window, on: windowScene.display, scene: scene)

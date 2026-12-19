@@ -677,6 +677,39 @@ struct ShotDisplayTests {
         #expect(!NSApplication.shared.isActive)
     }
 
+    /// Outside a turn, the app in front can be another test host in the
+    /// middle of its own turn: a scene that activates the app hands the key
+    /// focus back to that host.
+    @Test
+    func aSceneThatTakesTheKeyFocusGivesItBackToATestHostInFront()
+        async throws
+    {
+        let display = try ShotDisplay.leased()
+        let front = try #require(NSWorkspace.shared.frontmostApplication)
+        let activation = Activation()
+        let scene = ShotScene(
+            id: "a scene that activates the app over a test host",
+            size: CGSize(width: 400, height: 200),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear,
+                isDrawn: { _ in activation.activateOnce() }
+            )
+        }
+        _ = try await ShotRenderer.render(
+            scene,
+            in: PlainLook(),
+            boardSizes: ShotBoardSizes(""),
+            on: display,
+            foreground: CountedForeground(
+                turns: TurnCount(),
+                testHostBundleIdentifiers: [front.bundleIdentifier ?? ""]
+            )
+        )
+        #expect(NSWorkspace.shared.frontmostApplication == front)
+    }
+
     /// An app's alert makes its panel key as it comes up, which makes the
     /// app active while the app in front stays in front: the scene takes no
     /// turn, and the key focus goes back to the app in front.
@@ -1185,7 +1218,7 @@ private final class TurnCount {
 /// `UnsharedForeground`, counting its turns.
 private struct CountedForeground: ShotForeground {
     let turns: TurnCount
-    let testHostBundleIdentifiers: Set<String> = []
+    var testHostBundleIdentifiers: Set<String> = []
 
     func inTurn<Result>(
         _ body: @MainActor () async throws -> Result

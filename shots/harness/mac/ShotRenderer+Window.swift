@@ -257,16 +257,19 @@ extension ShotRenderer {
             .contains(where: drawsInUseOnlyWithKeyFocus)
     }
 
-    /// The app a turn that begins with `front` in front gives the key focus
-    /// back to: `front`, unless there is none or it is this app or one of
-    /// `testHosts`, and then Finder.
+    /// The app that gets the key focus back from this app once `front` was
+    /// in front: `front`, unless there is none or it is this app or one of
+    /// `refused`, and then Finder. A turn refuses the apps that host the
+    /// app's tests, since a test host in front as a turn begins is left over
+    /// from a turn that ended; outside a turn, a test host in front is in its
+    /// own turn and gets the key focus back.
     static func keyFocusReturnApp(
         front: NSRunningApplication?,
-        excluding testHosts: Set<String>
+        excluding refused: Set<String>
     ) -> NSRunningApplication? {
         if let front,
             front != NSRunningApplication.current,
-            !testHosts.contains(front.bundleIdentifier ?? "")
+            !refused.contains(front.bundleIdentifier ?? "")
         {
             return front
         }
