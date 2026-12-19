@@ -772,9 +772,8 @@ pub(crate) fn warnings(
         pairs,
     ));
     found.extend(spaces::warnings(board.elements, shot.elements, pairs));
-    found.extend(weight::warnings(board, shot, pairs));
     // The system's material takes its colours from what is behind it, which a
-    // board does not draw, so nothing inside it is compared by colour or by
+    // board does not draw, so nothing inside it is compared by colour, ink or
     // picture. <materials> are boxes of the shot.
     let outside: Vec<(Entry, Entry)> = pairs
         .iter()
@@ -786,6 +785,7 @@ pub(crate) fn warnings(
         .cloned()
         .collect();
     found.extend(colour::pairs(platform, board, shot, &outside, &moves));
+    found.extend(weight::warnings(platform, board, shot, &outside));
     found.extend(picture_size(board, shot));
     let window = window_of(platform, board, shot, window);
     if window.as_ref().is_some_and(window::Window::corners_differ) {

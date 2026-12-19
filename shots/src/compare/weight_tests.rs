@@ -1,7 +1,7 @@
 use super::*;
 use crate::compare::ink::tests::painted;
 use crate::compare::normalize::{entries, tests::element};
-use crate::shots::{Element, Picture, TextStyle};
+use crate::shots::{Cover, Element, Picture, TextStyle};
 
 /// A text 200 by 20 pt at (10, 10) whose glyphs are a bar <ink> pt² in area,
 /// in a 220 by 40 pt picture at 3 pixels a point.
@@ -48,24 +48,35 @@ fn found(board_ink: f64, shot_ink: f64, shot_weight: Option<u32>) -> Vec<String>
 
 /// The ink-weight sentences of a board text and a shot text, each with the
 /// picture that draws it.
-fn found_in(
+fn found_in(board: (&Picture, Element), shot: (&Picture, Element)) -> Vec<String> {
+    found_with_unshot(board, (shot.0, shot.1, &[]))
+}
+
+/// The ink-weight sentences as [`found_in`] gives them, where the shot's
+/// picture draws the areas <unshot> that the board's does not.
+fn found_with_unshot(
     (board_picture, board_text): (&Picture, Element),
-    (shot_picture, shot_text): (&Picture, Element),
+    (shot_picture, shot_text, unshot): (&Picture, Element, &[Bounds]),
 ) -> Vec<String> {
     let (board_list, shot_list) = ([board_text], [shot_text]);
-    let side = |elements, picture| Side {
-        elements,
-        picture,
-        scale: 3.0,
-        unshot: &[],
-    };
     let pairs = [(
         entries(&board_list)[0].clone(),
         entries(&shot_list)[0].clone(),
     )];
     warnings(
-        &side(&board_list, board_picture),
-        &side(&shot_list, shot_picture),
+        Platform::Ios,
+        &Side {
+            elements: &board_list,
+            picture: board_picture,
+            scale: 3.0,
+            unshot: &[],
+        },
+        &Side {
+            elements: &shot_list,
+            picture: shot_picture,
+            scale: 3.0,
+            unshot,
+        },
         &pairs,
     )
     .iter()
@@ -165,4 +176,50 @@ fn a_text_whose_boxes_differ_in_size_is_not_compared() {
     wide.bounds.width = 180.0;
     wide.bounds.x = 30.0;
     assert!(found_in((&drawn(1047.0), text(Some(600))), (&drawn(647.0), wide)).is_empty());
+}
+
+#[test]
+fn a_text_something_draws_over_is_not_compared() {
+    // A sheet over the board's text: its box shows the sheet's pixels.
+    let covered = Element {
+        cover: Cover::Covered,
+        ..text(Some(600))
+    };
+    assert!(found_in((&drawn(1047.0), covered), (&drawn(647.0), text(None))).is_empty());
+}
+
+#[test]
+fn an_area_the_board_does_not_draw_counts_as_no_ink() {
+    // The shot draws a bar of 300 pt² inside the text's box where the board
+    // draws nothing (a caret, a keyboard), which would make 1.13 read as 0.83.
+    let bar = Bounds {
+        x: 150.0,
+        y: 12.0,
+        width: 30.0,
+        height: 10.0,
+    };
+    let shot = painted(
+        220.0,
+        40.0,
+        3.0,
+        &[
+            (
+                Bounds {
+                    x: 20.0,
+                    y: 15.0,
+                    width: 81.4,
+                    height: 10.0,
+                },
+                [240, 240, 240],
+            ),
+            (bar, [240, 240, 240]),
+        ],
+    );
+    assert!(
+        found_with_unshot(
+            (&drawn(920.0), text(Some(600))),
+            (&shot, text(None), &[bar])
+        )
+        .is_empty()
+    );
 }

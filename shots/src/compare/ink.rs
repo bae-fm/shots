@@ -200,6 +200,29 @@ impl<'a> Inked<'a> {
         Ok(rows.iter().map(|line| line.points(scale)).collect())
     }
 
+    /// The colours of the shown pixels of <area>, row by row: the pixels of
+    /// the area cut to the picture, with the hidden areas left out. An error
+    /// when the area covers no pixel of the picture or hides every pixel.
+    pub(crate) fn shown(&self, area: Bounds) -> Result<Vec<Rgb>, Unmeasured> {
+        let picture = self.side.picture;
+        let rect = Rect::of(picture, self.side.scale, area);
+        if rect.is_empty() {
+            return Err(Unmeasured::NoPixels);
+        }
+        let hidden: Vec<&Rect> = self.hidden.iter().filter(|h| h.meets(&rect)).collect();
+        let colours: Vec<Rgb> = (rect.top..rect.bottom)
+            .flat_map(|y| (rect.left..rect.right).map(move |x| (x, y)))
+            .filter(|(x, y)| !hidden.iter().any(|h| h.holds(*x, *y)))
+            .map(|(x, y)| {
+                pixel(picture, x, y).expect("the area, cut to the picture, holds the pixel")
+            })
+            .collect();
+        if colours.is_empty() {
+            return Err(Unmeasured::AreaHidden);
+        }
+        Ok(colours)
+    }
+
     /// Calls <visit> with each shown pixel of <area>, row by row, that is not
     /// the background, and how far it is from it. The background is the
     /// colour of most of the ring of pixels just outside the area
