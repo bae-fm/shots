@@ -40,7 +40,7 @@ use crate::component_files::Listing;
 use crate::failing::WarningKind;
 use crate::shots::{Role, Size};
 use crate::verify::{Checked, Outcome};
-use boards::app_build::Apps;
+use boards::app_build::Harnesses;
 use boards::component_key::ComponentKey;
 use boards::segment::is_segment;
 use serde::{Deserialize, Serialize};
@@ -120,7 +120,7 @@ pub(crate) struct Component {
 
 impl Component {
     /// A preview may list other states than the ones the run compared.
-    pub(crate) fn problem(&self, apps: &Apps) -> Option<String> {
+    pub(crate) fn problem(&self, declared: &Harnesses) -> Option<String> {
         let Some(key) = ComponentKey::of(&self.name) else {
             return Some(format!(
                 "the checker listed an invalid component name {:?}",
@@ -128,7 +128,7 @@ impl Component {
             ));
         };
         let app = &self.platform;
-        let Some(target) = apps.get(app) else {
+        let Some(target) = declared.app(app) else {
             return Some(format!(
                 "the checker listed an unknown app {app:?} for {}",
                 self.name

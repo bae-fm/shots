@@ -235,6 +235,15 @@ impl Harnesses {
             .collect()
     }
 
+    /// The app called <name>, when a `shots-declared` line declares it,
+    /// whether or not that line's folder is right.
+    pub fn app(&self, name: &str) -> Option<&App> {
+        self.entries
+            .iter()
+            .map(|(app, _)| app)
+            .find(|app| app.name == name)
+    }
+
     pub fn folder(&self, app: &str) -> Result<Option<String>, LineError> {
         self.entries
             .iter()

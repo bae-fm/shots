@@ -117,7 +117,7 @@ impl ReportInputs {
     pub fn problem(
         &self,
         compared: &BTreeSet<&str>,
-        apps: &boards::app_build::Apps,
+        declared: &boards::app_build::Harnesses,
     ) -> Option<String> {
         if self.pairs.problems != 0 || !self.pairs.failed.is_empty() {
             return Some("the checker reported capture or comparison errors".to_string());
@@ -125,7 +125,7 @@ impl ReportInputs {
         if let Some(problem) = self
             .components
             .iter()
-            .find_map(|component| component.problem(apps))
+            .find_map(|component| component.problem(declared))
         {
             return Some(problem);
         }

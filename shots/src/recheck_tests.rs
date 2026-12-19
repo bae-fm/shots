@@ -5,9 +5,16 @@ use crate::report::{Header, write};
 use crate::shots::tests::{LIST, png};
 use crate::shots::{Picture, Shot};
 use crate::verify::Outcome;
+use boards::app_build::Harnesses;
 use std::sync::LazyLock;
 
 const SCENE: &str = "mac.component.welcome.a";
+
+/// The apps that the `shots-declared` lines of <text>, a `.shots` file,
+/// declare.
+fn declared_apps(text: &str) -> Harnesses {
+    Harnesses::read(text, &Apps::read(text).unwrap()).unwrap()
+}
 
 /// A report that `write` made of one pair whose shot lacks the board's
 /// button: the board is `LIST` and the shot's list has no "Continue".
@@ -187,6 +194,26 @@ fn a_missing_pair_file_is_named() {
 }
 
 #[test]
+fn a_component_listed_for_a_platform_with_no_declared_app_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let path = report.join(FILE);
+    let mut file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["components"] = serde_json::json!([
+        {"name":"MacWelcome","platform":"mac","rows":[SCENE]},
+    ]);
+    let report_inputs: ReportInputs = serde_json::from_value(file).unwrap();
+    let declared = declared_apps("app phone ios\nshots-declared phone ios/Shots");
+    let problem = report_inputs.problem(&BTreeSet::from([SCENE]), &declared);
+    assert!(
+        problem
+            .as_deref()
+            .is_some_and(|p| p.contains("unknown app")),
+        "{problem:?}"
+    );
+}
+
+#[test]
 fn a_staged_reference_keeps_the_compared_row_of_a_component() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
@@ -198,11 +225,13 @@ fn a_staged_reference_keeps_the_compared_row_of_a_component() {
     ]);
     let report_inputs: ReportInputs = serde_json::from_value(file.clone()).unwrap();
     let compared = BTreeSet::from([SCENE]);
-    let apps = Apps::read("app phone ios").unwrap();
-    assert_eq!(report_inputs.problem(&compared, &apps), None);
+    let declared = declared_apps(
+        "app phone ios\nshots-declared mac macos/Shots\nshots-declared phone ios/Shots",
+    );
+    assert_eq!(report_inputs.problem(&compared, &declared), None);
     assert!(
         report_inputs
-            .problem(&compared, &Apps::default())
+            .problem(&compared, &Harnesses::default())
             .unwrap()
             .contains("unknown app")
     );
