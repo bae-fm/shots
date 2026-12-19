@@ -582,63 +582,35 @@ extension ShotRenderer {
                 requiring: placement,
                 by: end
             )
+            try await drawFocus(
+                of: window,
+                shown: shown,
+                dressing: dressing,
+                active: active,
+                scene: scene,
+                requiring: placement,
+                by: end
+            )
+            logFocus(of: window, scene: scene)
+            try placement.check()
             let windowID = id(window)
             let above = (drawn + panels).map(id)
             let displayID = display.id
             let sceneID = scene.id
-            // AppKit can take the key or main look from a window while the
-            // window server captures it, and the window then draws inactive.
-            // A capture that spans such a change is taken again.
-            while true {
-                try await drawFocus(
-                    of: window,
-                    shown: shown,
-                    dressing: dressing,
-                    active: active,
-                    scene: scene,
-                    requiring: placement,
-                    by: end
-                )
-                logFocus(of: window, scene: scene)
-                try placement.check()
-                let lookChanged = OSAllocatedUnfairLock(initialState: false)
-                let listeners =
-                    active
-                    ? drawnInUse(window, dressing: dressing)
-                        .flatMap { drawnWindow in
-                            KeyAppearance.changes.map {
-                                Wait.Notice($0, of: drawnWindow)
-                                    .listen {
-                                        lookChanged.withLock { $0 = true }
-                                    }
-                            }
-                        }
-                    : []
-                defer { for listener in listeners { listener.stop() } }
-                let png = try await captureWhilePlaced(
-                    window,
-                    on: display,
-                    scene: scene
-                ) { size in
-                    try await Wait.result(by: deadline) {
-                        try await windowPNG(
-                            windowID,
-                            size: size,
-                            above: above,
-                            on: displayID,
-                            sceneId: sceneID
-                        )
-                    }
+            return try await captureWhilePlaced(
+                window,
+                on: display,
+                scene: scene
+            ) { size in
+                try await Wait.result(by: deadline) {
+                    try await windowPNG(
+                        windowID,
+                        size: size,
+                        above: above,
+                        on: displayID,
+                        sceneId: sceneID
+                    )
                 }
-                if !active
-                    || !lookChanged.withLock({ $0 })
-                        && isInUse(window, dressing: dressing)
-                {
-                    return png
-                }
-                logger.info(
-                    "scene \(scene.id) lost its in-use look during the capture; capturing it again"
-                )
             }
         }
         catch let missing as WindowNotDrawn {
