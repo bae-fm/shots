@@ -839,3 +839,71 @@ fn a_caret_the_board_alone_draws_in_an_empty_field_marks_no_region() {
     );
     assert!(found.is_empty(), "{found:?}");
 }
+
+/// A spinner with its arc at (<arc_x>, <arc_y>) in its 16 pt box at (280,
+/// 24), and a chevron at (<chevron_x>, 20), on a 412 by 56 pt picture: the
+/// library header of case `android.component.library-header.moving`.
+fn header(arc_x: f64, arc_y: f64, chevron_x: f64) -> Picture {
+    let at = |x, y, width, height| Bounds {
+        x,
+        y,
+        width,
+        height,
+    };
+    painted(
+        412.0,
+        56.0,
+        2.0,
+        &[
+            (at(arc_x, arc_y, 6.0, 6.0), WHITE),
+            (at(chevron_x, 20.0, 4.0, 8.0), WHITE),
+        ],
+    )
+}
+
+fn spinner(value: Option<&str>) -> Element {
+    Element {
+        value: value.map(str::to_string),
+        bounds: Bounds {
+            x: 280.0,
+            y: 24.0,
+            width: 16.0,
+            height: 16.0,
+        },
+        ..element(Role::Progress, Some("Loading"), None)
+    }
+}
+
+#[test]
+fn a_spinner_caught_at_another_point_of_its_turn_marks_no_region() {
+    // The arc is at the lower right on the board and the upper left in the
+    // shot; the chevron is drawn 2 pt right and still differs.
+    let (board, shot) = (header(289.0, 33.0, 130.0), header(281.0, 25.0, 132.0));
+    let elements = [spinner(None)];
+    let found = regions(
+        &side(&elements, &board, 2.0),
+        &side(&elements, &shot, 2.0),
+        &IN_PLACE,
+        None,
+    );
+    let at: Vec<(f64, f64)> = found.iter().map(|r| (r.bounds.x, r.bounds.y)).collect();
+    assert_eq!(at, [(128.0, 16.0)], "{found:?}");
+}
+
+#[test]
+fn a_progress_bar_with_a_value_is_compared_as_a_picture() {
+    let (board, shot) = (header(289.0, 33.0, 130.0), header(281.0, 25.0, 130.0));
+    let elements = [spinner(Some("40%"))];
+    let found = regions(
+        &side(&elements, &board, 2.0),
+        &side(&elements, &shot, 2.0),
+        &IN_PLACE,
+        None,
+    );
+    assert!(
+        found
+            .iter()
+            .any(|r| r.bounds.x >= 272.0 && r.bounds.x < 304.0),
+        "{found:?}"
+    );
+}

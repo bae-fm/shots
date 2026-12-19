@@ -4,10 +4,10 @@
 //! cell whose mean difference passes the tolerance is marked, and neighbouring
 //! marked cells merge into rectangles.
 
-use super::caret::carets;
 use super::colour::{Lab, Rgb, delta_e, pixel};
 use super::components::components;
 use super::geometry::Move;
+use super::ink::hidden;
 use super::normalize::entries;
 use super::window::Window;
 use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
@@ -615,10 +615,12 @@ pub(crate) fn grid((width, height): (u32, u32), scale: f64) -> (usize, usize) {
     (cells(width), cells(height))
 }
 
-/// The regions where the pictures differ outside the compared texts, the
-/// areas one side's picture alone draws and the text carets of either side
-/// ([`carets`]), each with the move of a group of elements that it differs by
-/// alone, when one does. An area that differs alone by a move within the
+/// The regions where the pictures differ outside the compared texts and the
+/// areas whose pixels say nothing of what either side draws ([`hidden`]): the
+/// areas one side's picture alone draws, the boxes of spinners and other
+/// animated progress indicators, which a picture shows at one moment of their
+/// turn, and the text carets. Each region has the move of a group of elements
+/// that it differs by alone, when one does. An area that differs alone by a move within the
 /// tolerance of a box's edge is no region, as such a move of an element is no
 /// warning.
 pub(super) fn regions(
@@ -633,10 +635,8 @@ pub(super) fn regions(
         // where the board draws its pair.
         .chain(texts(shot.elements, |_| (0.0, 0.0)))
         .chain(texts(shot.elements, |index| placement.of_shot(index)))
-        .chain(board.unshot.iter().copied())
-        .chain(shot.unshot.iter().copied())
-        .chain(carets(board))
-        .chain(carets(shot))
+        .chain(hidden(board))
+        .chain(hidden(shot))
         .collect();
     let (columns, rows) = grid((board.picture.width, board.picture.height), board.scale);
     let mut marked: Vec<Vec<Option<f64>>> = vec![vec![None; columns]; rows];
