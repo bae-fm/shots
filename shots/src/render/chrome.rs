@@ -689,11 +689,38 @@ async fn launch(
     executable: PathBuf,
     launch_deadline: Duration,
     scale: f64,
-    mut check: impl AsyncFnMut(&mut Launched) -> Result<(), ChromeError>,
+    check: impl AsyncFnMut(&mut Launched) -> Result<(), ChromeError>,
 ) -> Result<Launched, ChromeError> {
+    let start = || {
+        let executable = executable.clone();
+        async move { connect(&executable, launch_deadline, scale).await }
+    };
+    launch_with(start, check).await
+}
+
+/// Starts a browser with <connect> and runs <check> on it. A browser that
+/// printed no debugging address, or did not answer its version in time, gets
+/// one fresh browser in its place: on a busy build host one launch can wait
+/// out its deadline for the window server while launches beside it and after
+/// it start in seconds.
+async fn launch_with<Started>(
+    mut connect: impl FnMut() -> Started,
+    mut check: impl AsyncFnMut(&mut Launched) -> Result<(), ChromeError>,
+) -> Result<Launched, ChromeError>
+where
+    Started: Future<Output = Result<Launched, ChromeError>>,
+{
     let mut replaced = false;
     loop {
-        let mut chrome = connect(&executable, launch_deadline, scale).await?;
+        let mut chrome = match connect().await {
+            Ok(chrome) => chrome,
+            Err(error @ ChromeError::NoAddress(_)) if !replaced => {
+                crate::log::note(format_args!("{error}. Starting a fresh browser."));
+                replaced = true;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         let Err(error) = check(&mut chrome).await else {
             return Ok(chrome);
         };

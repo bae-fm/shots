@@ -238,6 +238,42 @@ async fn a_second_stalled_version_request_fails_the_draw() {
 }
 
 #[tokio::test]
+async fn a_launch_that_printed_no_address_gets_one_fresh_browser() {
+    let executable = installed(&crate::render::fixture::cache()).unwrap();
+    let mut starts = 0;
+    let replacement = launch_with(
+        || {
+            starts += 1;
+            let first = starts == 1;
+            let executable = executable.clone();
+            async move {
+                if first {
+                    return Err(ChromeError::NoAddress("no address".to_string()));
+                }
+                connect(&executable, LAUNCH_DEADLINE, 1.0).await
+            }
+        },
+        Launched::check_version,
+    )
+    .await
+    .unwrap();
+    replacement.stop().await.unwrap();
+    assert_eq!(starts, 2);
+
+    let mut starts = 0;
+    let result = launch_with(
+        || {
+            starts += 1;
+            async { Err(ChromeError::NoAddress("no address".to_string())) }
+        },
+        Launched::check_version,
+    )
+    .await;
+    assert_eq!(starts, 2);
+    assert!(matches!(result, Err(ChromeError::NoAddress(_))));
+}
+
+#[tokio::test]
 async fn a_different_version_fails_without_restarting() {
     let executable = installed(&crate::render::fixture::cache()).unwrap();
     let mut starts = 0;
