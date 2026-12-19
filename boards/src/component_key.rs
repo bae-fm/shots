@@ -43,7 +43,13 @@ impl ComponentKey {
 
     /// Whether the app's platform draws this component.
     pub fn applies_to(&self, platform: Platform) -> bool {
-        self.platform.is_none_or(|word| word == platform.word())
+        self.other_owner(platform).is_none()
+    }
+
+    /// The word of the platform that draws this component, when that is not
+    /// <platform>.
+    pub fn other_owner(&self, platform: Platform) -> Option<&'static str> {
+        self.platform.filter(|&word| word != platform.word())
     }
 
     /// The start of the names of this component's shots on the platform

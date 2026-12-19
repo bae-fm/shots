@@ -193,12 +193,12 @@ pub(crate) fn list(
         {
             let stem = file.stem;
             let why = match previews.components.iter().find(|(name, _)| *name == stem) {
-                Some((_, key)) => match key.platform {
-                    Some(owner) if owner != app.platform.word() => format!(
+                Some((_, key)) => match key.other_owner(app.platform) {
+                    Some(owner) => format!(
                         "{stem} is a component of {owner}, not of {}",
                         app.platform.word()
                     ),
-                    _ => continue,
+                    None => continue,
                 },
                 None => format!(
                     "no folder {}/{stem} holds a preview.html",
