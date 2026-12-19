@@ -279,17 +279,31 @@ struct ShotDisplayTests {
         )
     }
 
-    @Test
-    func aTurnsKeyFocusNeverGoesBackToATestHostOrThisApp() throws {
+    /// A front app that gets no key focus back.
+    enum RefusedFront: CaseIterable {
+        /// The Dock, which the test names as a test host.
+        case testHost
+        case thisApp
+        case noApp
+    }
+
+    @Test(arguments: RefusedFront.allCases)
+    func aTurnsKeyFocusNeverGoesBackToATestHostOrThisApp(
+        refused: RefusedFront
+    ) throws {
+        let front: NSRunningApplication? =
+            switch refused {
+            case .testHost: try dock
+            case .thisApp: .current
+            case .noApp: nil
+            }
         let finder = try #require(ShotRenderer.finder)
-        for front in [try dock, .current, nil] {
-            #expect(
-                ShotRenderer.keyFocusReturnApp(
-                    front: front,
-                    excluding: ["com.apple.dock"]
-                ) == finder
-            )
-        }
+        #expect(
+            ShotRenderer.keyFocusReturnApp(
+                front: front,
+                excluding: ["com.apple.dock"]
+            ) == finder
+        )
     }
 
     @Test
