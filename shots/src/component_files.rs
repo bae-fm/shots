@@ -194,7 +194,7 @@ pub(crate) fn list(
             let stem = file.stem;
             let why = match previews.components.iter().find(|(name, _)| *name == stem) {
                 Some((_, key)) => match key.platform {
-                    Some(owner) if !key.applies_to(app.platform) => format!(
+                    Some(owner) if owner != app.platform.word() => format!(
                         "{stem} is a component of {owner}, not of {}",
                         app.platform.word()
                     ),
