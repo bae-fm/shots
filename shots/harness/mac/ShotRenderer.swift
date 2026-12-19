@@ -97,6 +97,12 @@ enum ShotRenderer {
             // transaction commits, which the check for windows left up reads.
             CATransaction.flush()
         }
+        // Before the scene's view is up: the app that the key focus goes back
+        // to when the scene's own code takes it outside a turn.
+        let frontBeforeScene = keyFocusReturnApp(
+            front: NSWorkspace.shared.frontmostApplication,
+            excluding: foreground.testHostBundleIdentifiers
+        )
         if let windowScene {
             try place(window, on: windowScene.display, scene: scene)
             try show(window, inactive: windowScene.inactive, scene: scene)
@@ -195,6 +201,15 @@ enum ShotRenderer {
                 {
                     break settling
                 }
+                // The scene's own code can make one of its windows key, which
+                // makes the app active and takes the Mac's key focus from
+                // the app that held it. An active app's windows lose their
+                // key and main looks whenever another app takes a turn.
+                try await leaveKeyFocus(
+                    .capture(of: scene.id),
+                    returningTo: frontBeforeScene,
+                    by: end
+                )
                 return try await captureScene(by: end)
             }
             catch let change as WindowCapturePlacementChanged {

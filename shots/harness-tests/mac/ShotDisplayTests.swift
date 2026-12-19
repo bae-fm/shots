@@ -257,6 +257,25 @@ private final class EventArrival {
     var arrived = false
 }
 
+/// A scene's activation of the app, which it asks for once.
+@MainActor
+private final class Activation {
+    private var asked = false
+    private var done = false
+
+    /// Asks once for the app to activate, and returns whether it has
+    /// activated since.
+    func activateOnce() -> Bool {
+        let app = NSApplication.shared
+        if !asked {
+            asked = true
+            app.activate(ignoringOtherApps: true)
+        }
+        done = done || app.isActive
+        return done
+    }
+}
+
 /// The view a test's sheet holds, which the test keeps past the scene.
 @MainActor
 private final class HeldView {
@@ -627,6 +646,75 @@ struct ShotDisplayTests {
         #expect(
             capture.elements.elements.contains { $0.label == "Alert words" }
         )
+    }
+
+    /// A scene's own code can activate the app outside a turn, which brings
+    /// the app in front and takes the Mac's key focus: the scene takes no
+    /// turn and is captured once the app has handed the key focus back.
+    @Test
+    func aSceneThatTakesTheKeyFocusIsShotWithTheFocusHandedBack() async throws {
+        let display = try ShotDisplay.leased()
+        let activation = Activation()
+        let scene = ShotScene(
+            id: "a scene that activates the app",
+            size: CGSize(width: 400, height: 200),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear,
+                isDrawn: { _ in activation.activateOnce() }
+            )
+        }
+        let turns = TurnCount()
+        _ = try await ShotRenderer.render(
+            scene,
+            in: PlainLook(),
+            boardSizes: ShotBoardSizes(""),
+            on: display,
+            foreground: CountedForeground(turns: turns)
+        )
+        #expect(turns.taken == 0)
+        #expect(!NSApplication.shared.isActive)
+    }
+
+    /// An app's alert makes its panel key as it comes up, which makes the
+    /// app active while the app in front stays in front: the scene takes no
+    /// turn, and the key focus goes back to the app in front.
+    @Test
+    func aSceneWhoseAlertTakesTheKeyFocusGivesItBackToTheAppInFront()
+        async throws
+    {
+        let display = try ShotDisplay.leased()
+        let front = try #require(NSWorkspace.shared.frontmostApplication)
+        let alert = AlertOverSheet()
+        let scene = ShotScene(
+            id: "an alert that takes the key focus",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear.sheet(isPresented: .constant(true)) {
+                    Text("Sheet words").frame(width: 300, height: 120)
+                },
+                isDrawn: { host in
+                    guard let sheet = host.window?.attachedSheet else {
+                        return false
+                    }
+                    if alert.panel == nil { alert.raise(over: sheet) }
+                    return true
+                }
+            )
+        }
+        let turns = TurnCount()
+        _ = try await ShotRenderer.render(
+            scene,
+            in: AlertOverSheetLook(alert: alert),
+            boardSizes: ShotBoardSizes(""),
+            on: display,
+            foreground: CountedForeground(turns: turns)
+        )
+        #expect(turns.taken == 0)
+        #expect(NSWorkspace.shared.frontmostApplication == front)
     }
 
     /// The window server sends the AppKit-defined event of subtype 23 to a

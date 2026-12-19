@@ -6,11 +6,17 @@ enum FocusHandback {
     /// The end of the turn of the scene `of` names; `failure` is why the
     /// scene was not captured, when it was not.
     case turn(of: String, failure: (any Error)?)
+    /// The capture of the scene `of` names, which takes no turn, once the
+    /// scene's own code took the key focus, as an alert that makes its panel
+    /// key does.
+    case capture(of: String)
 
     fileprivate var moment: String {
         switch self {
         case .launch: "after its launch"
         case .turn(let id, _): "after scene \(id)'s turn"
+        case .capture(let id):
+            "after scene \(id) made one of its windows key outside a turn"
         }
     }
 
@@ -18,7 +24,7 @@ enum FocusHandback {
         switch self {
         case .turn(_, .some(let failure)):
             ". The scene had failed first: \(failure)"
-        case .launch, .turn(_, nil):
+        case .launch, .turn(_, nil), .capture:
             ""
         }
     }

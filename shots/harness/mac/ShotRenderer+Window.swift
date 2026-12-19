@@ -283,12 +283,16 @@ extension ShotRenderer {
 
     /// Makes the app inactive and returns once AppKit says it is: an active
     /// app holds the Mac's key focus, and AppKit makes a window it orders in
-    /// key. macOS activates the app as it launches, and a scene that needs
-    /// the key focus activates it during its turn. The app hands the key
+    /// key. macOS activates the app as it launches, a scene that needs the
+    /// key focus activates it during its turn, and a scene's own code can
+    /// activate it as it makes one of its windows key. The app hands the key
     /// focus to `returnApp`, so that macOS does not pick another app, which
-    /// can be another test host. Fails when `returnApp` is nil or cannot
-    /// be activated, and when the app is still active by `deadline`, saying
-    /// that it failed `handback`.
+    /// can be another test host. A nonactivating panel of the app that is
+    /// key makes the app active while the app in front stays in front, and
+    /// activating an app in front changes nothing, so the app then gives the
+    /// key focus back to the app in front. Fails when the app is in front
+    /// and `returnApp` is nil or cannot be activated, and when the app is
+    /// still active by `deadline`, saying that it failed `handback`.
     static func leaveKeyFocus(
         _ handback: FocusHandback,
         returningTo returnApp: NSRunningApplication?,
@@ -306,10 +310,15 @@ extension ShotRenderer {
                 by: deadline
             ) {
                 if app.isActive {
-                    guard let returnApp,
-                        returnApp.activate(from: .current, options: [])
+                    if NSWorkspace.shared.frontmostApplication != .current {
+                        app.deactivate()
+                    }
                     else {
-                        throw ShotError.keyFocusNowhere(handback)
+                        guard let returnApp,
+                            returnApp.activate(from: .current, options: [])
+                        else {
+                            throw ShotError.keyFocusNowhere(handback)
+                        }
                     }
                 }
                 return !app.isActive
