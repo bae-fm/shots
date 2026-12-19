@@ -144,3 +144,73 @@ pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> O
             && over.y < at.y + at.height - tolerance
     })
 }
+
+/// Whether a window of <board>'s list hides <entry> of <list>, one side's
+/// list, so that its picture cannot show the element: the board lists a tree
+/// whose root the platform reads as a window over the page
+/// (`Reading::window_role`), the window's box holds the middle of the entry's
+/// box, and the entry lies outside the window. On the board, an entry lies
+/// outside a window when it lies outside the window's tree. A shot may list a
+/// window in a tree of its own or inside the page's tree, so the shot's window
+/// is the nearest element that holds the parents of each shot element that
+/// <pairs> match to one of the window's, or the trees that hold them when no
+/// one element does: the window draws the same on both sides.
+pub(crate) fn under_window(
+    platform: Platform,
+    board: &[Element],
+    side: PictureSide,
+    list: &[Element],
+    pairs: &[(Entry, Entry)],
+    entry: &Entry,
+) -> bool {
+    let reading = backend::of(platform).reading();
+    let at = entry.bounds(list);
+    let outside = |window: usize| match side {
+        PictureSide::Board => root(list, entry.index) != window,
+        PictureSide::Shot => {
+            let matched: Vec<usize> = pairs
+                .iter()
+                .filter(|(b, _)| root(board, b.index) == window)
+                .map(|(_, s)| s.index)
+                .collect();
+            let holders = |index: usize| chain(list, list[index].parent);
+            let held = |holder: usize| chain(list, Some(entry.index)).contains(&holder);
+            match matched.split_first() {
+                None => true,
+                Some((first, rest)) => holders(*first)
+                    .into_iter()
+                    .find(|holder| rest.iter().all(|i| holders(*i).contains(holder)))
+                    .map_or_else(
+                        || {
+                            let tree = root(list, entry.index);
+                            !matched.iter().any(|i| root(list, *i) == tree)
+                        },
+                        |holder| !held(holder),
+                    ),
+            }
+        }
+    };
+    (0..board.len())
+        .filter(|&window| {
+            board[window].parent.is_none() && (reading.window_role)(&board[window].native)
+        })
+        .any(|window| at.middle_within(board[window].bounds) && outside(window))
+}
+
+/// <start> and the elements above it in <list>, nearest first.
+fn chain(list: &[Element], start: Option<usize>) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut at = start;
+    while let Some(index) = at {
+        found.push(index);
+        at = list[index].parent;
+    }
+    found
+}
+
+/// The element at the top of <index>'s chain of parents in <list>.
+fn root(list: &[Element], index: usize) -> usize {
+    *chain(list, Some(index))
+        .last()
+        .expect("a chain holds its start")
+}

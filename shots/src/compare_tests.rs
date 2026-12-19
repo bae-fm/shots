@@ -749,11 +749,9 @@ fn an_ios_confirmation_sheet_has_no_cancel_for_the_boards_cancel() {
 
 #[test]
 fn an_ios_alert_that_lists_its_cancel_is_compared_with_it() {
-    let board = [
-        dialog(),
-        child_of_dialog(button("Remove")),
-        child_of_dialog(button("Cancel")),
-    ];
+    let mut board = [dialog(), button("Remove"), button("Cancel")];
+    board[1].parent = Some(0);
+    board[2].parent = Some(0);
     let shot = [button("Remove")];
     assert_eq!(
         compare(Platform::Ios, &board, &shot, Slots::NONE, false)
@@ -796,4 +794,286 @@ fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
     let entry = &pairs[0].0;
     assert!(!unchanged(entry, &matched(&now), &matched(&base)));
     assert!(unchanged(entry, &matched(&now), &matched(&now)));
+}
+
+/// An element of <role> with <words> at (<x>, <y>), <width> by <height>, under
+/// <parent>, as the Chrome role or the Compose node <native>.
+fn placed(
+    role: Role,
+    words: Option<&str>,
+    parent: Option<usize>,
+    native: &str,
+    (x, y, width, height): (f64, f64, f64, f64),
+) -> Element {
+    let mut e = element(role, words, parent);
+    e.native = native.to_string();
+    e.bounds = crate::shots::Bounds {
+        x,
+        y,
+        width,
+        height,
+    };
+    e
+}
+
+/// The board of android.album.release-sheet: the release sheet (0, 708,
+/// 412 x 208), a window the board lists first, over the album page and its
+/// six tracks.
+fn release_sheet_board() -> Vec<Element> {
+    use Role::{Button, Other, Text};
+    vec![
+        placed(
+            Other,
+            Some("Release"),
+            None,
+            "dialog",
+            (0.0, 708.0, 412.0, 208.0),
+        ),
+        placed(
+            Text,
+            Some("Release"),
+            Some(0),
+            "StaticText",
+            (24.0, 757.0, 77.2, 26.0),
+        ),
+        placed(Other, None, Some(0), "menuitem", (8.0, 796.0, 396.0, 48.0)),
+        placed(
+            Text,
+            Some("CD"),
+            Some(2),
+            "StaticText",
+            (20.0, 811.5, 18.3, 16.5),
+        ),
+        placed(Other, None, None, "main", (0.0, 64.0, 412.0, 771.5)),
+        placed(
+            Button,
+            Some("CD"),
+            Some(4),
+            "button",
+            (231.4, 374.0, 62.3, 32.0),
+        ),
+        placed(
+            Text,
+            Some("6"),
+            Some(4),
+            "StaticText",
+            (16.0, 781.5, 7.9, 16.5),
+        ),
+        placed(
+            Text,
+            Some("Margins"),
+            Some(4),
+            "StaticText",
+            (56.0, 780.5, 58.4, 19.0),
+        ),
+    ]
+}
+
+/// The shot of android.album.release-sheet: the sheet's tree first, then the
+/// page's, whose seventh track ("7", "Weather Report Card", "4:36", y 829 to
+/// 848) lies under the sheet.
+fn release_sheet_shot() -> Vec<Element> {
+    use Role::{Button, Other, Text};
+    vec![
+        placed(Other, None, None, "Node", (0.0, 0.0, 412.0, 916.0)),
+        placed(
+            Other,
+            Some("Release"),
+            Some(0),
+            "Node",
+            (0.0, 708.0, 412.0, 208.0),
+        ),
+        placed(
+            Text,
+            Some("Release"),
+            Some(1),
+            "Text",
+            (24.0, 757.1, 77.5, 25.8),
+        ),
+        placed(
+            Text,
+            Some("Release"),
+            Some(1),
+            "Text",
+            (20.0, 811.5, 50.0, 16.4),
+        ),
+        placed(Other, None, None, "Node", (0.0, 0.0, 412.0, 916.0)),
+        placed(
+            Button,
+            Some("Release"),
+            Some(4),
+            "Button",
+            (217.5, 370.0, 94.0, 32.0),
+        ),
+        placed(Text, Some("6"), Some(4), "Text", (16.0, 773.5, 40.0, 16.4)),
+        placed(
+            Text,
+            Some("Margins"),
+            Some(4),
+            "Text",
+            (56.0, 772.7, 58.5, 18.8),
+        ),
+        placed(Text, Some("7"), Some(4), "Text", (16.0, 829.5, 40.0, 16.4)),
+        placed(
+            Text,
+            Some("Weather Report Card"),
+            Some(4),
+            "Text",
+            (56.0, 828.7, 149.5, 18.8),
+        ),
+        placed(
+            Text,
+            Some("4:36"),
+            Some(4),
+            "Text",
+            (372.5, 830.9, 23.5, 14.1),
+        ),
+    ]
+}
+
+#[test]
+fn a_shot_element_under_a_sheet_the_board_lists_is_not_extra() {
+    // android.album.release-sheet: the sheet hides the shot's seventh track,
+    // and the "CD" the shot draws as "Release" still differs, in the sheet and
+    // on the page.
+    assert_eq!(
+        sentences(&release_sheet_board(), &release_sheet_shot()),
+        [
+            "Shot is missing the button “CD”",
+            "Shot is missing the text “CD”",
+            "Shot has the text “Release”, which the board does not",
+            "Shot has the button “Release”, which the board does not",
+        ]
+    );
+}
+
+#[test]
+fn a_board_element_under_a_sheet_the_board_lists_is_not_missing() {
+    // The board's sixth track, whose middle the sheet's box holds, is hidden;
+    // the shot draws no track there.
+    let board = release_sheet_board();
+    let mut shot = release_sheet_shot();
+    shot.truncate(6);
+    assert_eq!(
+        sentences(&board, &shot),
+        [
+            "Shot is missing the button “CD”",
+            "Shot is missing the text “CD”",
+            "Shot has the text “Release”, which the board does not",
+            "Shot has the button “Release”, which the board does not",
+        ]
+    );
+}
+
+#[test]
+fn a_shot_element_under_a_menu_the_shot_lists_inside_the_page_is_not_extra() {
+    // android.component.source-field.each-source-answered: the board's menu
+    // (91.8, 24, 272.2 x 178), listed first, is a window over the bio; the
+    // shot lists the menu after the bio, inside the page's one tree, and both
+    // bios lie under it. The reading order of "Bio" and "Source" still differs.
+    use Role::{Button, Other, Text};
+    let bio = "Juno Vale is a singer and pianist who writes slow, close songs";
+    let items = [
+        (
+            "✓ Wikipedia",
+            "Juno Vale is a singer and pianist from Bergen.",
+        ),
+        ("Discogs", "Singer and pianist from Bergen."),
+        ("MusicBrainz", "No bio"),
+    ];
+    let mut board = vec![placed(
+        Other,
+        None,
+        None,
+        "menu",
+        (91.8, 24.0, 272.2, 178.0),
+    )];
+    let mut shot = vec![
+        placed(Other, None, None, "Node", (0.0, 0.0, 412.0, 280.0)),
+        placed(Text, Some("Bio"), Some(0), "Text", (16.0, 0.9, 17.5, 14.1)),
+        placed(
+            Button,
+            Some("Source"),
+            Some(0),
+            "Button",
+            (328.0, 0.0, 68.0, 16.0),
+        ),
+        placed(Text, Some(bio), Some(0), "Text", (16.0, 25.5, 380.0, 36.4)),
+        placed(Other, None, Some(0), "Node", (96.0, 22.0, 300.0, 178.0)),
+    ];
+    for (row, (name, said)) in items.into_iter().enumerate() {
+        let y = 56.0 * row as f64;
+        let item = board.len();
+        board.push(placed(
+            Other,
+            None,
+            Some(0),
+            "menuitem",
+            (97.8, 30.0 + y, 260.2, 54.0),
+        ));
+        board.push(placed(
+            Text,
+            Some(name),
+            Some(item),
+            "StaticText",
+            (105.8, 38.5 + y, 88.2, 19.0),
+        ));
+        board.push(placed(
+            Text,
+            Some(said),
+            Some(item),
+            "StaticText",
+            (105.8, 63.0 + y, 244.2, 14.0),
+        ));
+        let item = shot.len();
+        shot.push(placed(
+            Other,
+            None,
+            Some(4),
+            "Node",
+            (102.0, 28.0 + y, 288.0, 54.0),
+        ));
+        shot.push(placed(
+            Text,
+            Some(name),
+            Some(item),
+            "Text",
+            (110.0, 37.2 + y, 87.5, 18.8),
+        ));
+        shot.push(placed(
+            Text,
+            Some(said),
+            Some(item),
+            "Text",
+            (110.0, 60.9 + y, 244.5, 14.1),
+        ));
+    }
+    board.push(placed(
+        Text,
+        Some("Bio"),
+        None,
+        "StaticText",
+        (0.0, 1.0, 17.2, 14.0),
+    ));
+    board.push(placed(
+        Button,
+        Some("Source"),
+        None,
+        "button",
+        (296.1, 0.0, 67.9, 16.0),
+    ));
+    board.push(placed(
+        Text,
+        Some(bio),
+        None,
+        "StaticText",
+        (0.0, 24.0, 357.2, 30.0),
+    ));
+    assert_eq!(
+        sentences(&board, &shot),
+        [
+            "The text “Bio” is in another place in the shot's reading order",
+            "The button “Source” is in another place in the shot's reading order",
+        ]
+    );
 }

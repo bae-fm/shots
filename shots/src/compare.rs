@@ -239,6 +239,7 @@ pub(crate) fn compare<'a>(
     let kept = outside(boards);
     let kept_board = |entry: &Entry| kept(entry) && without_cancel(entry);
     compare_kept(
+        platform,
         joints,
         reads_selection,
         boards,
@@ -259,16 +260,20 @@ fn shot_is_cancelless_sheet(shot: &[Element]) -> bool {
 
 /// Compares the entries of the two lists that `keep_board` and `keep_shot`
 /// keep, folding a run of the board's texts joined with one of `joints`. With
-/// `reads_selection`, both lists state their fields' text selections.
+/// `reads_selection`, both lists state their fields' text selections. An
+/// element that a window the board lists hides on its side
+/// ([`cover::under_window`]) is neither missing nor extra: its picture does
+/// not show it.
 fn compare_kept(
+    platform: Platform,
     joints: &[&str],
     reads_selection: bool,
     boards: &[Element],
-    shot: &[Element],
+    shots: &[Element],
     keep_board: impl Fn(&Entry) -> bool,
     keep_shot: impl Fn(&Entry) -> bool,
 ) -> Comparison {
-    let mut shot = entries(shot);
+    let mut shot = entries(shots);
     shot.retain(&keep_shot);
     let mut board = entries(boards);
     board.retain(&keep_board);
@@ -306,6 +311,10 @@ fn compare_kept(
             Step::Shot(s) => extra.push((at, gap, &shot[s])),
         }
     }
+    let shown =
+        |side, list, entry| !cover::under_window(platform, boards, side, list, &pairs, entry);
+    missing.retain(|(_, _, entry)| shown(PictureSide::Board, boards, entry));
+    extra.retain(|(_, _, entry)| shown(PictureSide::Shot, shots, entry));
 
     // The same kind and words left on both sides: one element out of order.
     let mut taken = vec![false; extra.len()];
