@@ -143,6 +143,50 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
 }
 
 #[test]
+fn a_pair_whose_files_load_has_no_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    assert_eq!(ReportInputs::pair_problem(&report, SCENE).unwrap(), None);
+}
+
+/// The problem of the pair whose file <file> holds <bytes>.
+fn problem_of_a_pair_with(file: &str, bytes: &[u8]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    std::fs::write(report.join(file), bytes).unwrap();
+    ReportInputs::pair_problem(&report, SCENE)
+        .unwrap()
+        .expect("the pair does not load")
+}
+
+#[test]
+fn a_truncated_picture_does_not_load() {
+    let [_, shot, _, _] = ReportInputs::pair_files(SCENE);
+    let whole = png(800, 380);
+    let problem = problem_of_a_pair_with(&shot, &whole[..whole.len() / 2]);
+    assert!(problem.contains(&shot), "{problem}");
+}
+
+#[test]
+fn a_malformed_element_list_does_not_load() {
+    let [_, _, board, _] = ReportInputs::pair_files(SCENE);
+    let problem = problem_of_a_pair_with(&board, b"{");
+    assert!(problem.contains(&board), "{problem}");
+}
+
+#[test]
+fn a_missing_pair_file_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let [board, ..] = ReportInputs::pair_files(SCENE);
+    std::fs::remove_file(report.join(&board)).unwrap();
+    assert_eq!(
+        ReportInputs::pair_problem(&report, SCENE).unwrap(),
+        Some(format!("the report lacks {board}"))
+    );
+}
+
+#[test]
 fn a_staged_reference_keeps_the_compared_row_of_a_component() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());

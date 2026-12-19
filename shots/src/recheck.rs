@@ -16,6 +16,7 @@ use crate::verify::{self, Board, Drawn, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// The parts of the report's findings.json that name what to compare.
@@ -143,6 +144,42 @@ impl ReportInputs {
             .keys()
             .find(|name| !compared.contains(name.as_str()))
             .map(|scene| format!("the checker recorded sizes for {scene} without comparing it"))
+    }
+
+    /// Why the pictures and element lists of <scene> in the report in
+    /// <report> do not load: a file is missing, or is no PNG or no element
+    /// list. None when all four load. Err when the system refuses a read.
+    pub fn pair_problem(report: &Path, scene: &str) -> std::io::Result<Option<String>> {
+        for file in Self::pair_files(scene) {
+            let path = report.join(&file);
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory) => {
+                    return Ok(Some(format!("the report lacks {file}")));
+                }
+                Err(e) => {
+                    return Err(std::io::Error::new(
+                        e.kind(),
+                        format!("cannot read {}: {e}", path.display()),
+                    ));
+                }
+            };
+            let loaded = if file.ends_with(".png") {
+                Picture::decode(&bytes).map(drop).map_err(|e| e.to_string())
+            } else {
+                std::str::from_utf8(&bytes)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| {
+                        ElementList::parse(text)
+                            .map(drop)
+                            .map_err(|e| e.to_string())
+                    })
+            };
+            if let Err(why) = loaded {
+                return Ok(Some(format!("the report's {file} does not load: {why}")));
+            }
+        }
+        Ok(None)
     }
 
     /// The pictures and element lists recheck reads for a scene.
