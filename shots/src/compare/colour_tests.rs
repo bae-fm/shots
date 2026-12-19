@@ -955,7 +955,7 @@ fn a_badge_whose_shot_box_is_the_whole_avatar_reads_its_colour_in_the_badge() {
         shot: shot[0].bounds,
         shot_index: 0,
         by: (0.0, 0.0),
-        shift: (2.0, 1.0),
+        shift: Some((2.0, 1.0)),
     };
     assert!(
         pairs(

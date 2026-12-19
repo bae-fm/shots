@@ -214,7 +214,7 @@ fn a_drawing_that_moved_inside_a_box_that_did_not_moved() {
     let (moves, _) = places_on(Platform::Android, &board, &shot, 0.0, false);
     let clock = moves.iter().find(|m| m.shot_index == 3).unwrap();
     assert_eq!(clock.by, (3.5, 0.0));
-    assert_eq!(clock.shift, (3.5, 0.0));
+    assert_eq!(clock.shift, Some((3.5, 0.0)));
     assert_eq!(clock.board, at(0.0, 200.0, 21.0, 14.0));
     assert_eq!(clock.shot, at(0.0, 200.0, 23.5, 14.0));
 }
@@ -812,6 +812,24 @@ fn a_year_under_the_lightbox_dimming_warns_of_no_size() {
 fn a_credit_under_the_lightbox_dimming_warns_of_no_size() {
     let board = at(262.0, 433.75, 106.1, 14.0);
     assert_dimmed_text_warns_of_no_size("The Cold Assassins", board, 109.6, 3.5);
+}
+
+#[test]
+fn a_covered_text_that_moved_keeps_its_place_for_the_region_grid() {
+    let frame = (412.0, 916.0);
+    let text = |y| boxed(Role::Text, "Second Floor", 56.0, y, 130.0, 19.0);
+    let ink = |y| at(56.0, y + 2.0, 94.0, 14.0);
+    let board = drawn_with(
+        with_cover(text(100.0), Cover::Covered),
+        ink(100.0),
+        vec![],
+        frame,
+    );
+    let shot = drawn_with(text(140.0), ink(140.0), vec![], frame);
+    let (moves, found) = places_on(Platform::Android, &board, &shot, 0.0, false);
+    assert!(found.is_empty());
+    let placed: Vec<_> = moves.iter().map(|m| (m.by, m.shift)).collect();
+    assert_eq!(placed, [((0.0, 40.0), None)]);
 }
 
 #[test]

@@ -126,7 +126,7 @@ pub(crate) struct Measured {
 fn groups(moves: &[Move]) -> Vec<(f64, f64)> {
     let half_points = |(dx, dy): (f64, f64)| ((dx * 2.0).round(), (dy * 2.0).round());
     let mut groups: Vec<((f64, f64), usize)> = Vec::new();
-    for shift in moves.iter().map(|m| m.shift) {
+    for shift in moves.iter().filter_map(|m| m.shift) {
         if half_points(shift) == (0.0, 0.0) {
             continue;
         }

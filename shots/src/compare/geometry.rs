@@ -26,7 +26,9 @@ pub(crate) struct Move {
     pub(crate) by: (f64, f64),
     /// The move as measured, within the tolerance too: the shift that the
     /// edges that show of the drawing give, on each axis ([`shared_shift`]).
-    pub(crate) shift: (f64, f64),
+    /// None for a pair that something draws over, whose place the pixels do
+    /// not show: its boxes give `by`.
+    pub(crate) shift: Option<(f64, f64)>,
 }
 
 /// Which edges of one axis of a drawing show where it is.
@@ -271,6 +273,16 @@ pub(crate) fn drawn_places(
                 "place and size of {:?} “{}” not compared: {over}",
                 b.kind, b.words
             ));
+            // The region grid still places the pair where the lists say it
+            // is: the cover's pixels measure nothing.
+            let (from, to) = (b.bounds(board.elements), s.bounds(shot.elements));
+            moves.push(Move {
+                board: from,
+                shot: to,
+                shot_index: s.index,
+                by: (past_tolerance(to.x - from.x), past_tolerance(to.y - from.y)),
+                shift: None,
+            });
             continue;
         }
         let (board_box, shot_box) = (b.bounds(board.elements), s.bounds(shot.elements));
@@ -339,10 +351,10 @@ pub(crate) fn drawn_places(
             shot: shot_box,
             shot_index: s.index,
             by: (dx, dy),
-            shift: (
+            shift: Some((
                 shared_shift(from.x, from.width, to.x, to.width, across),
                 shared_shift(from.y, from.height, to.y, to.height, down),
-            ),
+            )),
         });
         if dx != 0.0 || dy != 0.0 {
             warnings.push(Warning::Moved {

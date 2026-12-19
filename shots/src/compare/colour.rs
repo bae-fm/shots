@@ -520,7 +520,7 @@ pub(crate) fn pairs(
         let shift = moves
             .iter()
             .find(|m| m.shot_index == s.index)
-            .map_or((0.0, 0.0), |m| m.shift);
+            .and_then(|m| m.shift);
         for (board_area, shot_area) in read_areas(board, shot, b, s, shift) {
             let from = palette(board.picture, board.scale, board_area, b.kind == Role::Text);
             let to = palette(shot.picture, shot.scale, shot_area, b.kind == Role::Text);
@@ -585,16 +585,27 @@ fn read_areas(
     shot: &Side,
     b: &Entry,
     s: &Entry,
-    (dx, dy): (f64, f64),
+    shift: Option<(f64, f64)>,
 ) -> Vec<(Bounds, Bounds)> {
     let (board_box, shot_box) = (b.bounds(board.elements), shot.elements[s.index].bounds);
     if b.kind != Role::Text {
         return vec![(board_box, shot_box)];
     }
     let area = |bounds: Bounds| bounds.width * bounds.height;
-    let moved = |bounds: Bounds, by: f64| Bounds {
-        x: bounds.x + by * dx,
-        y: bounds.y + by * dy,
+    // The move to read the other side's area by, in place when no shift was
+    // measured.
+    let measured = || {
+        shift.unwrap_or_else(|| {
+            crate::log::note(format_args!(
+                "colours of {:?} “{}” read in place: no shift was measured",
+                b.kind, b.words
+            ));
+            (0.0, 0.0)
+        })
+    };
+    let moved = |bounds: Bounds, (dx, dy): (f64, f64)| Bounds {
+        x: bounds.x + dx,
+        y: bounds.y + dy,
         ..bounds
     };
     let texts: Vec<Bounds> = std::iter::once(b.index)
@@ -605,12 +616,14 @@ fn read_areas(
         .iter()
         .all(|text| area(shot_box) > WIDE_BOX * area(*text))
     {
+        let shift = measured();
         texts
             .into_iter()
-            .map(|text| (text, moved(text, 1.0)))
+            .map(|text| (text, moved(text, shift)))
             .collect()
     } else if area(board_box) > WIDE_BOX * area(shot_box) {
-        vec![(moved(shot_box, -1.0), shot_box)]
+        let (dx, dy) = measured();
+        vec![(moved(shot_box, (-dx, -dy)), shot_box)]
     } else {
         vec![(board_box, shot_box)]
     }
