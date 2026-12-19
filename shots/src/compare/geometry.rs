@@ -5,6 +5,7 @@
 //! elements moved. A box is a touch area or a layout slot as often as it is
 //! the drawing, so two boxes around one drawing say nothing.
 
+use super::cover;
 use super::ink::{Ink, Unmeasured, edges, inked};
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
@@ -159,7 +160,10 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 /// edges that the two sides' ink gives ([`edges`]). A pair that draws nothing
 /// on a side, or whose area the measure cannot read there, has no move and
 /// warns of no place or size: the colour and region checks speak for a
-/// drawing that one side lacks, and a note names the pair and why.
+/// drawing that one side lacks, and a note names the pair and why. A pair
+/// that something draws over on either side ([`cover::over`]) is not measured
+/// either: its box holds the cover's pixels, which would read as the
+/// element's move or resize.
 ///
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
@@ -176,6 +180,7 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 /// wrap at another word, so its size is not compared: no board or app change
 /// closes a line count or a line length that the two fonts set apart.
 pub(crate) fn drawn_places(
+    platform: Platform,
     board: &Side,
     shot: &Side,
     pairs: &[(Entry, Entry)],
@@ -185,6 +190,15 @@ pub(crate) fn drawn_places(
     let (board_ink, shot_ink) = inked(board, shot);
     let (mut moves, mut warnings) = (Vec::new(), Vec::new());
     for (b, s) in pairs {
+        if let Some(over) =
+            cover::over(platform, board, shot, b, s).filter(|over| over.is_drawn_over())
+        {
+            crate::log::note(format_args!(
+                "place and size of {:?} “{}” not compared: {over}",
+                b.kind, b.words
+            ));
+            continue;
+        }
         let (board_box, shot_box) = (b.bounds(board.elements), s.bounds(shot.elements));
         let (from, to) = match (
             board_ink.ink(measured_area(board_box, shot_box)),

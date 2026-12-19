@@ -1077,7 +1077,7 @@ async fn chrome_says_whether_the_board_gave_a_name_or_computed_it_from_content()
 }
 
 #[tokio::test]
-async fn the_reader_marks_what_a_scrim_covers_or_a_sheet_clips() {
+async fn the_reader_marks_what_a_scrim_covers_apart_from_what_a_sheet_clips() {
     let root = fixture::tree(&[(
         "fixture.obscured",
         r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
@@ -1102,12 +1102,12 @@ async fn the_reader_marks_what_a_scrim_covers_or_a_sheet_clips() {
             .unwrap()
     })
     .await;
-    let obscured = |role, label| find(&elements, role, label).cover == Cover::Covered;
-    assert!(obscured(Role::Text, "Behind the scrim"));
-    assert!(obscured(Role::Button, "Behind too"));
-    assert!(obscured(Role::Text, "Cut by the sheet"));
-    assert!(!obscured(Role::Text, "Beside the scrim"));
-    assert!(!obscured(Role::Text, "Whole in the sheet"));
+    let cover = |role, label| find(&elements, role, label).cover;
+    assert_eq!(cover(Role::Text, "Behind the scrim"), Cover::Covered);
+    assert_eq!(cover(Role::Button, "Behind too"), Cover::Covered);
+    assert_eq!(cover(Role::Text, "Cut by the sheet"), Cover::Clipped);
+    assert_eq!(cover(Role::Text, "Beside the scrim"), Cover::Clear);
+    assert_eq!(cover(Role::Text, "Whole in the sheet"), Cover::Clear);
 }
 
 #[tokio::test]

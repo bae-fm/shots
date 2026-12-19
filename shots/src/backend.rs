@@ -14,6 +14,10 @@ use std::path::Path;
 pub(crate) struct Reading {
     /// Whether a Chrome role of a node is a window over the page.
     pub(crate) window_role: fn(&str) -> bool,
+    /// Whether a native role of a shot's node is a table's column, which the
+    /// tree lists after the table's rows and which holds the rows' own cells:
+    /// it draws nothing over them.
+    pub(crate) column_role: fn(&str) -> bool,
     /// Whether the windows read before the page (as TalkBack moves into a
     /// window that opens) rather than after it, in the order the page opens
     /// them.
@@ -142,6 +146,7 @@ impl Backend for Mac {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |role| role == "menu",
+            column_role: |role| role == "AXColumn",
             windows_before_page: false,
             menu_button_is_popup: true,
             shot_lists_windows: true,
@@ -197,6 +202,7 @@ impl Backend for Ios {
             // board reads such a window before the screen, as on Android,
             // so its list starts with what the shot lists.
             window_role: |role| matches!(role, "menu" | "dialog"),
+            column_role: |_| false,
             windows_before_page: true,
             // SwiftUI's `Menu` reads as a button on iOS.
             menu_button_is_popup: false,
@@ -244,6 +250,7 @@ impl Backend for Android {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |role| matches!(role, "menu" | "dialog"),
+            column_role: |_| false,
             windows_before_page: true,
             menu_button_is_popup: false,
             // The Android harness records no window in its list (it writes
@@ -290,6 +297,7 @@ impl Backend for Web {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |_| false,
+            column_role: |_| false,
             windows_before_page: false,
             menu_button_is_popup: false,
             shot_lists_windows: true,

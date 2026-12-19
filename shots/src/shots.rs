@@ -394,9 +394,12 @@ pub(crate) enum Cover {
     /// Nothing, at the points asked.
     Clear,
     /// Something is on top of part of the box (a modal's scrim, another
-    /// element), or a sheet's edge clips part of it: its pixels are not all
-    /// the element's own, and a glyph in them may be cut.
+    /// element): its pixels are not all the element's own.
     Covered,
+    /// Nothing is on top, and a clipping ancestor (a sheet's edge, a scroll
+    /// view) or the frame cuts part of the box: its pixels are the element's
+    /// own, and a glyph in them may be cut.
+    Clipped,
     /// The page could not say what is on top at some point of the box, and no
     /// point it could ask about is covered.
     Untested,

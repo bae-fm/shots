@@ -769,7 +769,10 @@ const GEOMETRY: &str = concat!(
   }
   const clippedPartly = rect.width - (seen.right - seen.left) > 0.5
     || rect.height - (seen.bottom - seen.top) > 0.5;
-  const cover = clippedPartly ? 'covered' : coverOf(element, seen);
+  // Something drawn over the box decides first: a cut box with nothing over
+  // it still shows its own pixels.
+  const over = coverOf(element, seen);
+  const cover = over !== 'covered' && clippedPartly ? 'clipped' : over;
   return {
     ...(isText ? {
       node: 'text',

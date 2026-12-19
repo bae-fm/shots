@@ -5,7 +5,7 @@ use crate::compare::compare;
 use crate::compare::ink::tests::{FILL, WHITE, at, painted};
 use crate::compare::normalize::tests::element;
 use crate::names::Platform;
-use crate::shots::{Picture, TextStyle};
+use crate::shots::{Cover, Picture, TextStyle};
 
 fn boxed(role: Role, words: &str, x: f64, y: f64, width: f64, height: f64) -> Element {
     let mut e = element(role, Some(words), None);
@@ -67,7 +67,7 @@ fn places_on(
         false,
     )
     .pairs;
-    drawn_places(&board.side(), &shot.side(), &pairs, slack, wraps)
+    drawn_places(platform, &board.side(), &shot.side(), &pairs, slack, wraps)
 }
 
 /// The drawn-place warnings of two sides of <platform> ([`places_on`]).
@@ -693,5 +693,179 @@ fn a_caret_the_board_alone_draws_resizes_no_field() {
     assert_eq!(
         warnings_on(Platform::Ios, &board, &shot, 0.0, false),
         Vec::<String>::new()
+    );
+}
+
+/// One side of a pair whose element <first> draws its glyphs at <ink>, in a
+/// frame <width> by <height>, with <after> listed after it.
+fn drawn_with(
+    first: Element,
+    ink: Bounds,
+    after: Vec<Element>,
+    (width, height): (f64, f64),
+) -> Drawing {
+    let mut elements = vec![first];
+    elements.extend(after);
+    Drawing {
+        elements,
+        picture: painted(width, height, SCALE, &[(ink, WHITE)]),
+    }
+}
+
+/// <element> with the board reader's <cover>.
+fn with_cover(mut element: Element, cover: Cover) -> Element {
+    element.cover = cover;
+    element
+}
+
+#[test]
+fn a_text_under_a_sheet_on_the_board_warns_of_no_size() {
+    // android.playlists.add-to-playlist: "Second Floor" (56, 592.5,
+    // 94.3 x 19) is a track row under the add-to-playlist sheet, whose
+    // "New playlist…" row the shot draws 36 pt wider in its box.
+    let frame = (412.0, 916.0);
+    let text = || boxed(Role::Text, "Second Floor", 56.0, 592.5, 130.3, 19.0);
+    let shot = drawn_with(text(), at(56.0, 595.0, 130.3, 14.0), vec![], frame);
+    let board = |cover| {
+        drawn_with(
+            with_cover(text(), cover),
+            at(56.0, 595.0, 94.3, 14.0),
+            vec![],
+            frame,
+        )
+    };
+    assert_eq!(
+        warnings(&board(Cover::Clear), &shot),
+        ["“Second Floor” is 36 pt wider in the shot"]
+    );
+    assert!(warnings(&board(Cover::Covered), &shot).is_empty());
+}
+
+#[test]
+fn a_tile_under_a_snackbar_the_board_lists_after_it_warns_of_no_size() {
+    // android.playback.cast-pin.refused-snackbar: the album tile (12, 560,
+    // 188 x 234) draws the same on both sides, and the snackbar over its
+    // bottom sits lower in the shot, which reads as a tile 3.5 pt taller.
+    let frame = (412.0, 916.0);
+    let tile = || {
+        boxed(
+            Role::Button,
+            "Long Weekend The Cold Assassins",
+            12.0,
+            560.0,
+            188.0,
+            234.0,
+        )
+    };
+    let snackbar = boxed(Role::Other, "Kitchen refuses", 16.0, 776.0, 380.0, 48.0);
+    let board = |after| drawn_with(tile(), at(12.0, 560.0, 188.0, 230.5), after, frame);
+    let shot = drawn_with(tile(), at(12.0, 560.0, 188.0, 234.0), vec![], frame);
+    assert_eq!(
+        warnings(&board(vec![]), &shot),
+        ["“Long Weekend The Cold Assassins” is 3.5 pt taller in the shot"]
+    );
+    assert!(warnings(&board(vec![snackbar]), &shot).is_empty());
+}
+
+#[test]
+fn a_text_under_the_lightbox_dimming_warns_of_no_size() {
+    // mac.album.lightbox.no-stored-list: "1959" lies under the lightbox's
+    // dimming and reads 4.5 pt wider in the shot, whose box is 196 pt wide;
+    // mac.album.credits: "The Cold Assassins" reads 3.5 pt wider under it.
+    let frame = (1000.0, 700.0);
+    for (words, board_box, shot_width, ink, wider) in [
+        ("1959", at(502.0, 449.75, 27.2, 14.0), 196.0, 27.2, 4.5),
+        (
+            "The Cold Assassins",
+            at(262.0, 433.75, 106.1, 14.0),
+            109.6,
+            106.1,
+            3.5,
+        ),
+    ] {
+        let (x, y) = (board_box.x, board_box.y);
+        let text = |width| boxed(Role::Text, words, x, y, width, 14.0);
+        let glyphs = |width| at(x, y + 1.5, width, 11.0);
+        let shot = drawn_with(text(shot_width), glyphs(ink + wider), vec![], frame);
+        let board = |cover| {
+            drawn_with(
+                with_cover(text(board_box.width), cover),
+                glyphs(ink),
+                vec![],
+                frame,
+            )
+        };
+        assert_eq!(
+            warnings_on(Platform::Mac, &board(Cover::Clear), &shot, 0.0, false),
+            [format!("“{words}” is {wider} pt wider in the shot")]
+        );
+        assert!(warnings_on(Platform::Mac, &board(Cover::Covered), &shot, 0.0, false).is_empty());
+    }
+}
+
+#[test]
+fn a_text_under_pictures_the_shot_lists_after_it_warns_of_no_size() {
+    // mac.library.person-pictures.added: the pictures cover the biography's
+    // area (345, 366, 595.7 x 96), and the measure reads the pictures, which
+    // differ: 15.5 pt shorter in the shot.
+    let frame = (1000.0, 700.0);
+    let biography = || {
+        boxed(
+            Role::Text,
+            "Juno Vale is a singer and pianist",
+            345.0,
+            366.0,
+            595.7,
+            96.0,
+        )
+    };
+    let pictures = boxed(Role::Image, "Pictures", 320.0, 288.0, 448.0, 240.0);
+    let board = drawn_with(biography(), at(345.0, 366.0, 595.7, 96.0), vec![], frame);
+    let shot = |after| drawn_with(biography(), at(345.0, 366.0, 595.7, 80.5), after, frame);
+    let on_mac = |shot: &Drawing| warnings_on(Platform::Mac, &board, shot, 0.0, false);
+    assert_eq!(
+        on_mac(&shot(vec![])),
+        ["“Juno Vale is a singer and pianist” is 15.5 pt shorter in the shot"]
+    );
+    assert!(on_mac(&shot(vec![pictures])).is_empty());
+}
+
+#[test]
+fn a_text_the_board_clips_still_warns_of_its_move() {
+    // A clipping ancestor or the frame cuts the box, and nothing draws over
+    // it: the pixels in the box are the text's own.
+    let frame = (420.0, 320.0);
+    let text = |x| {
+        with_cover(
+            boxed(Role::Text, "Track 10", x, 100.0, 51.0, 16.0),
+            Cover::Clipped,
+        )
+    };
+    let board = drawn_with(text(300.0), at(300.0, 102.0, 51.0, 12.0), vec![], frame);
+    let shot = drawn_with(text(250.0), at(250.0, 102.0, 51.0, 12.0), vec![], frame);
+    assert_eq!(
+        warnings(&board, &shot),
+        ["“Track 10” moved 50 pt left in the shot"]
+    );
+}
+
+#[test]
+fn a_table_column_the_mac_tree_lists_after_its_rows_covers_no_cell() {
+    // mac.playback.queue: the shot lists the queue table's AXColumn (780, 208,
+    // 420 x 461) after its rows, and "Margins" in a row moved 14 pt down.
+    let frame = (1200.0, 760.0);
+    let text = |y| boxed(Role::Text, "Margins", 848.0, y, 49.5, 16.0);
+    let mut column = boxed(Role::Other, "", 780.0, 208.0, 420.0, 461.0);
+    column.native = "AXColumn".to_string();
+    let board = drawn_with(text(249.0), at(848.0, 251.0, 49.5, 12.0), vec![], frame);
+    let shot = drawn_with(
+        text(263.0),
+        at(848.0, 265.0, 49.5, 12.0),
+        vec![column],
+        frame,
+    );
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        ["“Margins” moved 14 pt down in the shot"]
     );
 }

@@ -8,6 +8,7 @@ mod caret;
 pub(crate) mod colour;
 mod components;
 mod corners;
+mod cover;
 pub(crate) mod geometry;
 mod ink;
 pub(crate) mod normalize;
@@ -582,6 +583,7 @@ fn geometry_of(
         .map_or(0.0, |pixels| pixels / shot.scale)
         + allowances.board_font_advance_points.unwrap_or(0.0);
     geometry::drawn_places(
+        platform,
         board,
         shot,
         pairs,

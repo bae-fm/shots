@@ -1,11 +1,11 @@
 //! Colour: a picture's colours in an element's box, and CIEDE2000 between
 //! them.
 
+use super::cover;
 use super::normalize::Entry;
-use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
-use crate::backend;
+use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
 use crate::names::Platform;
-use crate::shots::{Bounds, Cover, Element, Picture, Role};
+use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 
 pub(crate) type Rgb = [u8; 3];
@@ -505,44 +505,12 @@ pub(crate) fn pairs(
         })
     };
     for (b, s) in pairs {
-        // A covered element's box holds the covering view's pixels, on the
-        // side that has the covering element and on the other, which draws
-        // the same view there.
-        // The board reader marks an element something drawn over it hides
-        // part of, or a sheet clips, as the Mac board's modal has no element
-        // of its own to say so; an element the page could not be asked about
-        // is not compared either, and the note says so.
-        let cover = board.elements[b.index].cover;
-        if cover != Cover::Clear {
+        // A clipped element's box holds part of its glyphs, and a covered
+        // one's the covering view's pixels.
+        if let Some(over) = cover::over(platform, board, shot, b, s) {
             crate::log::note(format_args!(
-                "colours of {:?} “{}” skipped: {}",
-                b.kind,
-                b.words,
-                if cover == Cover::Covered {
-                    "the board draws something over it or clips it"
-                } else {
-                    "the page could not say whether the board draws something over it"
-                }
-            ));
-            continue;
-        }
-        // The Android harness records no window in its list (it writes
-        // Compose roles, never menu or dialog), so a shot's list there says
-        // nothing of what covers what: the board's does.
-        let shot_covers = backend::of(platform).reading().shot_lists_windows;
-        let hidden = [
-            (PictureSide::Board, board.elements, b),
-            (PictureSide::Shot, shot.elements, s),
-        ]
-        .into_iter()
-        .filter(|(side, ..)| shot_covers || *side == PictureSide::Board)
-        .find_map(|(side, list, entry)| {
-            covering(platform, list, entry).map(|over| (side, entry, over))
-        });
-        if let Some((side, entry, over)) = hidden {
-            crate::log::note(format_args!(
-                "colours of {:?} “{}” skipped: element {over} of the {side:?} list covers it",
-                entry.kind, entry.words
+                "colours of {:?} “{}” skipped: {over}",
+                b.kind, b.words
             ));
             continue;
         }
@@ -606,64 +574,6 @@ pub(crate) fn pairs(
 /// [`THIN_GLYPH_PEAK`] of the way or more, within [`DELTA_E_TOLERANCE`].
 fn is_partial_coverage(partial: &Palette, thin: Rgb, whole: &Palette, full: Rgb) -> bool {
     !partial.reaches_full_coverage(thin) && partial.is_on_blend(thin, whole.offset(full))
-}
-
-/// The index of an element drawn over <entry>, and no part of it, that
-/// overlaps its box by more than [`EDGE_TOLERANCE`] in each direction: a
-/// sheet, popover or scrim over it. The box shows that element's pixels where
-/// they overlap, and a glyph the overlap cuts has no colour of its own to
-/// measure. A list holds an element after the elements under it, and each
-/// parent before its children (`Shot::problems`). On Android the reader lists
-/// each window (a menu or a dialog, a tree of its own whose root's native role
-/// says so, as the board reader writes it) before the page it opens over, the outer window before the
-/// windows inside it (`render::read::build`): a window covers the page's
-/// texts wherever it is listed, a later window covers an earlier one, and the
-/// page, lying under every window, covers none of theirs.
-fn covering(platform: Platform, list: &[Element], entry: &Entry) -> Option<usize> {
-    let reading = backend::of(platform).reading();
-    let at = entry.bounds(list);
-    let own = |index: usize| index == entry.index || entry.folded.contains(&index);
-    let last = entry
-        .folded
-        .iter()
-        .fold(entry.index, |last, i| last.max(*i));
-    let part_of_entry = |index: usize| {
-        let mut at = Some(index);
-        while let Some(i) = at {
-            if own(i) {
-                return true;
-            }
-            at = list[i].parent;
-        }
-        false
-    };
-    let tolerance = EDGE_TOLERANCE;
-    let root = |index: usize| {
-        let mut top = index;
-        while let Some(parent) = list[top].parent {
-            top = parent;
-        }
-        top
-    };
-    let is_window =
-        |top: usize| !reading.shot_lists_windows && (reading.window_role)(&list[top].native);
-    let tree = root(entry.index);
-    let drawn_over = |index: usize| {
-        if index > last {
-            !is_window(tree) || root(index) == tree || is_window(root(index))
-        } else {
-            !is_window(tree) && is_window(root(index))
-        }
-    };
-    (0..list.len()).find(|&index| {
-        let over = list[index].bounds;
-        drawn_over(index)
-            && !part_of_entry(index)
-            && over.x + over.width > at.x + tolerance
-            && over.x < at.x + at.width - tolerance
-            && over.y + over.height > at.y + tolerance
-            && over.y < at.y + at.height - tolerance
-    })
 }
 
 /// The foreground colours that one of <board> and <shot> draws as a part of

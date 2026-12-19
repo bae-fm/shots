@@ -1,5 +1,6 @@
 use super::*;
 use crate::names::Platform;
+use crate::shots::Cover;
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -811,4 +812,5 @@ fn a_board_element_the_reader_marked_covered_or_untested_has_no_colour_findings(
     assert_eq!(on(Cover::Clear), 1);
     assert_eq!(on(Cover::Covered), 0);
     assert_eq!(on(Cover::Untested), 0);
+    assert_eq!(on(Cover::Clipped), 0);
 }
