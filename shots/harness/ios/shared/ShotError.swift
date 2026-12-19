@@ -40,6 +40,8 @@ enum ShotError: Error, CustomStringConvertible {
     /// A line of a scene mark's label gives no frame of what VoiceOver
     /// reaches.
     case reachedLine(String)
+    /// The Links rotor of the text it names gave a link with no element.
+    case linkWithoutElement(String)
 
     var description: String {
         switch self {
@@ -91,6 +93,8 @@ enum ShotError: Error, CustomStringConvertible {
         case .reachedLine(let line):
             "the shots host app gave \(line) for the frame of an element "
                 + "VoiceOver reaches, which is no x, y, width and height"
+        case .linkWithoutElement(let text):
+            "the Links rotor of the text “\(text)” gave a link with no element"
         }
     }
 }

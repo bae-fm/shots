@@ -9,8 +9,8 @@ import UIKit
 enum ShotVoiceOver {
     /// The frames on the screen of the elements VoiceOver reaches in
     /// `window`, in its reading order.
-    static func frames(in window: UIWindow) -> [CGRect] {
-        reached(below: window).map(\.accessibilityFrame)
+    static func frames(in window: UIWindow) throws -> [CGRect] {
+        try reached(below: window).map(\.accessibilityFrame)
     }
 
     /// The elements VoiceOver reaches at `object`, in its reading order:
@@ -19,15 +19,15 @@ enum ShotVoiceOver {
     /// otherwise those of what it contains. XCUITest leaves
     /// the screen under an alert out of its tree itself, so the walk need
     /// not.
-    static func reached(below object: NSObject) -> [NSObject] {
+    static func reached(below object: NSObject) throws -> [NSObject] {
         if object.accessibilityElementsHidden { return [] }
         if let view = object as? UIView, view.isHidden || view.alpha == 0 {
             return []
         }
         if object.isAccessibilityElement {
-            return [object] + ShotTextLinks.links(of: object)
+            return [object] + (try ShotTextLinks.links(of: object))
         }
-        return contents(of: object).flatMap(reached(below:))
+        return try contents(of: object).flatMap(reached(below:))
     }
 
     /// What `object` contains for VoiceOver: the elements it lists as an

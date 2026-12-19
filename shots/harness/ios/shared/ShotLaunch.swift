@@ -71,6 +71,10 @@ enum ShotLaunch {
     /// The word a line of a material's frame starts with.
     private static let material = "material"
 
+    /// The word that starts a label that says why the host could not read
+    /// the frames.
+    private static let failure = "failed"
+
     /// A mark's label giving the frames `reached` and `materials`: one a
     /// line, its x, y, width and height apart by spaces, after the word
     /// `material` for a material's.
@@ -86,9 +90,21 @@ enum ShotLaunch {
             .joined(separator: "\n")
     }
 
+    /// A mark's label saying `why` the host could not read the frames.
+    static func label(failing why: String) -> String {
+        "\(failure) \(why)"
+    }
+
     /// The frames a mark's `label` gives (`label(reaching:materials:)`); a
-    /// line of another form fails.
+    /// label that says why the host could not read them
+    /// (`label(failing:)`), or a line of another form, fails.
     static func frames(from label: String) throws -> Frames {
+        if label.hasPrefix("\(failure) ") {
+            throw ShotError.hostFailed(
+                "the frames VoiceOver reaches",
+                String(label.dropFirst(failure.count + 1))
+            )
+        }
         var frames = Frames()
         for line in label.split(separator: "\n") {
             var words = line.split(separator: " ")

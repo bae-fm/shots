@@ -121,14 +121,19 @@ enum ShotRenderer {
                     ShotMark.show(
                         identifier,
                         saying: {
-                            ShotLaunch.label(
-                                reaching: ShotVoiceOver.frames(
-                                    in: settled.window
-                                ),
-                                materials: ShotMaterial.frames(
-                                    in: settled.window
+                            do {
+                                return ShotLaunch.label(
+                                    reaching: try ShotVoiceOver.frames(
+                                        in: settled.window
+                                    ),
+                                    materials: ShotMaterial.frames(
+                                        in: settled.window
+                                    )
                                 )
-                            )
+                            }
+                            catch {
+                                return ShotLaunch.label(failing: "\(error)")
+                            }
                         },
                         value: labels.indices.contains(next)
                             ? labels[next] : nil,
