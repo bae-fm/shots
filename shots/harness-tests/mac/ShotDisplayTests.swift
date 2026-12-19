@@ -423,6 +423,54 @@ struct ShotDisplayTests {
         #expect(left.isEmpty, "\(left.map(\.className))")
     }
 
+    /// A scene whose alert begins as its view enters the window makes
+    /// AppKit move the window for the sheet; the window is on the shot
+    /// display from the start, so no move takes it elsewhere.
+    @Test
+    func aSceneWhoseAlertBeginsAsItsViewEntersTheWindowStaysOnTheShotDisplay()
+        async throws
+    {
+        let display = try ShotDisplay.leased()
+        let room = try display.screen().visibleFrame
+        let scene = ShotScene(
+            id: "a scene whose alert begins at once",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                AlertRaising(title: "Alert words"),
+                isDrawn: { $0.window?.attachedSheet != nil }
+            )
+        }
+        var frames: [NSRect] = []
+        let observers = [
+            NSWindow.didMoveNotification,
+            NSWindow.willBeginSheetNotification,
+        ]
+        .map { name in
+            NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { note in
+                // Posted on the main queue.
+                nonisolated(unsafe) let note = note
+                MainActor.assumeIsolated {
+                    if let window = note.object as? ShotPanel,
+                        window.title == "Shot"
+                    {
+                        frames.append(window.frame)
+                    }
+                }
+            }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
+        _ = try await render(scene, on: display)
+        #expect(!frames.isEmpty)
+        let outside = frames.filter { !room.contains($0) }
+        #expect(outside.isEmpty, "\(outside), room \(room)")
+    }
+
     /// A system alert hung from a sheet is shot over that sheet, key, as an
     /// alert on a window is.
     @Test

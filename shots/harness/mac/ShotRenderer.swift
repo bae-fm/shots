@@ -338,8 +338,7 @@ enum ShotRenderer {
             hosting.sizingOptions = []
             // Made on the shot display, so AppKit sizes it against that
             // display rather than the Mac's own.
-            let origin = try windowScene.display.visibleFrame().origin
-            let window = shownWindow(for: scene, at: origin)
+            let window = try shownWindow(for: scene, on: windowScene.display)
             if windowScene.titleBar == .hidden {
                 // SwiftUI's hidden-title-bar window lets its content reach
                 // the top edge; the hosting view otherwise keeps the title
@@ -356,6 +355,14 @@ enum ShotRenderer {
             guard let frame = window.contentView?.superview else {
                 window.close()
                 throw ShotError.noFrameView(scene.id)
+            }
+            // Whole on the shot display before the run loop turns, which can
+            // begin a sheet that AppKit moves the window to the Mac's own
+            // display for, and back from when the sheet ends.
+            do { try place(window, on: windowScene.display, scene: scene) }
+            catch {
+                window.close()
+                throw error
             }
             return (window, frame)
         }
@@ -380,13 +387,23 @@ enum ShotRenderer {
 
     /// The empty window of a scene shown in its window: a panel that does
     /// not activate the app.
+    ///
+    /// A titled window made with no screen moves onto the display with the
+    /// menu bar whatever origin it is given, so it is made on `display`'s
+    /// screen, at the origin of that screen's free area.
     private static func shownWindow(
         for scene: ShotScene,
-        at origin: NSPoint
-    ) -> NSWindow {
-        ShotPanel(
+        on display: ShotDisplay
+    ) throws -> NSWindow {
+        let screen = try display.screen()
+        let origin = NSPoint(
+            x: screen.visibleFrame.minX - screen.frame.minX,
+            y: screen.visibleFrame.minY - screen.frame.minY
+        )
+        return ShotPanel(
             contentRect: NSRect(origin: origin, size: scene.size),
-            style: [.titled, .closable, .miniaturizable, .resizable]
+            style: [.titled, .closable, .miniaturizable, .resizable],
+            screen: screen
         )
     }
 
@@ -544,12 +561,17 @@ final class ShotPanel: NSPanel {
     override var canBecomeMain: Bool { true }
 
     /// A panel of `style` that stays up while the app is not active.
-    convenience init(contentRect: NSRect, style: NSWindow.StyleMask) {
+    convenience init(
+        contentRect: NSRect,
+        style: NSWindow.StyleMask,
+        screen: NSScreen? = nil
+    ) {
         self.init(
             contentRect: contentRect,
             styleMask: style,
             backing: .buffered,
-            defer: false
+            defer: false,
+            screen: screen
         )
         // A panel hides when its app is not active, as this app is but for
         // the turns of the scenes that need the key focus.
