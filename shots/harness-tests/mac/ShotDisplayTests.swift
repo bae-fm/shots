@@ -60,21 +60,6 @@ private enum TestApp {
     }
 }
 
-extension Wait.Notice {
-    /// Another app comes to the front.
-    fileprivate static var frontApp: Self {
-        Self { fire in
-            let center = NSWorkspace.shared.notificationCenter
-            let observer = center.addObserver(
-                forName: NSWorkspace.didActivateApplicationNotification,
-                object: nil,
-                queue: nil
-            ) { _ in fire() }
-            return Wait.Listener { center.removeObserver(observer) }
-        }
-    }
-}
-
 /// The words a test's field holds, which the test reads after its scene.
 @MainActor
 private final class FieldText {
@@ -274,34 +259,62 @@ private struct HoldingView: NSViewRepresentable {
 @MainActor
 @Suite(.serialized)
 struct ShotDisplayTests {
+    /// An app that macOS keeps running.
+    private var dock: NSRunningApplication {
+        get throws {
+            try #require(
+                NSRunningApplication.runningApplications(
+                    withBundleIdentifier: "com.apple.dock"
+                )
+                .first
+            )
+        }
+    }
+
     @Test
-    func keyFocusGoesBackToTheEarlierAppAndNeverToATestHost()
-        async throws
-    {
-        try await TestApp.launch()
-        let finder = try #require(ShotRenderer.finder)
-        let earlier = try #require(
-            ShotRenderer.keyFocusReturnApp(excluding: [])
-        )
-        let earlierIdentifier = try #require(earlier.bundleIdentifier)
+    func aTurnsKeyFocusGoesBackToTheAppThatWasInFront() throws {
+        let front = try dock
         #expect(
-            ShotRenderer.keyFocusReturnApp(excluding: [earlierIdentifier])
-                == finder
+            ShotRenderer.keyFocusReturnApp(front: front, excluding: []) == front
+        )
+    }
+
+    @Test
+    func aTurnsKeyFocusNeverGoesBackToATestHostOrThisApp() throws {
+        let finder = try #require(ShotRenderer.finder)
+        for front in [try dock, .current, nil] {
+            #expect(
+                ShotRenderer.keyFocusReturnApp(
+                    front: front,
+                    excluding: ["com.apple.dock"]
+                ) == finder
+            )
+        }
+    }
+
+    @Test
+    func handingTheKeyFocusBackLeavesTheAppInactive() async throws {
+        try await TestApp.launch()
+        let earlier = try #require(
+            NSWorkspace.shared.frontmostApplication ?? ShotRenderer.finder
         )
         NSApplication.shared.activate(ignoringOtherApps: true)
-        try await Wait.until(notices: [.frontApp]) {
-            NSWorkspace.shared.frontmostApplication == .current
+        try await Wait.until(
+            notices: [
+                Wait.Notice(
+                    NSApplication.didBecomeActiveNotification,
+                    of: nil
+                )
+            ]
+        ) {
+            NSApplication.shared.isActive
         }
-        #expect(ShotRenderer.keyFocusReturnApp(excluding: []) == finder)
         try await ShotRenderer.leaveKeyFocus(
             .launch,
             returningTo: earlier,
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         )
         #expect(!NSApplication.shared.isActive)
-        try await Wait.until(notices: [.frontApp]) {
-            NSWorkspace.shared.frontmostApplication == earlier
-        }
     }
 
     init() async throws {

@@ -205,6 +205,7 @@ enum ShotRenderer {
             // Before the app activates: the app the turn gives the key focus
             // back to.
             let returnApp = keyFocusReturnApp(
+                front: NSWorkspace.shared.frontmostApplication,
                 excluding: foreground.testHostBundleIdentifiers
             )
             // The turn's work has a limit of its own, from the start of the
