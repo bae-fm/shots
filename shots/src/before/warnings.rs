@@ -142,19 +142,12 @@ impl What {
                 element == now
             }
             (
-                Self::Spaces {
-                    element,
-                    after,
-                    board,
-                    shot,
-                },
+                Self::Spaces { element, gap },
                 Self::Spaces {
                     element: now,
-                    after: now_after,
-                    board: now_board,
-                    shot: now_shot,
+                    gap: now_gap,
                 },
-            ) => element == now && after == now_after && board == now_board && shot == now_shot,
+            ) => element == now && gap == now_gap,
             (
                 Self::Region {
                     x,

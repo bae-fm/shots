@@ -35,6 +35,7 @@ use crate::capture::Failed;
 use crate::compare::colour::{Rgb, hex};
 use crate::compare::normalize::Entry;
 use crate::compare::regions::Region;
+use crate::compare::spaces::Gap;
 use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
 use crate::failing::WarningKind;
@@ -300,13 +301,12 @@ pub(crate) enum What {
         board: u32,
         ratio: f64,
     },
-    /// `after` is the word before the run of spaces, and `board` and `shot`
-    /// the run's length in spaces on each side.
+    /// `gap` gives `after`, the word before the run of spaces, and `board`
+    /// and `shot`, the run's length in spaces on each side.
     Spaces {
         element: Element,
-        after: String,
-        board: usize,
-        shot: usize,
+        #[serde(flatten)]
+        gap: Gap,
     },
     /// The shot's picture is `dw` wider and `dh` taller than the board's.
     Size {
@@ -477,9 +477,7 @@ impl From<&Warning> for What {
             },
             Warning::Spaces { entry, gap } => Self::Spaces {
                 element: entry.into(),
-                after: gap.after.clone(),
-                board: gap.board,
-                shot: gap.shot,
+                gap: gap.clone(),
             },
             Warning::Size { dw, dh } => Self::Size {
                 dw: tenth(*dw),

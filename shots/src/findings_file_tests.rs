@@ -209,6 +209,29 @@ fn a_region_s_move_is_its_record_s_dx_and_dy_and_reads_back() {
 }
 
 #[test]
+fn a_spaces_record_gives_its_gap_s_fields_and_reads_back() {
+    let record = serde_json::to_value(crate::findings_file::What::from(&Warning::Spaces {
+        entry: entry("Mara  Quill", Role::Text),
+        gap: crate::compare::spaces::Gap {
+            after: "Mara".to_string(),
+            board: 1,
+            shot: 2,
+        },
+    }))
+    .unwrap();
+    assert_eq!(
+        (&record["after"], &record["board"], &record["shot"]),
+        (
+            &serde_json::json!("Mara"),
+            &serde_json::json!(1),
+            &serde_json::json!(2)
+        )
+    );
+    let read: crate::findings_file::What = serde_json::from_value(record.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), record);
+}
+
+#[test]
 fn the_file_is_written_beside_the_report() {
     let dir = tempfile::tempdir().unwrap();
     let checked = vec![checked(

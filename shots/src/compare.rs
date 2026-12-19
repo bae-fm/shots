@@ -14,7 +14,7 @@ mod ink;
 mod lines;
 pub(crate) mod normalize;
 pub(crate) mod regions;
-mod spaces;
+pub(crate) mod spaces;
 mod weight;
 mod window;
 
