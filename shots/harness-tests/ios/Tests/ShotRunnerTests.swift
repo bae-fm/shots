@@ -526,6 +526,22 @@ final class ShotRunnerTests: XCTestCase {
         )
     }
 
+    func testTheLinksInsideATextFollowIt() throws {
+        try capture("=ios.harness.linked-text")
+        let list = try list("ios.harness.linked-text")
+        let text = try XCTUnwrap(
+            list.elements.firstIndex { $0.label == "by Ada and Leo" },
+            list.elements.map(\.summary).joined(separator: "\n")
+        )
+        let links = list.elements[(text + 1)...].prefix(2)
+        XCTAssertEqual(links.map(\.role), ["link", "link"])
+        XCTAssertEqual(links.map(\.label), ["Ada", "Leo"])
+        XCTAssertEqual(
+            links.map(\.parent),
+            [list.elements[text].parent, list.elements[text].parent]
+        )
+    }
+
     func testAFailedSceneFailsTheCaptureAfterTheOthers() throws {
         XCTAssertThrowsError(try capture("ios.harness.")) { error in
             let failed = error as? ShotRunner.Failed

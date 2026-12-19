@@ -155,8 +155,10 @@ struct ShotElementList: Encodable {
     /// with what it holds. A bar drawn over a scroll area, such as a mini
     /// player, cuts nothing: VoiceOver reaches the rows under it, and the
     /// boards list them, marked as covered. A node that VoiceOver reaches
-    /// as one element is added without what it holds. A node but the window
-    /// whose frame is
+    /// as one element is added without what it holds, but for the links
+    /// inside it that VoiceOver reaches through its Links rotor
+    /// (`ShotTextLinks`), which follow it as elements of its holder, as the
+    /// boards list them. A node but the window whose frame is
     /// none of `reached`, the frames of what VoiceOver reaches, and that
     /// holds no node the list keeps, is left out: VoiceOver skips it.
     private static func add(
@@ -201,6 +203,21 @@ struct ShotElementList: Encodable {
                     child,
                     holder: held,
                     in: passed,
+                    origin: origin,
+                    reached: reached,
+                    to: &elements
+                )
+            }
+        }
+        else if isReached {
+            for link in node.children
+            where link.elementType == .link
+                && reached.contains(where: { same($0, link.frame) })
+            {
+                try add(
+                    link,
+                    holder: holder,
+                    in: area,
                     origin: origin,
                     reached: reached,
                     to: &elements

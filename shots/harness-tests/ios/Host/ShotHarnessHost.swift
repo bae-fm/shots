@@ -43,6 +43,13 @@ enum ShotHarnessHost {
         ShotScene(id: "ios.harness.under-player") {
             ShotStage(UnderPlayer())
         },
+        ShotScene(id: "ios.harness.linked-text") {
+            ShotStage(
+                Text(
+                    "by [Ada](https://example.com/ada) and [Leo](https://example.com/leo)"
+                )
+            )
+        },
         ShotScene(id: "ios.harness.tall") {
             ShotStage(
                 VStack {

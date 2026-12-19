@@ -14,8 +14,9 @@ enum ShotVoiceOver {
     }
 
     /// The elements VoiceOver reaches at `object`, in its reading order:
-    /// none when the object is hidden from it, the object itself when it is
-    /// an element, and otherwise those of what it contains. XCUITest leaves
+    /// none when the object is hidden from it, the object itself and the
+    /// links inside it (`ShotTextLinks`) when it is an element, and
+    /// otherwise those of what it contains. XCUITest leaves
     /// the screen under an alert out of its tree itself, so the walk need
     /// not.
     static func reached(below object: NSObject) -> [NSObject] {
@@ -23,7 +24,9 @@ enum ShotVoiceOver {
         if let view = object as? UIView, view.isHidden || view.alpha == 0 {
             return []
         }
-        if object.isAccessibilityElement { return [object] }
+        if object.isAccessibilityElement {
+            return [object] + ShotTextLinks.links(of: object)
+        }
         return contents(of: object).flatMap(reached(below:))
     }
 
