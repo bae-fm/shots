@@ -12,13 +12,6 @@ import AppKit
 /// pass.
 @MainActor
 final class PersonInputDrop {
-    /// AppKit gave no monitor for the person's events.
-    struct NotInstalled: Error, CustomStringConvertible {
-        var description: String {
-            "AppKit installed no monitor to drop the person's input"
-        }
-    }
-
     /// The kinds of event a person's keyboard, mouse or trackpad sends.
     private static let kinds: NSEvent.EventTypeMask = [
         .keyDown, .keyUp, .flagsChanged,
@@ -29,22 +22,20 @@ final class PersonInputDrop {
         .magnify, .rotate, .swipe, .smartMagnify, .pressure,
     ]
 
-    private let monitor: Any
+    private let drop: EventDrop
 
     /// Start dropping each of the person's events.
     init() throws {
-        guard
-            let monitor = NSEvent.addLocalMonitorForEvents(
-                matching: Self.kinds,
-                handler: { Self.isFromPerson($0) ? nil : $0 }
-            )
-        else { throw NotInstalled() }
-        self.monitor = monitor
+        drop = try EventDrop(
+            matching: Self.kinds,
+            to: "drop the person's input",
+            drops: { Self.isFromPerson($0) }
+        )
     }
 
     /// Let the person's events through again.
     func stop() {
-        NSEvent.removeMonitor(monitor)
+        drop.stop()
     }
 
     /// Whether the HID system sent `event`, from a keyboard, mouse or

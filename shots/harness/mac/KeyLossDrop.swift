@@ -17,41 +17,32 @@ private let logger = ShotLog("KeyLossDrop")
 /// foreground, every such event passes.
 @MainActor
 final class KeyLossDrop {
-    /// AppKit gave no monitor for the window server's events.
-    struct NotInstalled: Error, CustomStringConvertible {
-        var description: String {
-            "AppKit installed no monitor to keep the window server's key changes from the harness's windows"
-        }
-    }
-
     /// The subtype of the AppKit-defined event that takes the key look.
     private nonisolated static let keyLoss: Int16 = 22
 
-    private let monitor: Any
+    private let drop: EventDrop
 
     /// Start dropping each event that would take a harness-given look.
     init() throws {
-        guard
-            let monitor = NSEvent.addLocalMonitorForEvents(
-                matching: .appKitDefined,
-                handler: { event in
-                    guard event.subtype.rawValue == Self.keyLoss else {
-                        return event
-                    }
-                    let windowNumber = event.windowNumber
-                    let drops = MainActor.assumeIsolated {
-                        Self.takesGivenLook(windowNumber)
-                    }
-                    return drops ? nil : event
+        drop = try EventDrop(
+            matching: .appKitDefined,
+            to:
+                "keep the window server's key changes from the harness's windows",
+            drops: { event in
+                guard event.subtype.rawValue == Self.keyLoss else {
+                    return false
                 }
-            )
-        else { throw NotInstalled() }
-        self.monitor = monitor
+                let windowNumber = event.windowNumber
+                return MainActor.assumeIsolated {
+                    Self.takesGivenLook(windowNumber)
+                }
+            }
+        )
     }
 
     /// Let the window server's key changes through again.
     func stop() {
-        NSEvent.removeMonitor(monitor)
+        drop.stop()
     }
 
     /// Whether an event of subtype `keyLoss` for window `windowNumber`
