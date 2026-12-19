@@ -91,8 +91,8 @@ struct AccessibilityTree: Sendable {
     @MainActor
     static func read(of window: NSWindow, subject: String) throws -> Self {
         let listed = try listedWindow(window, subject: subject)
-        let typing = TypingField.mark(in: window)
-        defer { typing?.unmark() }
+        let typing = TypingField.find(in: window).map { ReadMark($0) }
+        defer { typing?.remove() }
         var reader = Reader(
             origin: listed.origin,
             subject: subject,
@@ -120,8 +120,8 @@ struct AccessibilityTree: Sendable {
         named matches: (String) -> Bool
     ) throws -> Node? {
         let listed = try listedWindow(window, subject: subject)
-        let typing = TypingField.mark(in: window)
-        defer { typing?.unmark() }
+        let typing = TypingField.find(in: window).map { ReadMark($0) }
+        defer { typing?.remove() }
         var reader = Reader(
             origin: listed.origin,
             subject: subject,
@@ -1084,12 +1084,10 @@ extension AccessibilityTree {
         // Windows of one frame, such as a window, the window that shields it
         // under an alert and a layer's panel over it, are told apart by an
         // identifier that this read gives `window` alone.
-        let token = UUID().uuidString
-        let previous = window.accessibilityIdentifier()
-        window.setAccessibilityIdentifier(token)
-        defer { window.setAccessibilityIdentifier(previous) }
+        let mark = ReadMark(window)
+        defer { mark.remove() }
         let named = try list.first {
-            try Reader.string($0, kAXIdentifierAttribute) == token
+            try Reader.string($0, kAXIdentifierAttribute) == mark.token
         }
         guard let element = named else {
             throw ReadError.windowNotListed(

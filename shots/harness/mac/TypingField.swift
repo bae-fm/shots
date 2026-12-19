@@ -6,20 +6,14 @@ private let logger = ShotLog("TypingField")
 /// renderer draws a scene's key window with the key appearance and does not
 /// make it key (`KeyAppearance`), and the accessibility API reports a field
 /// as focused only in the key window. A tree read gives the field an
-/// identifier of its own for the read, and lists the element that carries it
-/// as focused.
+/// identifier of its own for the read (`ReadMark`), and lists the element
+/// that carries it as focused.
 @MainActor
-struct TypingField {
-    /// The identifier the field carries during the read.
-    let token: String
-    private let field: NSView
-    private let previous: String
-
-    /// Gives the field edited by the first responder of `read`, or of a
-    /// sheet hung from it, whichever draws as key, an identifier of its
-    /// own; nil when neither draws as key or its first responder edits no
-    /// text.
-    static func mark(in read: NSWindow) -> TypingField? {
+enum TypingField {
+    /// The field edited by the first responder of `read`, or of a sheet
+    /// hung from it, whichever draws as key; nil when neither draws as key
+    /// or its first responder edits no text.
+    static func find(in read: NSWindow) -> NSView? {
         guard
             let window = ([read] + read.hungSheets)
                 .first(where: { KeyAppearance.shows(.key, $0) })
@@ -47,17 +41,6 @@ struct TypingField {
             return nil
         }
         logger.info("\(String(describing: field)) takes the keys typed")
-        let marked = TypingField(
-            token: UUID().uuidString,
-            field: field,
-            previous: field.accessibilityIdentifier()
-        )
-        field.setAccessibilityIdentifier(marked.token)
-        return marked
-    }
-
-    /// Gives the field back the identifier it had.
-    func unmark() {
-        field.setAccessibilityIdentifier(previous)
+        return field
     }
 }
