@@ -24,21 +24,78 @@ pub(crate) struct Move {
     pub(crate) shot_index: usize,
     /// The move its moved warning gives: past the tolerance, or none.
     pub(crate) by: (f64, f64),
-    /// The move as measured, within the tolerance too: the shift both edges
-    /// of the drawing share, on each axis.
+    /// The move as measured, within the tolerance too: the shift that the
+    /// edges that show of the drawing give, on each axis ([`shared_shift`]).
     pub(crate) shift: (f64, f64),
 }
 
-/// The part of the shift of an axis of a drawing that both its edges share,
-/// however little: a drawing that grew on one side or about its middle has
-/// none.
-fn shared_shift(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64) -> f64 {
+/// Which edges of one axis of a drawing show where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    /// Both edges.
+    Both,
+    /// Both edges, the start leading: a text of several lines, whose end edge
+    /// moves with where its lines break.
+    StartLeads,
+    /// The start edge alone: a frame cuts the drawing's end.
+    Start,
+    /// The end edge alone: a frame cuts the drawing's start.
+    End,
+    /// Neither: a frame cuts both ends.
+    Neither,
+}
+
+impl Shows {
+    /// The edges that show of an axis of a drawing whose boxes span
+    /// <board_box> and <shot_box>, each as (start, length), in frames
+    /// <board_frame> and <shot_frame> long, when <text_lines> says it is a text
+    /// of several lines. A box that runs past its frame by more than half a
+    /// point has its drawing cut there: the ink edge there is the frame's.
+    fn of(
+        (board_box, board_frame): ((f64, f64), f64),
+        (shot_box, shot_frame): ((f64, f64), f64),
+        text_lines: bool,
+    ) -> Self {
+        let cut = |(start, length): (f64, f64), frame: f64| {
+            (start < -CUT_PAST, start + length > frame + CUT_PAST)
+        };
+        let (board_start, board_end) = cut(board_box, board_frame);
+        let (shot_start, shot_end) = cut(shot_box, shot_frame);
+        match (board_start || shot_start, board_end || shot_end) {
+            (true, true) => Self::Neither,
+            (true, false) => Self::End,
+            (false, true) => Self::Start,
+            (false, false) if text_lines => Self::StartLeads,
+            (false, false) => Self::Both,
+        }
+    }
+}
+
+/// How far past its frame, in points, a box runs before the frame cuts what
+/// it draws.
+const CUT_PAST: f64 = 0.5;
+
+/// The shift of an axis of a drawing that the edges that show of it
+/// (<shows>) give, however little: the part of the shift that both its edges
+/// share, the leading edge's when both move the same way, or the one edge's
+/// that shows. A drawing that grew on one side or about its middle, both
+/// edges showing, has none.
+fn shared_shift(
+    board_start: f64,
+    board_len: f64,
+    shot_start: f64,
+    shot_len: f64,
+    shows: Shows,
+) -> f64 {
     let start = shot_start - board_start;
     let end = (shot_start + shot_len) - (board_start + board_len);
-    if start * end > 0.0 {
-        start.signum() * start.abs().min(end.abs())
-    } else {
-        0.0
+    let same_way = start * end > 0.0;
+    match shows {
+        Shows::Both if same_way => start.signum() * start.abs().min(end.abs()),
+        Shows::StartLeads if same_way => start,
+        Shows::Both | Shows::StartLeads | Shows::Neither => 0.0,
+        Shows::Start => start,
+        Shows::End => end,
     }
 }
 
@@ -50,15 +107,28 @@ struct Axis {
 }
 
 impl Axis {
-    /// Both ends of the drawing: each edge may move by the tolerance.
-    fn edges(board_start: f64, board_len: f64, shot_start: f64, shot_len: f64) -> Option<Self> {
+    /// Both ends of the drawing, of which <shows> show: each edge may move by
+    /// the tolerance. A cut drawing has no length to compare.
+    fn edges(
+        board_start: f64,
+        board_len: f64,
+        shot_start: f64,
+        shot_len: f64,
+        shows: Shows,
+    ) -> Option<Self> {
         let start = shot_start - board_start;
         let end = (shot_start + shot_len) - (board_start + board_len);
         if start.abs() <= INK_TOLERANCE && end.abs() <= INK_TOLERANCE {
             return None;
         }
+        let common = shared_shift(board_start, board_len, shot_start, shot_len, shows);
+        if matches!(shows, Shows::Start | Shows::End | Shows::Neither) {
+            return Some(Self {
+                shift: common,
+                grow: 0.0,
+            });
+        }
         let grow = end - start;
-        let common = shared_shift(board_start, board_len, shot_start, shot_len);
         // An edge past the tolerance that neither a size change nor a shared
         // shift explains is read as a shift.
         let shift = if grow.abs() <= INK_TOLERANCE && common.abs() <= INK_TOLERANCE {
@@ -165,6 +235,10 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
 /// either: its box holds the cover's pixels, which would read as the
 /// element's move or resize.
 ///
+/// A move is the shift the edges that show give ([`Shows`]): an edge that the
+/// frame cuts says nothing of where the drawing is, and a text of several
+/// lines is placed by its start, its end moving with where its lines break.
+///
 /// A platform that rounds each glyph advance to a whole pixel (Android's
 /// native text) sets a text's width and place off by `glyph_slack` points for
 /// each glyph that sets them: a width by the glyphs of its label, a place by
@@ -226,9 +300,9 @@ pub(crate) fn drawn_places(
         };
         let width_slack = glyph_slack * b.words.chars().count() as f64;
         let place_slack = glyph_slack * glyphs_before(board.elements, pairs, b) as f64;
-        let rewraps = b.kind == Role::Text
-            && wraps_by_font
+        let text_lines = b.kind == Role::Text
             && has_several_lines(&board.elements[b.index], &shot.elements[s.index]);
+        let rewraps = wraps_by_font && text_lines;
         let sized = |axis: Axis| {
             if rewraps {
                 Axis { grow: 0.0, ..axis }
@@ -236,9 +310,27 @@ pub(crate) fn drawn_places(
                 axis
             }
         };
-        let horizontal = Axis::edges(from.x, from.width, to.x, to.width)
+        let frame = |side: &Side| {
+            let picture = side.picture;
+            (
+                f64::from(picture.width) / side.scale,
+                f64::from(picture.height) / side.scale,
+            )
+        };
+        let (board_frame, shot_frame) = (frame(board), frame(shot));
+        let across = Shows::of(
+            ((board_box.x, board_box.width), board_frame.0),
+            ((shot_box.x, shot_box.width), shot_frame.0),
+            text_lines,
+        );
+        let down = Shows::of(
+            ((board_box.y, board_box.height), board_frame.1),
+            ((shot_box.y, shot_box.height), shot_frame.1),
+            text_lines,
+        );
+        let horizontal = Axis::edges(from.x, from.width, to.x, to.width, across)
             .map(|axis| sized(axis).within(width_slack, place_slack));
-        let vertical = Axis::edges(from.y, from.height, to.y, to.height).map(sized);
+        let vertical = Axis::edges(from.y, from.height, to.y, to.height, down).map(sized);
         let moved = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.shift));
         let grown = |axis: &Option<Axis>| axis.as_ref().map_or(0.0, |a| past_tolerance(a.grow));
         let (dx, dy) = (moved(&horizontal), moved(&vertical));
@@ -248,8 +340,8 @@ pub(crate) fn drawn_places(
             shot_index: s.index,
             by: (dx, dy),
             shift: (
-                shared_shift(from.x, from.width, to.x, to.width),
-                shared_shift(from.y, from.height, to.y, to.height),
+                shared_shift(from.x, from.width, to.x, to.width, across),
+                shared_shift(from.y, from.height, to.y, to.height, down),
             ),
         });
         if dx != 0.0 || dy != 0.0 {

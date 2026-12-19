@@ -869,3 +869,108 @@ fn a_table_column_the_mac_tree_lists_after_its_rows_covers_no_cell() {
         ["“Margins” moved 14 pt down in the shot"]
     );
 }
+
+/// A text of <size> points with <words> at <bounds>.
+fn sized_text(words: &str, (x, y, width, height): (f64, f64, f64, f64), size: f64) -> Element {
+    let mut e = boxed(Role::Text, words, x, y, width, height);
+    e.text = Some(TextStyle {
+        size: Some(size),
+        weight: None,
+        color: None,
+    });
+    e
+}
+
+#[test]
+fn a_text_the_boards_frame_cuts_moves_by_its_edge_that_shows() {
+    // mac.component.release-details.a-link-under-the-pointer: the board's
+    // frame (842 pt wide) cuts "Track 10" to "Tr": board ink x 828.5 to 842,
+    // shot ink x 775 to 824.5, so the left edge moved 53.5 pt and the right
+    // 17.5, and every text of the column moved 53.5 pt left and 36 pt up.
+    let frame = (842.0, 816.0);
+    let board = drawn_with(
+        sized_text("Track 10", (828.0, 523.0, 51.0, 16.0), 13.0),
+        at(828.5, 525.0, 13.5, 12.0),
+        vec![],
+        frame,
+    );
+    let shot = drawn_with(
+        sized_text("Track 10", (774.5, 487.0, 51.5, 16.0), 13.0),
+        at(775.0, 489.0, 49.5, 12.0),
+        vec![],
+        frame,
+    );
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        ["“Track 10” moved 53.5 pt left and 36 pt up in the shot"]
+    );
+}
+
+#[test]
+fn a_section_the_boards_frame_cuts_moves_by_its_edge_that_shows() {
+    // mac.component.release-details.resting: "Works", a section (364, 383,
+    // 704 x 159) that runs past the 842 pt frame. Its ink's left edge moved
+    // 53.5 pt, its right 17.5, its top and bottom 36 pt up.
+    let frame = (842.0, 816.0);
+    let section = |bounds: (f64, f64, f64, f64)| {
+        boxed(Role::Other, "Works", bounds.0, bounds.1, bounds.2, bounds.3)
+    };
+    let board = drawn_with(
+        section((364.0, 383.0, 704.0, 159.0)),
+        at(370.0, 390.0, 400.0, 140.0),
+        vec![],
+        frame,
+    );
+    let shot = drawn_with(
+        section((310.5, 347.0, 515.5, 156.0)),
+        at(316.5, 354.0, 436.0, 140.0),
+        vec![],
+        frame,
+    );
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        ["“Works” moved 53.5 pt left and 36 pt up in the shot"]
+    );
+}
+
+#[test]
+fn a_text_of_several_lines_that_breaks_elsewhere_moves_by_its_leading_edge() {
+    // android.component.source-field.bio: the biography's ink starts at x 0
+    // on the board and x 16 in the shot, which sets it at 14 pt against 13
+    // and breaks its lines at other words, so its right edge moved 2 pt.
+    let bio = "Juno Vale is a singer and pianist who writes slow, close songs for voice and piano.";
+    let frame = (412.0, 54.0);
+    let board = drawn_with(
+        sized_text(bio, (0.0, 24.0, 357.2, 30.0), 13.0),
+        at(0.0, 27.0, 355.0, 24.0),
+        vec![],
+        frame,
+    );
+    let shot = drawn_with(
+        sized_text(bio, (16.0, 25.5, 380.0, 36.4), 14.0),
+        at(16.0, 28.0, 341.0, 25.0),
+        vec![],
+        frame,
+    );
+    // Android rounds each glyph's advance to half a pixel: a quarter point
+    // at scale 2.
+    assert_eq!(
+        warnings_on(Platform::Android, &board, &shot, 0.25, false),
+        [format!("“{bio}” moved 16 pt right in the shot")]
+    );
+}
+
+#[test]
+fn a_text_of_several_lines_whose_edges_move_apart_is_resized_and_not_moved() {
+    // A centred text that breaks its lines elsewhere: its edges move apart
+    // about its middle.
+    let words = "A centred text of two lines";
+    let frame = (420.0, 320.0);
+    let text = || sized_text(words, (50.0, 100.0, 300.0, 40.0), 13.0);
+    let board = drawn_with(text(), at(80.0, 102.0, 240.0, 36.0), vec![], frame);
+    let shot = drawn_with(text(), at(70.0, 102.0, 260.0, 36.0), vec![], frame);
+    assert_eq!(
+        warnings_on(Platform::Android, &board, &shot, 0.0, false),
+        [format!("“{words}” is 20 pt wider in the shot")]
+    );
+}
