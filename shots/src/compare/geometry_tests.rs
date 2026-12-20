@@ -726,6 +726,26 @@ fn a_mac_text_whose_shot_gives_no_font_says_its_font_was_not_compared() {
     assert!(platform_font_warnings(Platform::Ios, &board, &[unstyled]).is_empty());
 }
 
+#[test]
+fn a_mac_text_whose_shot_gives_no_family_says_its_font_was_not_compared() {
+    let family = |family: Option<&str>| {
+        let mut e = styled(Some(13.0), Some(400));
+        if let Some(style) = e.text.as_mut() {
+            style.family = family.map(str::to_string);
+        }
+        e
+    };
+    let board = [family(Some("SF Pro"))];
+    assert_eq!(
+        platform_font_warnings(Platform::Mac, &board, &[family(None)]),
+        ["The checker could not read the font of the text “Word” in the shot"]
+    );
+    assert!(
+        platform_font_warnings(Platform::Mac, &board, &[family(Some(".AppleSystemUIFont"))])
+            .is_empty()
+    );
+}
+
 /// A field and its placeholder text, as android.component.library-header
 /// .searching and android.component.search-bar.empty draw them.
 fn search_field() -> Vec<Element> {

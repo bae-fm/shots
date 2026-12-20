@@ -1274,7 +1274,7 @@ async fn gather(
 
 /// The family of the face Chrome drew most glyphs of each DOM node of
 /// <backends> in, as the face names itself; none for a node Chrome drew no
-/// glyph of.
+/// glyph of, and for one the DOM domain gives no node id.
 async fn families(page: &DrawPage, backends: &[i64]) -> Result<Vec<Option<String>>, ReadError> {
     if backends.is_empty() {
         return Ok(Vec::new());
@@ -1295,6 +1295,12 @@ async fn families(page: &DrawPage, backends: &[i64]) -> Result<Vec<Option<String
         .map_err(protocol)?;
     let mut families = Vec::with_capacity(backends.len());
     for node in pushed.result.node_ids {
+        // The DOM domain answers 0 for a backend node it cannot push to
+        // the front end, which CSS can read no font of.
+        if *node.inner() == 0 {
+            families.push(None);
+            continue;
+        }
         let fonts = page
             .run(GetPlatformFontsForNodeParams::new(node))
             .await

@@ -508,7 +508,7 @@ internal object ElementList {
                     style.fontWeight ?: FontWeight.Normal,
                     style.fontStyle ?: FontStyle.Normal,
                     style.fontSynthesis ?: FontSynthesis.All,
-                ).value as? Typeface
-        return typeface?.systemFontFamilyName
+                ).value as Typeface
+        return typeface.systemFontFamilyName
     }
 }

@@ -490,10 +490,11 @@ pub(crate) fn drawn_places(
 }
 
 /// The font warnings of the text pairs: size past the tolerance, any weight
-/// difference, and a family of another design, where both sides give them. On a platform whose shots
-/// give each text's font (`Reading::shot_reads_fonts`), a text whose board
-/// gives a size or a weight that its shot does not is one the checker could
-/// not compare, and says so.
+/// difference, and a family of another design, where both sides give them.
+/// On a platform whose shots give each text's font
+/// (`Reading::shot_reads_fonts`), a text whose board gives a size, a weight
+/// or a family that its shot does not is one the checker could not compare,
+/// and says so.
 pub(crate) fn fonts(
     platform: Platform,
     board: &[Element],
@@ -507,11 +508,16 @@ pub(crate) fn fonts(
             continue;
         };
         let to = shot[s.index].text.as_ref();
-        let (size, weight) = (to.and_then(|t| t.size), to.and_then(|t| t.weight));
+        let (size, weight, family) = (
+            to.and_then(|t| t.size),
+            to.and_then(|t| t.weight),
+            to.and_then(|t| t.family.as_ref()),
+        );
         if reads_fonts
             && b.kind == Role::Text
             && ((from.size.is_some() && size.is_none())
-                || (from.weight.is_some() && weight.is_none()))
+                || (from.weight.is_some() && weight.is_none())
+                || (from.family.is_some() && family.is_none()))
         {
             warnings.push(Warning::FontUnavailable { entry: b.clone() });
         }
@@ -533,7 +539,7 @@ pub(crate) fn fonts(
                 shot: to,
             });
         }
-        if let (Some(from), Some(to)) = (&from.family, to.and_then(|t| t.family.as_ref()))
+        if let (Some(from), Some(to)) = (&from.family, family)
             && !super::families::same_design(from, to)
         {
             warnings.push(Warning::FontFamily {

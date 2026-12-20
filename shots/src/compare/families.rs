@@ -11,14 +11,13 @@
 /// - macOS names its system face `.AppleSystemUIFont`, and Chrome may give
 ///   the same face as `System Font`, `.SF NS` or `SF Pro`.
 pub(crate) fn design(name: &str) -> &str {
-    const SAME: [(&str, &str); 7] = [
+    const SAME: [(&str, &str); 6] = [
         ("sans-serif", "Roboto"),
         ("serif", "Noto Serif"),
         ("monospace", "Droid Sans Mono"),
         (".AppleSystemUIFont", "SF Pro"),
         ("System Font", "SF Pro"),
         (".SF NS", "SF Pro"),
-        ("SF Pro", "SF Pro"),
     ];
     SAME.iter()
         .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
