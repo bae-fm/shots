@@ -247,6 +247,63 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
     }
 }
 
+/// Whether <outer> holds <inner>, within the box tolerance on each edge.
+fn holds(outer: Bounds, inner: Bounds) -> bool {
+    outer.x <= inner.x + EDGE_TOLERANCE
+        && outer.y <= inner.y + EDGE_TOLERANCE
+        && outer.x + outer.width >= inner.x + inner.width - EDGE_TOLERANCE
+        && outer.y + outer.height >= inner.y + inner.height - EDGE_TOLERANCE
+}
+
+/// The parts of <area> outside <own>: the strips of <area> left of, right
+/// of, above and below <own>, none where <area> lies within it.
+fn outside(area: Bounds, own: Bounds) -> impl Iterator<Item = Bounds> {
+    let (right, bottom) = (area.x + area.width, area.y + area.height);
+    let (own_right, own_bottom) = (own.x + own.width, own.y + own.height);
+    let (left, inner_right) = (area.x.max(own.x), right.min(own_right));
+    let strip = |x: f64, y: f64, to_x: f64, to_y: f64| {
+        (to_x > x && to_y > y).then_some(Bounds {
+            x,
+            y,
+            width: to_x - x,
+            height: to_y - y,
+        })
+    };
+    [
+        strip(area.x, area.y, right.min(own.x), bottom),
+        strip(area.x.max(own_right), area.y, right, bottom),
+        strip(left, area.y, inner_right, bottom.min(own.y)),
+        strip(left, area.y.max(own_bottom), inner_right, bottom),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Where the other texts of <pairs> draw on one side, past the box <own> of
+/// the element measured there, and inside its measured <area>: a
+/// neighbour's glyph that the area reaches is no part of the element's
+/// drawing. A text whose box holds <own>, such as the sentence of a link,
+/// draws around the element, which can draw past its own box into it, and
+/// is left as it is. <bounds> gives an entry's box on the side.
+fn beside(
+    pairs: &[(Entry, Entry)],
+    measured: &Entry,
+    entry: impl Fn(&(Entry, Entry)) -> &Entry,
+    bounds: impl Fn(&Entry) -> Bounds,
+    own: Bounds,
+    area: Bounds,
+) -> Vec<Bounds> {
+    pairs
+        .iter()
+        .map(entry)
+        .filter(|other| other.index != measured.index && other.kind == Role::Text)
+        .map(bounds)
+        .filter(|there| !holds(*there, own))
+        .filter_map(|there| there.inside(area))
+        .flat_map(|there| outside(there, own))
+        .collect()
+}
+
 /// Each pair's move and the moved and resized warnings of the pairs, from
 /// what each draws: its ink ([`Inked::ink`](super::ink::Inked::ink)) on each
 /// side, measured in an area of its two boxes ([`measured_area`]), at the
@@ -311,10 +368,27 @@ pub(crate) fn drawn_places(
             continue;
         }
         let (board_box, shot_box) = (b.bounds(board.elements), s.bounds(shot.elements));
-        let (from, to) = match (
-            board_ink.ink(measured_area(board_box, shot_box)),
-            shot_ink.ink(measured_area(shot_box, board_box)),
-        ) {
+        let (board_area, shot_area) = (
+            measured_area(board_box, shot_box),
+            measured_area(shot_box, board_box),
+        );
+        let board_ink = board_ink.hiding(beside(
+            pairs,
+            b,
+            |(other, _)| other,
+            |other| other.bounds(board.elements),
+            board_box,
+            board_area,
+        ));
+        let shot_ink = shot_ink.hiding(beside(
+            pairs,
+            s,
+            |(_, other)| other,
+            |other| other.bounds(shot.elements),
+            shot_box,
+            shot_area,
+        ));
+        let (from, to) = match (board_ink.ink(board_area), shot_ink.ink(shot_area)) {
             (Ok(Some(from)), Ok(Some(to))) => edges(&from, &to),
             (from, to) => {
                 let lacks = |side: &str, ink: Result<Option<Ink>, Unmeasured>| match ink {
@@ -342,11 +416,7 @@ pub(crate) fn drawn_places(
         let rewraps = wraps_by_font && text_lines;
         if text_lines && let Some(size) = board.elements[b.index].text.as_ref().and_then(|t| t.size)
         {
-            match lines::breaks(
-                (&board_ink, measured_area(board_box, shot_box)),
-                (&shot_ink, measured_area(shot_box, board_box)),
-                size,
-            ) {
+            match lines::breaks((&board_ink, board_area), (&shot_ink, shot_area), size) {
                 Ok(Some(breaks)) => warnings.push(Warning::LineBreaks {
                     entry: b.clone(),
                     breaks,

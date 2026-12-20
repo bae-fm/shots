@@ -272,6 +272,20 @@ impl Bounds {
         self.width <= 0.0 || self.height <= 0.0
     }
 
+    /// The part of the box that lies inside <other>; none when they share no
+    /// area.
+    pub(crate) fn inside(self, other: Bounds) -> Option<Bounds> {
+        let (left, top) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let bottom = (self.y + self.height).min(other.y + other.height);
+        (right > left && bottom > top).then_some(Bounds {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        })
+    }
+
     /// The smallest box that holds <first> and every box of <rest>.
     pub(crate) fn union(first: Bounds, rest: impl IntoIterator<Item = Bounds>) -> Bounds {
         rest.into_iter().fold(first, |a, b| {

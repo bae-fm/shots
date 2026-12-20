@@ -181,6 +181,21 @@ impl<'a> Inked<'a> {
         Self { side, hidden }
     }
 
+    /// This picture with the areas <also>, in its own frame, left out as
+    /// well.
+    pub(crate) fn hiding(&self, also: impl IntoIterator<Item = Bounds>) -> Inked<'a> {
+        let mut hidden = self.hidden.clone();
+        hidden.extend(
+            also.into_iter()
+                .map(|area| Rect::covered_by(self.side.picture, self.side.scale, area))
+                .filter(|rect| !rect.is_empty()),
+        );
+        Inked {
+            side: self.side,
+            hidden,
+        }
+    }
+
     /// Where the picture draws inside <area> ([`Ink`]), against the
     /// background around the area ([`Inked::read`]). None
     /// when no shown pixel of the area is far from the background: faint

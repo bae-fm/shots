@@ -1069,3 +1069,70 @@ fn a_text_of_several_lines_whose_edges_move_apart_is_resized_and_not_moved() {
         [format!("“{words}” is 20 pt wider in the shot")]
     );
 }
+
+/// mac.component.transfer-summary.default: the dot between "2 queued to
+/// upload" and "4 stored" has matching boxes (9.98 pt and 10 pt), and the
+/// area measured on each side is their union, which on the board reaches
+/// the first pixels of "4 stored", whose board box starts 0.7 pt before the
+/// shot's. The neighbour's glyph is no part of the dot's drawing.
+#[test]
+fn a_neighbour_s_glyph_inside_the_measured_area_is_no_part_of_the_drawing() {
+    let texts = |dot: f64, dot_width: f64, next: f64| {
+        vec![
+            boxed(Role::Text, "·", dot, 16.75, dot_width, 14.0),
+            boxed(Role::Text, "4 stored", next, 16.75, 45.6, 14.0),
+        ]
+    };
+    let board = Drawing::new(
+        texts(196.79, 9.98, 206.77),
+        &[
+            Some(at(201.0, 22.5, 1.5, 1.5)),
+            Some(at(207.0, 19.0, 4.0, 8.5)),
+        ],
+    );
+    let shot = Drawing::new(
+        texts(197.5, 10.0, 207.5),
+        &[
+            Some(at(201.5, 22.5, 2.0, 1.5)),
+            Some(at(208.0, 19.0, 4.0, 8.5)),
+        ],
+    );
+    assert_eq!(warnings(&board, &shot), Vec::<String>::new());
+}
+
+/// mac.settings.import.discogs-info: the link "get your free API key"
+/// lies in the box of its sentence, and its last glyph draws past the
+/// link's board box. The sentence around the link hides none of the
+/// link's own drawing.
+#[test]
+fn the_sentence_around_a_link_hides_none_of_the_link_s_drawing() {
+    let texts = |link: f64, link_width: f64, sentence_width: f64| {
+        vec![
+            boxed(
+                Role::Text,
+                "To connect, get your free API key.",
+                198.0,
+                246.0,
+                sentence_width,
+                16.0,
+            ),
+            boxed(
+                Role::Link,
+                "get your free API key",
+                link,
+                246.5,
+                link_width,
+                15.0,
+            ),
+        ]
+    };
+    let board = Drawing::new(
+        texts(272.6, 125.1, 203.5),
+        &[None, Some(at(273.0, 249.0, 127.5, 10.0))],
+    );
+    let shot = Drawing::new(
+        texts(273.7, 126.9, 280.0),
+        &[None, Some(at(273.5, 249.0, 127.5, 10.0))],
+    );
+    assert_eq!(warnings(&board, &shot), Vec::<String>::new());
+}
