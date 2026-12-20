@@ -369,16 +369,13 @@ impl Palette {
     }
 }
 
-/// The share of the box's left or right edge column that one group of
-/// colours fills to be a second surface the box crosses: a glyph's strokes
-/// fill less of it.
-const SURFACE_EDGE_SHARE: f64 = 0.5;
-
 /// The centres of the second surfaces that the box from (`left`, `top`) to
 /// before (`right`, `bottom`), in pixels, crosses besides its <background>:
 /// each group of colours within [`DELTA_E_TOLERANCE`] of each other that
-/// fills more than [`SURFACE_EDGE_SHARE`] of the box's left or right edge
-/// column, such as the unfilled part of a progress chip that a label spans.
+/// fills the whole of the box's left or right edge column, such as the
+/// unfilled part of a progress chip that a label spans. A glyph fills no
+/// whole column of a text's box, whose line leaves rows above and below it,
+/// even where the box ends on one of its stems.
 fn surfaces(
     picture: &Picture,
     (left, top, right, bottom): (i64, i64, i64, i64),
@@ -393,10 +390,10 @@ fn surfaces(
                     *column.entry(colour).or_default() += 1;
                 }
             }
-            let least = column.values().sum::<usize>() as f64 * SURFACE_EDGE_SHARE;
+            let height = (bottom - top) as usize;
             groups_of(column.into_iter())
                 .into_iter()
-                .filter(move |group| group.total as f64 > least)
+                .filter(move |group| group.total == height)
                 .map(|group| group.centre)
         })
         .filter(|centre| delta_e(*centre, background) > DELTA_E_TOLERANCE)

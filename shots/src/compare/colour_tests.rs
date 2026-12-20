@@ -489,6 +489,25 @@ fn text_ignores_a_border_line_that_crosses_its_box() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
+/// A box moved by the shift between the pictures, or cut by a clip, can end
+/// on a stem, which fills most of its edge column but not the rows of the
+/// line above and below the glyphs: its colour is still the text's.
+#[test]
+fn a_stem_on_the_box_s_edge_keeps_its_colour() {
+    let draw = |ink: Rgb| {
+        picture(8, 8, move |x, y| match (x, y) {
+            (0..=2, 1..=6) => ink,
+            _ => [40, 40, 48],
+        })
+    };
+    let found = warn(Role::Text, &draw([255, 255, 255]), &draw([224, 224, 224]));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("The colour of the text “Word” is #FFFFFF on the board and #E0E0E0"),
+        "{found:?}"
+    );
+}
+
 /// mac.component.table.selected: the label "Uploading" spans the storage
 /// chip's filled part and its unfilled part, which reaches the box's right
 /// edge. The unfilled part lies a ΔE of 10 from the fill, just inside it on
