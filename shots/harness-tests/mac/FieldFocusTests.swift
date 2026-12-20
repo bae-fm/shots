@@ -68,4 +68,24 @@ struct FieldFocusTests {
         try KeyAppearance.give(.key, to: other, from: [window], scene: "test")
         #expect(try focus(in: window) == [false, false])
     }
+
+    /// mac.welcome.create.name: a window whose typing field is a text field
+    /// also holds a labelled text view with no identifier, whose text area AppKit
+    /// answers the identifier read of with a general failure. The list still
+    /// reads, and says the text field is focused.
+    @Test
+    func listsTheFocusedFieldBesideATextViewWithNoIdentifier() throws {
+        let window = window(at: 0)
+        defer { window.close() }
+        let notes = NSTextView(
+            frame: NSRect(x: 20, y: 90, width: 300, height: 24)
+        )
+        notes.string = "Notes"
+        notes.setAccessibilityLabel("Notes")
+        window.contentView?.addSubview(notes)
+        try KeyAppearance.give(.key, to: window, from: [], scene: "test")
+        let focused = try focus(in: window)
+        #expect(focused.count == 3)
+        #expect(focused.filter { $0 == true }.count == 1)
+    }
 }

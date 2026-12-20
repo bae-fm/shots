@@ -431,7 +431,8 @@ struct AccessibilityTree: Sendable {
         /// answers every read of it with a general failure, having nothing to
         /// give: a segmented control's radio group its description, and a
         /// toolbar button of AppKit's its subrole and the element that titles
-        /// it.
+        /// it, and an AppKit text view's text area its identifier while it has
+        /// none.
         private static func refuses(
             _ element: AXUIElement,
             _ name: String
@@ -443,7 +444,8 @@ struct AccessibilityTree: Sendable {
             return switch (role, name) {
             case (kAXRadioGroupRole, kAXDescriptionAttribute),
                 (kAXButtonRole, kAXSubroleAttribute),
-                (kAXButtonRole, kAXTitleUIElementAttribute):
+                (kAXButtonRole, kAXTitleUIElementAttribute),
+                (kAXTextAreaRole, kAXIdentifierAttribute):
                 true
             default: false
             }
