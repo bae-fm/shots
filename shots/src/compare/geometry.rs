@@ -503,7 +503,9 @@ pub(crate) fn drawn_places(
 /// On a platform whose shots give each text's font
 /// (`Reading::shot_reads_fonts`), a text whose board gives a size, a weight
 /// or a family that its shot does not is one the checker could not compare,
-/// and says so.
+/// and says so. On another platform, a text whose shot gives its size but no
+/// family, as Android does for a font the app loads and before Android 14,
+/// has its family left uncompared, which the log says.
 pub(crate) fn fonts(
     platform: Platform,
     board: &[Element],
@@ -529,6 +531,11 @@ pub(crate) fn fonts(
                 || (from.family.is_some() && family.is_none()))
         {
             warnings.push(Warning::FontUnavailable { entry: b.clone() });
+        } else if from.family.is_some() && family.is_none() && size.is_some() {
+            crate::log::note(format_args!(
+                "font family of “{}” not compared: the shot gives its size but no family",
+                b.words
+            ));
         }
         if let (Some(from), Some(to)) = (from.size, size)
             && (from - to).abs() > FONT_SIZE_TOLERANCE
