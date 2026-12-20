@@ -222,10 +222,7 @@ fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> 
 /// other elements.
 fn measured_span(own: (f64, f64), other: (f64, f64)) -> (f64, f64) {
     let end = |span: (f64, f64)| span.0 + span.1;
-    let holds = |outer: (f64, f64), inner: (f64, f64)| {
-        outer.0 <= inner.0 + EDGE_TOLERANCE && end(outer) >= end(inner) - EDGE_TOLERANCE
-    };
-    if holds(own, other) || holds(other, own) {
+    if spans(own, other) || spans(other, own) {
         let start = own.0.min(other.0);
         (start, end(own).max(end(other)) - start)
     } else {
@@ -247,12 +244,16 @@ fn measured_area(own: Bounds, other: Bounds) -> Bounds {
     }
 }
 
+/// Whether the span <outer> holds the span <inner>, each as start and
+/// length on one axis, within the box tolerance at each end.
+fn spans(outer: (f64, f64), inner: (f64, f64)) -> bool {
+    outer.0 <= inner.0 + EDGE_TOLERANCE && outer.0 + outer.1 >= inner.0 + inner.1 - EDGE_TOLERANCE
+}
+
 /// Whether <outer> holds <inner>, within the box tolerance on each edge.
 fn holds(outer: Bounds, inner: Bounds) -> bool {
-    outer.x <= inner.x + EDGE_TOLERANCE
-        && outer.y <= inner.y + EDGE_TOLERANCE
-        && outer.x + outer.width >= inner.x + inner.width - EDGE_TOLERANCE
-        && outer.y + outer.height >= inner.y + inner.height - EDGE_TOLERANCE
+    spans((outer.x, outer.width), (inner.x, inner.width))
+        && spans((outer.y, outer.height), (inner.y, inner.height))
 }
 
 /// The parts of <area> outside <own>: the strips of <area> left of, right

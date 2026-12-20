@@ -173,12 +173,11 @@ pub(crate) fn inked<'a>(first: &'a Side<'a>, second: &'a Side<'a>) -> (Inked<'a>
 impl<'a> Inked<'a> {
     /// <side>'s picture with the areas <hidden>, in its own frame, left out.
     fn new(side: &'a Side<'a>, hidden: &[Bounds]) -> Self {
-        let hidden = hidden
-            .iter()
-            .map(|area| Rect::covered_by(side.picture, side.scale, *area))
-            .filter(|rect| !rect.is_empty())
-            .collect();
-        Self { side, hidden }
+        Self {
+            side,
+            hidden: Vec::new(),
+        }
+        .hiding(hidden.iter().copied())
     }
 
     /// This picture with the areas <also>, in its own frame, left out as
