@@ -330,3 +330,20 @@ fn a_findings_file_compared_again_keeps_the_pictures_record_and_takes_the_new_fi
     .unwrap();
     assert_eq!(before.drawn(SCENE), Some(("b0a2", report.as_path())));
 }
+
+#[test]
+fn a_file_is_linked_on_one_device_and_copied_on_two() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.png");
+    std::fs::write(&source, "picture").unwrap();
+    let linked = dir.path().join("linked.png");
+    place(&source, &linked, device_of).unwrap();
+    assert_eq!(std::fs::metadata(&linked).unwrap().nlink(), 2);
+    let copied = dir.path().join("copied.png");
+    let by_name = |path: &Path| Ok(u64::from(path.ends_with("source.png")));
+    place(&source, &copied, by_name).unwrap();
+    assert_eq!(std::fs::read_to_string(&copied).unwrap(), "picture");
+    assert_eq!(std::fs::metadata(&copied).unwrap().nlink(), 1);
+    assert_eq!(std::fs::metadata(&source).unwrap().nlink(), 2);
+}

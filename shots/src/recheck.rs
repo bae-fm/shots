@@ -58,8 +58,31 @@ pub struct ReportInputs {
     other: Map<String, Value>,
 }
 
+/// The device of the volume that holds <path>.
+fn device_of(path: &Path) -> std::io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata(path)?.dev())
+}
+
+/// Puts the file <source> at <target>: a hard link when the folder of <target>
+/// and <source> are on one device, a copy when they are on two, which a link
+/// cannot cross. <device> reads the device of a path.
+fn place(
+    source: &Path,
+    target: &Path,
+    device: impl Fn(&Path) -> std::io::Result<u64>,
+) -> std::io::Result<()> {
+    let folder = target.parent().unwrap_or(target);
+    if device(source)? == device(folder)? {
+        std::fs::hard_link(source, target)
+    } else {
+        std::fs::copy(source, target).map(|_| ())
+    }
+}
+
 /// Stages the selected pairs of a complete CI report as inputs to recheck.
-/// The pairs share files with the source. Recheck supplies the comparison
+/// The pairs' files are links to the source's when both folders are on one
+/// volume and copies when they are on two. Recheck supplies the comparison
 /// version, elements seen and findings for the subset.
 pub fn stage_reference(
     from: &Path,
@@ -92,9 +115,9 @@ pub fn stage_reference(
         for file in ReportInputs::pair_files(scene) {
             let source = from.join(&file);
             let target = into.join(file);
-            std::fs::hard_link(&source, &target).map_err(|e| {
+            place(&source, &target, device_of).map_err(|e| {
                 format!(
-                    "cannot link {} to {}: {e}",
+                    "cannot place {} at {}: {e}",
                     source.display(),
                     target.display()
                 )
