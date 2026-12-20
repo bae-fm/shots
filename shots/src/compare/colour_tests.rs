@@ -252,6 +252,7 @@ fn labelled(role: Role, words: &str, colour: Option<&str>) -> crate::shots::Elem
         size: None,
         weight: None,
         color: Some(c.to_string()),
+        family: None,
     });
     e
 }

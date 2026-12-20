@@ -31,6 +31,7 @@ impl What {
             | Self::Resized { element, .. }
             | Self::FontSize { element, .. }
             | Self::FontWeight { element, .. }
+            | Self::FontFamily { element, .. }
             | Self::Colour { element, .. }
             | Self::ForegroundColour { element, .. }
             | Self::TextColourUnavailable { element }
@@ -104,6 +105,18 @@ impl What {
                         0.0,
                     )
             }
+            (
+                Self::FontFamily {
+                    element,
+                    board,
+                    shot,
+                },
+                Self::FontFamily {
+                    element: now,
+                    board: now_board,
+                    shot: now_shot,
+                },
+            ) => element == now && board == now_board && shot == now_shot,
             (
                 Self::Colour {
                     element,

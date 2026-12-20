@@ -369,6 +369,12 @@ pub(crate) struct TextStyle {
     /// 100 to 900.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) weight: Option<u32>,
+    /// The family of the face the words are drawn in, as the platform names
+    /// it: the face Chrome drew most glyphs in on a board, the family of the
+    /// font a Mac reports, and on Android the family of the typeface Compose
+    /// resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<String>,
 }

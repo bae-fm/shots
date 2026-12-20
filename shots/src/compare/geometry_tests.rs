@@ -492,6 +492,7 @@ fn a_title_that_breaks_its_lines_at_other_words_warns_of_its_breaks() {
             size: Some(22.0),
             weight: Some(700),
             color: None,
+            family: None,
         });
         e
     };
@@ -528,6 +529,7 @@ fn note(width: f64, height: f64) -> Element {
         size: Some(12.0),
         weight: Some(400),
         color: None,
+        family: None,
     });
     e
 }
@@ -645,6 +647,7 @@ fn styled(size: Option<f64>, weight: Option<u32>) -> Element {
         size,
         weight,
         color: None,
+        family: None,
     });
     e
 }
@@ -659,6 +662,27 @@ fn platform_font_warnings(platform: Platform, board: &[Element], shot: &[Element
         .iter()
         .map(Warning::sentence)
         .collect()
+}
+
+/// android.component.restore-code.shown: the board sets the code in Menlo,
+/// the shot in Android's monospaced face.
+#[test]
+fn a_text_in_a_family_of_another_design_warns() {
+    let code = |family: &str| {
+        let mut e = note(320.0, 30.0);
+        e.text = Some(TextStyle {
+            size: Some(12.0),
+            weight: Some(400),
+            color: None,
+            family: Some(family.to_string()),
+        });
+        vec![e]
+    };
+    assert_eq!(
+        font_warnings(&code("Menlo"), &code("monospace")),
+        ["“Shared so they can join.” is set in monospace in the shot and Menlo on the board"]
+    );
+    assert!(font_warnings(&code("Droid Sans Mono"), &code("monospace")).is_empty());
 }
 
 #[test]
@@ -972,6 +996,7 @@ fn sized_text(words: &str, (x, y, width, height): (f64, f64, f64, f64), size: f6
         size: Some(size),
         weight: None,
         color: None,
+        family: None,
     });
     e
 }

@@ -9,6 +9,7 @@ pub(crate) mod colour;
 mod components;
 mod corners;
 mod cover;
+mod families;
 pub(crate) mod geometry;
 mod ink;
 mod lines;
@@ -541,6 +542,13 @@ pub(crate) enum Warning {
         board: u32,
         shot: u32,
     },
+    /// The text is drawn in a face of another design than the board's: the
+    /// family each side names ([`families::design`]).
+    FontFamily {
+        entry: Entry,
+        board: String,
+        shot: String,
+    },
     /// The board gives the text's font and the shot does not, so the checker
     /// could not compare it.
     FontUnavailable {
@@ -978,6 +986,7 @@ impl Warning {
             | Self::Resized { entry, .. }
             | Self::FontSize { entry, .. }
             | Self::FontWeight { entry, .. }
+            | Self::FontFamily { entry, .. }
             | Self::FontUnavailable { entry }
             | Self::Spaces { entry, .. }
             | Self::LineBreaks { entry, .. }
@@ -1020,6 +1029,10 @@ impl Warning {
             ),
             Self::FontWeight { entry, board, shot } => format!(
                 "{} is set at weight {shot} in the shot and {board} on the board",
+                quoted_words(entry)
+            ),
+            Self::FontFamily { entry, board, shot } => format!(
+                "{} is set in {shot} in the shot and {board} on the board",
                 quoted_words(entry)
             ),
             Self::FontUnavailable { entry } => format!(

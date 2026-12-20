@@ -21,10 +21,11 @@ private let treeLogger = ShotLog("AccessibilityTree")
 /// the lookup of one control leave each out, with the elements it holds.
 struct AccessibilityTree: Sendable {
     /// The words' look as the tree gives it: the font's name (which names
-    /// the weight), its size in points, and the colour, which words that set
-    /// none of their own leave out.
+    /// the weight), its family where the tree gives one, its size in points,
+    /// and the colour, which words that set none of their own leave out.
     struct TextStyle: Sendable {
         let fontName: String
+        let family: String?
         let size: Double
         let color: Color?
     }
@@ -506,6 +507,7 @@ struct AccessibilityTree: Sendable {
             else { return nil }
             return TextStyle(
                 fontName: name,
+                family: font["AXFontFamily"] as? String,
                 size: size,
                 color: try color(
                     attributes[NSAttributedString.Key(foregroundColor)],

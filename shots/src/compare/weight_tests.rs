@@ -34,6 +34,7 @@ fn text(weight: Option<u32>) -> Element {
             size: None,
             weight: Some(weight),
             color: None,
+            family: None,
         }),
         ..element(Role::Text, Some("Could not reach the cloud."), None)
     }

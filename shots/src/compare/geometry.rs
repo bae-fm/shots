@@ -489,8 +489,8 @@ pub(crate) fn drawn_places(
     (moves, warnings)
 }
 
-/// The font warnings of the text pairs: size past the tolerance, and any
-/// weight difference, where both sides give them. On a platform whose shots
+/// The font warnings of the text pairs: size past the tolerance, any weight
+/// difference, and a family of another design, where both sides give them. On a platform whose shots
 /// give each text's font (`Reading::shot_reads_fonts`), a text whose board
 /// gives a size or a weight that its shot does not is one the checker could
 /// not compare, and says so.
@@ -531,6 +531,15 @@ pub(crate) fn fonts(
                 entry: b.clone(),
                 board: from,
                 shot: to,
+            });
+        }
+        if let (Some(from), Some(to)) = (&from.family, to.and_then(|t| t.family.as_ref()))
+            && !super::families::same_design(from, to)
+        {
+            warnings.push(Warning::FontFamily {
+                entry: b.clone(),
+                board: from.clone(),
+                shot: to.clone(),
             });
         }
     }

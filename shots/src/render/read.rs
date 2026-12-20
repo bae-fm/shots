@@ -17,7 +17,12 @@ use crate::shots::{Bounds, Cover, Element, Role, TextStyle, WindowShape, words};
 use chromiumoxide::cdp::browser_protocol::accessibility::{
     AxNode, AxNodeId, AxPropertyName, AxValue, AxValueSourceType, EnableParams, GetFullAxTreeParams,
 };
-use chromiumoxide::cdp::browser_protocol::dom::ResolveNodeParams;
+use chromiumoxide::cdp::browser_protocol::css::{
+    EnableParams as CssEnableParams, GetPlatformFontsForNodeParams,
+};
+use chromiumoxide::cdp::browser_protocol::dom::{
+    BackendNodeId, GetDocumentParams, PushNodesByBackendIdsToFrontendParams, ResolveNodeParams,
+};
 use chromiumoxide::cdp::js_protocol::runtime::{CallArgument, CallFunctionOnParams};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -139,6 +144,9 @@ pub(crate) struct Raw {
     pub(crate) no_box: Option<&'static str>,
     /// A password field: what is typed shows masked, never as itself.
     pub(crate) secret: bool,
+    /// The family of the face Chrome drew most of a text's glyphs in, once
+    /// read ([`families`]).
+    pub(crate) family: Option<String>,
 }
 
 fn nonempty(text: Option<&str>) -> Option<String> {
@@ -474,7 +482,7 @@ fn element(
         enabled: !node.disabled,
         selected,
         text: if role == Role::Text {
-            text_style(geometry)
+            text_style(geometry, node.family.clone())
         } else {
             None
         },
@@ -493,13 +501,14 @@ fn element(
 }
 
 /// The style of a visible text: its size, weight and colour, when the page
-/// gave all three.
-fn text_style(geometry: &Geometry) -> Option<TextStyle> {
+/// gave all three, and the <family> of the face it is drawn in.
+fn text_style(geometry: &Geometry, family: Option<String>) -> Option<TextStyle> {
     let (size, weight, color) = (geometry.size?, geometry.weight?, geometry.color.as_deref()?);
     srgb(color).map(|color| TextStyle {
         size: Some(size),
         weight: Some(weight),
         color: Some(color),
+        family,
     })
 }
 
@@ -1236,6 +1245,17 @@ async fn gather(
         }
         nodes.push(raw);
     }
+    // Each measured text, by its place in <nodes> and its DOM node.
+    let texts: Vec<(usize, i64)> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| node.geometry.is_some() && Role::for_node(node, platform) == Role::Text)
+        .filter_map(|(at, node)| node.backend.map(|backend| (at, backend)))
+        .collect();
+    let backends: Vec<i64> = texts.iter().map(|&(_, backend)| backend).collect();
+    for ((at, _), family) in texts.into_iter().zip(families(page, &backends).await?) {
+        nodes[at].family = family;
+    }
     // A sliver goes with all it holds, as the iOS element list leaves it.
     let mut index: HashMap<String, usize> = HashMap::new();
     for (at, node) in nodes.iter().enumerate() {
@@ -1250,6 +1270,45 @@ async fn gather(
         }
     }
     Ok(nodes)
+}
+
+/// The family of the face Chrome drew most glyphs of each DOM node of
+/// <backends> in, as the face names itself; none for a node Chrome drew no
+/// glyph of.
+async fn families(page: &DrawPage, backends: &[i64]) -> Result<Vec<Option<String>>, ReadError> {
+    if backends.is_empty() {
+        return Ok(Vec::new());
+    }
+    // The CSS domain reads fonts by node id, which a node gets once the DOM
+    // domain has sent the document.
+    page.run(GetDocumentParams::default())
+        .await
+        .map_err(protocol)?;
+    page.run(CssEnableParams::default())
+        .await
+        .map_err(protocol)?;
+    let pushed = page
+        .run(PushNodesByBackendIdsToFrontendParams::new(
+            backends.iter().map(|&b| BackendNodeId::new(b)).collect(),
+        ))
+        .await
+        .map_err(protocol)?;
+    let mut families = Vec::with_capacity(backends.len());
+    for node in pushed.result.node_ids {
+        let fonts = page
+            .run(GetPlatformFontsForNodeParams::new(node))
+            .await
+            .map_err(protocol)?
+            .result
+            .fonts;
+        families.push(
+            fonts
+                .into_iter()
+                .max_by(|a, b| a.glyph_count.total_cmp(&b.glyph_count))
+                .map(|font| font.family_name),
+        );
+    }
+    Ok(families)
 }
 
 /// Whether a node of <role>, its role on its platform (`Role::for_node`), is

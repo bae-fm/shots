@@ -81,13 +81,20 @@ struct ShotElementTests {
             value: .text("Finish reset from cloud?"),
             style: AccessibilityTree.TextStyle(
                 fontName: ".AppleSystemUIFontBold",
+                family: ".AppleSystemUIFont",
                 size: 22,
                 color: nil
             )
         )
         let text = ShotElementList.Element(node: node).text
         #expect(
-            text == ShotElementList.TextStyle(size: 22, weight: 700, color: nil)
+            text
+                == ShotElementList.TextStyle(
+                    size: 22,
+                    weight: 700,
+                    color: nil,
+                    family: ".AppleSystemUIFont"
+                )
         )
     }
 }

@@ -1,6 +1,8 @@
 package builds.shots
 
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -14,6 +16,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.toSize
 import org.json.JSONObject
 
@@ -475,12 +480,35 @@ internal object ElementList {
                 else -> null
             }
 
-    /** The text's size in sp, weight on the 100 to 900 scale, and colour, from the layout it was drawn with. */
+    /**
+     * The text's size in sp, weight on the 100 to 900 scale, colour, and the family of the system typeface it is drawn
+     * in, from the layout it was drawn with.
+     */
     private fun textStyle(layout: TextLayoutResult): JSONObject {
         val style = layout.layoutInput.style
         val out = JSONObject().put("size", style.fontSize.value.toDouble())
         style.fontWeight?.let { out.put("weight", it.weight) }
         if (style.color.isSpecified) out.put("color", hex(style.color.toArgb()))
+        family(layout)?.let { out.put("family", it) }
         return out
+    }
+
+    /**
+     * The family name of the system typeface Compose resolved for the text, such as `sans-serif` or `monospace`; null for
+     * a typeface the app loads from its own font files, which Android names no family of, and before Android 14, which
+     * gives no typeface's family.
+     */
+    private fun family(layout: TextLayoutResult): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val style = layout.layoutInput.style
+        val typeface =
+            layout.layoutInput.fontFamilyResolver
+                .resolve(
+                    style.fontFamily,
+                    style.fontWeight ?: FontWeight.Normal,
+                    style.fontStyle ?: FontStyle.Normal,
+                    style.fontSynthesis ?: FontSynthesis.All,
+                ).value as? Typeface
+        return typeface?.systemFontFamilyName
     }
 }

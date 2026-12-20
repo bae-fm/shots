@@ -60,6 +60,8 @@ struct ShotElementList: Encodable {
         let weight: Int?
         /// `#RRGGBBAA`, sRGB; absent when the words set no colour.
         let color: String?
+        /// The font's family; absent when the tree gives none.
+        let family: String?
     }
 
     struct Element: Encodable {
@@ -375,7 +377,8 @@ extension ShotElementList.Element {
                     byte($0.blue),
                     byte($0.alpha)
                 )
-            }
+            },
+            family: style.family
         )
     }
 

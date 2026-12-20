@@ -275,6 +275,11 @@ pub(crate) enum What {
         board: u32,
         shot: u32,
     },
+    FontFamily {
+        element: Element,
+        board: String,
+        shot: String,
+    },
     Colour {
         element: Element,
         part: Part,
@@ -355,6 +360,7 @@ impl What {
             Self::Resized { .. } => Some(WarningKind::Resized),
             Self::FontSize { .. } => Some(WarningKind::FontSize),
             Self::FontWeight { .. } => Some(WarningKind::FontWeight),
+            Self::FontFamily { .. } => Some(WarningKind::FontFamily),
             Self::Colour { .. } => Some(WarningKind::Colour),
             Self::ForegroundColour { .. } => Some(WarningKind::ForegroundColour),
             Self::TextColourUnavailable { .. } => Some(WarningKind::TextColourUnavailable),
@@ -437,6 +443,11 @@ impl From<&Warning> for What {
                 element: entry.into(),
                 board: *board,
                 shot: *shot,
+            },
+            Warning::FontFamily { entry, board, shot } => Self::FontFamily {
+                element: entry.into(),
+                board: board.clone(),
+                shot: shot.clone(),
             },
             Warning::Colour {
                 entry,

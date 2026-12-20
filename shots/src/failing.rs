@@ -17,6 +17,7 @@ pub(crate) enum WarningKind {
     Resized,
     FontSize,
     FontWeight,
+    FontFamily,
     FontUnavailable,
     Spaces,
     LineBreaks,

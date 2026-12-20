@@ -1552,3 +1552,28 @@ fn a_field_has_the_focus_and_the_selection_whose_marks_lie_in_its_box() {
     FieldMarks::default().apply(&mut unmarked);
     assert_eq!(unmarked[0].focused, None);
 }
+
+/// A text gives the family of the face Chrome drew it in, which the font
+/// stack names only as one choice of several.
+#[tokio::test]
+async fn a_text_gives_the_family_of_the_face_chrome_drew_it_in() {
+    let board = "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Roboto:wght@400&amp;display=swap\">\
+<x-dc><helmet><style>body{margin:0}</style></helmet>\
+<p style=\"font:400 20px 'No Such Face', Roboto, monospace\">Drawn in Roboto</p></x-dc>";
+    let root = fixture::tree(&[("fixture.family", board)]);
+    let elements = fixture::with_browser(root.path(), async |server, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        let url = server.board_url("fixture.family");
+        let rendered = render(&page, "fixture.family", &url, Frame { w: 300, h: 100 })
+            .await
+            .unwrap();
+        elements(&page, rendered.frame, None, Platform::Android).await
+    })
+    .await
+    .unwrap();
+    let text = find(&elements, Role::Text, "Drawn in Roboto");
+    assert_eq!(
+        text.text.as_ref().and_then(|style| style.family.as_deref()),
+        Some("Roboto")
+    );
+}
