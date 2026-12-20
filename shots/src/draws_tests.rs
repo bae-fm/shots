@@ -30,6 +30,17 @@ fn folders() -> boards::Folders {
     }
 }
 
+/// The request of `builds shots draws` for the drawings named in <boards>
+/// and <components> at <at> and <against>.
+fn args(at: &str, against: &str, boards: &[String], components: &[String]) -> DrawsArgs {
+    DrawsArgs {
+        at: at.to_string(),
+        against: against.to_string(),
+        boards: boards.to_vec(),
+        components: components.to_vec(),
+    }
+}
+
 const BOARD: &str = "web.dashboard.designs-publish";
 
 /// A shared board's name, which starts with no platform.
@@ -105,10 +116,7 @@ fn a_board_whose_bytes_change_and_drawing_does_not_draws_alike_and_a_redrawn_one
     let same = lines(
         &test_git(),
         repo.path(),
-        "a",
-        "b",
-        &boards,
-        &[],
+        &args("a", "b", &boards, &[]),
         &folders(),
         VERSION,
     )
@@ -117,10 +125,7 @@ fn a_board_whose_bytes_change_and_drawing_does_not_draws_alike_and_a_redrawn_one
     let moved = lines(
         &test_git(),
         repo.path(),
-        "b",
-        "c",
-        &boards,
-        &[],
+        &args("b", "c", &boards, &[]),
         &folders(),
         VERSION,
     )
@@ -197,10 +202,7 @@ fn a_preview_draws_at_rest_even_when_a_rule_marks_an_animation_important() {
         let drawings = lines(
             &test_git(),
             repo.path(),
-            revision,
-            "at-rest",
-            &[],
-            &[component.to_string()],
+            &args(revision, "at-rest", &[], &[component.to_string()]),
             &folders(),
             VERSION,
         )
@@ -232,10 +234,7 @@ fn a_label_below_the_viewport_changes_the_full_preview_drawing() {
     let drawings = lines(
         &test_git(),
         repo.path(),
-        "before-label",
-        "after-label",
-        &[],
-        &[component.to_string()],
+        &args("before-label", "after-label", &[], &[component.to_string()]),
         &folders(),
         VERSION,
     )
@@ -299,10 +298,7 @@ fn a_board_or_component_that_neither_revision_draws_draws_alike_when_their_merge
     let both_gone = lines(
         &test_git(),
         repo.path(),
-        "d",
-        "e",
-        &boards,
-        &components,
+        &args("d", "e", &boards, &components),
         &folders(),
         VERSION,
     )
@@ -323,10 +319,7 @@ fn a_board_or_component_that_no_revision_holds_is_an_error() {
     let error = lines(
         &test_git(),
         repo.path(),
-        "d",
-        "e",
-        &missing,
-        &[],
+        &args("d", "e", &missing, &[]),
         &folders(),
         VERSION,
     )
@@ -339,10 +332,7 @@ fn a_board_or_component_that_no_revision_holds_is_an_error() {
     let error = lines(
         &test_git(),
         repo.path(),
-        "d",
-        "e",
-        &[],
-        &missing,
+        &args("d", "e", &[], &missing),
         &folders(),
         VERSION,
     )
@@ -362,10 +352,7 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
         let changed = lines(
             &test_git(),
             repo.path(),
-            at,
-            against,
-            &boards,
-            &components,
+            &args(at, against, &boards, &components),
             &folders(),
             VERSION,
         )
@@ -388,10 +375,7 @@ fn without_selectors_draws_compares_the_boards_and_previews_of_both_revisions() 
         let drawings = lines(
             &test_git(),
             repo.path(),
-            at,
-            against,
-            &[],
-            &[],
+            &args(at, against, &[], &[]),
             &folders(),
             VERSION,
         )
@@ -419,10 +403,7 @@ fn without_selectors_draws_reports_a_canvas_entry_whose_file_is_missing() {
     let error = lines(
         &test_git(),
         repo.path(),
-        "HEAD",
-        "c",
-        &[],
-        &[],
+        &args("HEAD", "c", &[], &[]),
         &folders(),
         VERSION,
     )
@@ -509,10 +490,7 @@ fn a_shared_board_whose_bytes_alone_change_draws_alike() {
     let found = lines(
         &test_git(),
         repo.path(),
-        "a",
-        "b",
-        &boards,
-        &[],
+        &args("a", "b", &boards, &[]),
         &folders(),
         VERSION,
     )
@@ -529,10 +507,7 @@ fn a_screen_board_whose_file_gains_a_comment_draws_alike() {
     let found = lines(
         &test_git(),
         repo.path(),
-        "s1",
-        "s2",
-        &boards,
-        &[],
+        &args("s1", "s2", &boards, &[]),
         &folders(),
         VERSION,
     )

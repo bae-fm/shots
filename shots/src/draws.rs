@@ -95,16 +95,7 @@ pub(crate) fn command(
     root: &Path,
     args: DrawsArgs,
 ) -> Result<bool, String> {
-    let lines = lines(
-        git,
-        root,
-        &args.at,
-        &args.against,
-        &args.boards,
-        &args.components,
-        checker.folders,
-        &checker.versions.boards,
-    )?;
+    let lines = lines(git, root, &args, checker.folders, &checker.versions.boards)?;
     for line in lines {
         println!("{line}");
     }
@@ -112,19 +103,22 @@ pub(crate) fn command(
 }
 
 /// The names of the boards and component previews of the repo at <root>
-/// that draw the same at <at> and at <against>: the lines `alike <what>` and
-/// `differs <what>`, one for each selected drawing. <boards_version> is the
-/// checker's, which each screen board's hash names.
+/// that draw the same at the two revisions of <args>: the lines `alike
+/// <what>` and `differs <what>`, one for each selected drawing.
+/// <boards_version> is the checker's, which each screen board's hash names.
 pub(crate) fn lines(
     git: &boards::Git,
     root: &Path,
-    at: &str,
-    against: &str,
-    boards: &[String],
-    components: &[String],
+    args: &DrawsArgs,
     folders: &boards::Folders,
     boards_version: &str,
 ) -> Result<Vec<String>, String> {
+    let DrawsArgs {
+        at,
+        against,
+        boards,
+        components,
+    } = args;
     let selection = if boards.is_empty() && components.is_empty() {
         Selection::All
     } else {
