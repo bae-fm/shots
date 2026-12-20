@@ -67,7 +67,15 @@ fn places_on(
         false,
     )
     .pairs;
-    drawn_places(platform, &board.side(), &shot.side(), &pairs, slack, wraps)
+    drawn_places(
+        platform,
+        &board.side(),
+        &shot.side(),
+        &[],
+        &pairs,
+        slack,
+        wraps,
+    )
 }
 
 /// The drawn-place warnings of two sides of <platform> ([`places_on`]).
@@ -148,6 +156,44 @@ fn a_drawing_may_sit_a_point_and_a_half_off_and_two_points_warn() {
         warnings(&board, &lower(2.0)),
         ["“One” moved 2 pt down in the shot"]
     );
+}
+
+/// ios.settings.playback.receiver-menu: the box of "Details…" spans the
+/// menu's glass, whose outermost pixel column blends in the glyph of the page
+/// text the menu covers, taller in the shot than on the board.
+#[test]
+fn a_material_s_rim_takes_no_part_in_where_an_element_inside_draws() {
+    let board = labelled(buttons());
+    let one = buttons()[0].bounds;
+    let rim = at(one.x, one.y + 14.0, 1.0 / SCALE, 12.0);
+    let mut inks: Vec<Option<Bounds>> = buttons().iter().map(|e| Some(label(e))).collect();
+    inks.push(Some(rim));
+    let shot = Drawing::new(buttons(), &inks);
+    let pairs = compare(
+        Platform::Ios,
+        &board.elements,
+        &shot.elements,
+        Slots::NONE,
+        false,
+    )
+    .pairs;
+    let sentences = |materials: &[Bounds]| -> Vec<String> {
+        drawn_places(
+            Platform::Ios,
+            &board.side(),
+            &shot.side(),
+            materials,
+            &pairs,
+            0.0,
+            false,
+        )
+        .1
+        .iter()
+        .map(Warning::sentence)
+        .collect()
+    };
+    assert!(!sentences(&[]).is_empty());
+    assert!(sentences(&[one]).is_empty());
 }
 
 #[test]

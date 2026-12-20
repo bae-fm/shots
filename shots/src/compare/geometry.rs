@@ -338,15 +338,24 @@ fn beside(
 /// `glyph_slack` is the font's), a text of several lines on either side may
 /// wrap at another word, so its size is not compared: no board or app change
 /// closes a line count or a line length that the two fonts set apart.
+///
+/// <materials> are the boxes the system fills with its material in the shot,
+/// whose rims take no part in the measure on either side
+/// ([`super::ink::Inked::hiding_rims`]).
 pub(crate) fn drawn_places(
     platform: Platform,
     board: &Side,
     shot: &Side,
+    materials: &[Bounds],
     pairs: &[(Entry, Entry)],
     glyph_slack: f64,
     wraps_by_font: bool,
 ) -> (Vec<Move>, Vec<Warning>) {
     let (board_ink, shot_ink) = inked(board, shot);
+    let (board_ink, shot_ink) = (
+        board_ink.hiding_rims(materials),
+        shot_ink.hiding_rims(materials),
+    );
     let (mut moves, mut warnings) = (Vec::new(), Vec::new());
     for (b, s) in pairs {
         if let Some(over) =

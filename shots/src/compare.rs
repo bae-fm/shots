@@ -632,6 +632,7 @@ fn geometry_of(
     platform: Platform,
     board: &Side,
     shot: &Side,
+    materials: &[Bounds],
     pairs: &[(Entry, Entry)],
 ) -> (Vec<geometry::Move>, Vec<Warning>) {
     let allowances = backend::of(platform).allowances();
@@ -643,6 +644,7 @@ fn geometry_of(
         platform,
         board,
         shot,
+        materials,
         pairs,
         glyph_slack,
         allowances.board_font_advance_points.is_some(),
@@ -696,7 +698,14 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
         return false;
     };
     let area = Bounds::union(here, [there]);
+    let rims: Vec<Bounds> = now
+        .materials
+        .iter()
+        .chain(base.materials)
+        .copied()
+        .collect();
     let (now_ink, base_ink) = ink::inked(&now.side, &base.side);
+    let (now_ink, base_ink) = (now_ink.hiding_rims(&rims), base_ink.hiding_rims(&rims));
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
     let in_place = match (now_ink.ink(area), base_ink.ink(area)) {
@@ -720,7 +729,13 @@ pub(crate) fn since_base(
 ) -> SinceBase {
     let mut since = SinceBase::default();
     let place = |matched: &Matched| {
-        let (moves, _) = geometry_of(platform, board, &matched.side, &matched.pairs);
+        let (moves, _) = geometry_of(
+            platform,
+            board,
+            &matched.side,
+            matched.materials,
+            &matched.pairs,
+        );
         let placement = regions::Measured::of(board, &moves);
         let window = window_of(platform, board, &matched.side, window);
         (placement, window)
@@ -772,7 +787,7 @@ pub(crate) fn warnings(
     materials: &[Bounds],
     pairs: &[(Entry, Entry)],
 ) -> Vec<Warning> {
-    let (moves, mut found) = geometry_of(platform, board, shot, pairs);
+    let (moves, mut found) = geometry_of(platform, board, shot, materials, pairs);
     found.extend(geometry::fonts(
         platform,
         board.elements,

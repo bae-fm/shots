@@ -195,6 +195,43 @@ impl<'a> Inked<'a> {
         }
     }
 
+    /// This picture with the rim of each of <materials>, boxes the system
+    /// fills with its material in its own frame, left out as well: the
+    /// outermost pixels of a material blend in what lies past its edge, such
+    /// as a glyph of the text a menu covers, which says nothing of where an
+    /// element inside the material draws.
+    pub(crate) fn hiding_rims(&self, materials: &[Bounds]) -> Inked<'a> {
+        let mut hidden = self.hidden.clone();
+        for material in materials {
+            let rect = Rect::covered_by(self.side.picture, self.side.scale, *material);
+            if rect.is_empty() {
+                continue;
+            }
+            hidden.extend([
+                Rect {
+                    right: rect.left + 1,
+                    ..rect
+                },
+                Rect {
+                    left: rect.right - 1,
+                    ..rect
+                },
+                Rect {
+                    bottom: rect.top + 1,
+                    ..rect
+                },
+                Rect {
+                    top: rect.bottom - 1,
+                    ..rect
+                },
+            ]);
+        }
+        Inked {
+            side: self.side,
+            hidden,
+        }
+    }
+
     /// Where the picture draws inside <area> ([`Ink`]), against the
     /// background around the area ([`Inked::read`]). None
     /// when no shown pixel of the area is far from the background: faint
