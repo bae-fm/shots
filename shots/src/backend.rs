@@ -12,8 +12,15 @@ use std::path::Path;
 /// How the board reader reads a board for a platform.
 #[derive(Clone, Copy)]
 pub(crate) struct Reading {
-    /// Whether a Chrome role of a node is a window over the page.
+    /// Whether a Chrome role of a node is a window over the page, which the
+    /// board reader reads as a tree of its own.
     pub(crate) window_role: fn(&str) -> bool,
+    /// Whether a Chrome role of the root of a board's tree is a window whose
+    /// picture hides the page under its box, so that an element of the page
+    /// there is neither missing nor extra (`cover::under_window`). A Mac
+    /// sheet or alert hides the page as a menu does, though the board
+    /// reader reads only a menu as a window.
+    pub(crate) hiding_role: fn(&str) -> bool,
     /// Whether a native role of a shot's node is a table's column, which the
     /// tree lists after the table's rows and which holds the rows' own cells:
     /// it draws nothing over them.
@@ -146,6 +153,7 @@ impl Backend for Mac {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |role| role == "menu",
+            hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |role| role == "AXColumn",
             windows_before_page: false,
             menu_button_is_popup: true,
@@ -202,6 +210,7 @@ impl Backend for Ios {
             // board reads such a window before the screen, as on Android,
             // so its list starts with what the shot lists.
             window_role: |role| matches!(role, "menu" | "dialog"),
+            hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
             windows_before_page: true,
             // SwiftUI's `Menu` reads as a button on iOS.
@@ -250,6 +259,7 @@ impl Backend for Android {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |role| matches!(role, "menu" | "dialog"),
+            hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
             windows_before_page: true,
             menu_button_is_popup: false,
@@ -297,6 +307,7 @@ impl Backend for Web {
     fn reading(&self) -> Reading {
         Reading {
             window_role: |_| false,
+            hiding_role: |_| false,
             column_role: |_| false,
             windows_before_page: false,
             menu_button_is_popup: false,

@@ -966,6 +966,69 @@ fn a_board_element_under_a_sheet_the_board_lists_is_not_missing() {
 }
 
 #[test]
+fn a_board_text_under_a_mac_sheet_the_shot_does_not_list_is_not_missing() {
+    // mac.album.edit: the edit sheet hides the album page's track rows, which
+    // the board lists and the shot's page, laid out 0 pt wide under the
+    // sheet, does not.
+    use Role::{Other, Text};
+    let board = [
+        placed(
+            Text,
+            Some("2"),
+            None,
+            "StaticText",
+            (434.5, 692.75, 7.3, 14.0),
+        ),
+        placed(
+            Text,
+            Some("Margins"),
+            None,
+            "StaticText",
+            (454.0, 692.0, 49.5, 16.0),
+        ),
+        placed(
+            Text,
+            Some("3:58"),
+            None,
+            "StaticText",
+            (680.5, 692.75, 25.3, 14.0),
+        ),
+        placed(Other, None, None, "dialog", (50.0, 50.0, 1100.0, 1000.0)),
+        placed(
+            Text,
+            Some("Edit release"),
+            Some(3),
+            "StaticText",
+            (66.0, 63.75, 83.8, 19.0),
+        ),
+    ];
+    let shot = [
+        placed(Other, None, None, "AXWindow", (0.0, 0.0, 1200.0, 1100.0)),
+        placed(Other, None, Some(0), "AXGroup", (420.0, 640.0, 0.0, 160.0)),
+        placed(
+            Other,
+            None,
+            Some(0),
+            "AXSheet",
+            (50.0, 50.0, 1100.0, 1000.0),
+        ),
+        placed(
+            Text,
+            Some("Edit release"),
+            Some(2),
+            "AXStaticText",
+            (66.0, 64.0, 84.0, 19.0),
+        ),
+    ];
+    let sentences: Vec<String> = compare(Platform::Mac, &board, &shot, Slots::NONE, false)
+        .findings
+        .iter()
+        .map(Finding::sentence)
+        .collect();
+    assert!(sentences.is_empty(), "{sentences:?}");
+}
+
+#[test]
 fn a_shot_element_under_a_menu_the_shot_lists_inside_the_page_is_not_extra() {
     // android.component.source-field.each-source-answered: the board's menu
     // (91.8, 24, 272.2 x 178), listed first, is a window over the bio; the

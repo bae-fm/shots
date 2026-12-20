@@ -131,8 +131,8 @@ pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> O
 
 /// Whether a window of <board>'s list hides <entry> of <list>, one side's
 /// list, so that its picture cannot show the element: the board lists a tree
-/// whose root the platform reads as a window over the page
-/// (`Reading::window_role`), the window's box holds the middle of the entry's
+/// whose root's role hides the page under the window's box
+/// (`Reading::hiding_role`), the window's box holds the middle of the entry's
 /// box, and the entry lies outside the window. On the board, an entry lies
 /// outside a window when it lies outside the window's tree. A shot may list a
 /// window in a tree of its own or inside the page's tree, so the shot's window
@@ -176,7 +176,7 @@ pub(crate) fn under_window(
     };
     (0..board.len())
         .filter(|&window| {
-            board[window].parent.is_none() && (reading.window_role)(&board[window].native)
+            board[window].parent.is_none() && (reading.hiding_role)(&board[window].native)
         })
         .find(|&window| at.middle_within(board[window].bounds) && outside(window))
 }
