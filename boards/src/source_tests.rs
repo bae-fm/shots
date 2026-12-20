@@ -424,3 +424,58 @@ fn a_scratch_folder_is_new_even_when_an_earlier_process_left_one_of_the_same_nam
         "the folder another process left stays as it was"
     );
 }
+
+/// A folder with an executable-looking `git` file, for PATH.
+fn folder_with_git(scratch: &Scratch, name: &str) -> PathBuf {
+    let folder = scratch.dir.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("git"), "").unwrap();
+    folder
+}
+
+#[test]
+fn git_program_is_the_first_git_on_path() {
+    let scratch = Scratch::new("git-program");
+    let first = folder_with_git(&scratch, "first");
+    let second = folder_with_git(&scratch, "second");
+    let path = std::env::join_paths([&first, &second]).unwrap();
+    let found = resolve_git(&path, true, || fail!("xcrun must not run")).unwrap();
+    assert_eq!(found, first.join("git"));
+}
+
+#[test]
+fn git_program_replaces_the_shim_with_xcodes_git_on_macos_only() {
+    // The shim exists only on a Mac, so the test needs PATH to name it.
+    if !Path::new(GIT_SHIM).is_file() {
+        return;
+    }
+    let path = std::ffi::OsString::from("/usr/bin");
+    let xcode = || Ok(PathBuf::from("/xcode/git"));
+    assert_eq!(
+        resolve_git(&path, true, xcode).unwrap(),
+        Path::new("/xcode/git")
+    );
+    assert_eq!(
+        resolve_git(&path, false, xcode).unwrap(),
+        Path::new(GIT_SHIM)
+    );
+}
+
+#[test]
+fn git_program_fails_when_the_xcode_lookup_fails() {
+    if !Path::new(GIT_SHIM).is_file() {
+        return;
+    }
+    let error = resolve_git(OsStr::new("/usr/bin"), true, || {
+        fail!("xcrun --find git failed: no")
+    })
+    .unwrap_err();
+    assert_eq!(error.text(), "xcrun --find git failed: no");
+}
+
+#[test]
+fn git_program_fails_without_git_on_path() {
+    let scratch = Scratch::new("git-program");
+    let error = resolve_git(scratch.dir.as_os_str(), true, || fail!("unused")).unwrap_err();
+    assert_eq!(error.text(), "no git on PATH");
+}

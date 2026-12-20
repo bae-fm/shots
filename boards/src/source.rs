@@ -10,7 +10,8 @@
 //! one build per distinct design system, and a folder's, whose files may
 //! change at any time, are built on each read.
 
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use crate::tokens::{TOKENS_JSON, tokens_css};
@@ -39,9 +40,69 @@ static WORK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 
 /// `git -C <dir>`.
 pub fn git(dir: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = git_command();
     command.arg("-C").arg(dir);
     command
+}
+
+/// A command that starts git, with no arguments. On a Mac whose git on PATH
+/// is `/usr/bin/git`, a shim that looks up the selected Xcode's git at each
+/// start, it starts Xcode's git itself, which costs one process start.
+///
+/// Panics when the lookup fails, naming the command that failed: git cannot
+/// start, and no caller can do more than report that.
+pub fn git_command() -> Command {
+    Command::new(git_program())
+}
+
+/// The git program, found once per process: PATH's git, or Xcode's when PATH's
+/// is the shim at `/usr/bin/git` on macOS.
+pub fn git_program() -> &'static Path {
+    static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        resolve_git(&path, cfg!(target_os = "macos"), xcode_git)
+            .unwrap_or_else(|error| panic!("{error}"))
+    })
+}
+
+const GIT_SHIM: &str = "/usr/bin/git";
+
+/// The git to start, given PATH's value <path>: the first `git` file on it, or
+/// what <xcode_git> finds when that is the shim and <macos> is true.
+fn resolve_git(
+    path: &OsStr,
+    macos: bool,
+    xcode_git: impl FnOnce() -> Result<PathBuf>,
+) -> Result<PathBuf> {
+    let on_path = std::env::split_paths(path)
+        .map(|folder| folder.join("git"))
+        .find(|candidate| candidate.is_file());
+    match on_path {
+        Some(found) if macos && found == Path::new(GIT_SHIM) => xcode_git(),
+        Some(found) => Ok(found),
+        None => fail!("no git on PATH"),
+    }
+}
+
+/// The selected Xcode's git, from `xcrun --find git`.
+fn xcode_git() -> Result<PathBuf> {
+    let output = Command::new("xcrun")
+        .args(["--find", "git"])
+        .stdin(Stdio::null())
+        .output()
+        .context(|| "running xcrun --find git".to_string())?;
+    if !output.status.success() {
+        fail!(
+            "xcrun --find git failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let found = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if found.is_empty() {
+        fail!("xcrun --find git printed no path");
+    }
+    Ok(PathBuf::from(found))
 }
 
 /// stdout of a git command that must succeed, as text. <what> says what the
