@@ -43,6 +43,11 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
+/// The git that tests start: `git` from PATH.
+pub fn test_git() -> crate::Git {
+    crate::Git::at_program("git")
+}
+
 /// A new repo at <dir> with one commit.
 pub fn repo(dir: &Path) {
     std::fs::create_dir_all(dir).expect("creatable");

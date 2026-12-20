@@ -14,6 +14,10 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ran.status.success(), "git {args:?}: {ran:?}");
 }
 
+fn test_git() -> boards::Git {
+    boards::Git::at_program("git")
+}
+
 /// The checker's cache folder, and no fonts folder, as on a host that is not
 /// a Mac.
 fn folders() -> boards::Folders {
@@ -96,9 +100,29 @@ fn copy_board(repo: &Path, name: &str) {
 fn a_board_whose_bytes_change_and_drawing_does_not_draws_alike_and_a_redrawn_one_differs() {
     let repo = history();
     let boards = vec![BOARD.to_string()];
-    let same = lines(repo.path(), "a", "b", &boards, &[], &folders(), VERSION).unwrap();
+    let same = lines(
+        &test_git(),
+        repo.path(),
+        "a",
+        "b",
+        &boards,
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap();
     assert_eq!(same, vec![format!("alike board {BOARD}")]);
-    let moved = lines(repo.path(), "b", "c", &boards, &[], &folders(), VERSION).unwrap();
+    let moved = lines(
+        &test_git(),
+        repo.path(),
+        "b",
+        "c",
+        &boards,
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap();
     assert_eq!(moved, vec![format!("differs board {BOARD}")]);
 }
 
@@ -106,6 +130,7 @@ fn a_board_whose_bytes_change_and_drawing_does_not_draws_alike_and_a_redrawn_one
 fn a_board_draws_at_the_device_scale_of_a_shot() {
     let repo = history();
     let drawn = read(
+        &test_git(),
         repo.path(),
         "a",
         &folders(),
@@ -168,6 +193,7 @@ fn a_preview_draws_at_rest_even_when_a_rule_marks_an_animation_important() {
     }
     for revision in ["stylesheet-bob", "inline-bob"] {
         let drawings = lines(
+            &test_git(),
             repo.path(),
             revision,
             "at-rest",
@@ -202,6 +228,7 @@ fn a_label_below_the_viewport_changes_the_full_preview_drawing() {
         git(repo.path(), &["tag", revision]);
     }
     let drawings = lines(
+        &test_git(),
         repo.path(),
         "before-label",
         "after-label",
@@ -268,6 +295,7 @@ fn a_board_or_component_that_neither_revision_draws_draws_alike_when_their_merge
     let boards = vec![BOARD.to_string()];
     let components = vec![component.clone()];
     let both_gone = lines(
+        &test_git(),
         repo.path(),
         "d",
         "e",
@@ -290,13 +318,33 @@ fn a_board_or_component_that_neither_revision_draws_draws_alike_when_their_merge
 fn a_board_or_component_that_no_revision_holds_is_an_error() {
     let (repo, _) = history_with_deletions();
     let missing = vec!["no-such-board".to_string()];
-    let error = lines(repo.path(), "d", "e", &missing, &[], &folders(), VERSION).unwrap_err();
+    let error = lines(
+        &test_git(),
+        repo.path(),
+        "d",
+        "e",
+        &missing,
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap_err();
     assert!(
         error.contains("board no-such-board exists at neither"),
         "{error}"
     );
     let missing = vec!["NoSuchComponent".to_string()];
-    let error = lines(repo.path(), "d", "e", &[], &missing, &folders(), VERSION).unwrap_err();
+    let error = lines(
+        &test_git(),
+        repo.path(),
+        "d",
+        "e",
+        &[],
+        &missing,
+        &folders(),
+        VERSION,
+    )
+    .unwrap_err();
     assert!(
         error.contains("component NoSuchComponent exists at neither"),
         "{error}"
@@ -310,6 +358,7 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
     let components = vec![component.clone()];
     for (at, against) in [("p", "d"), ("d", "p")] {
         let changed = lines(
+            &test_git(),
             repo.path(),
             at,
             against,
@@ -334,7 +383,17 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
 fn without_selectors_draws_compares_the_boards_and_previews_of_both_revisions() {
     let (repo, component) = history_with_deletions();
     for (at, against) in [("p", "d"), ("d", "p")] {
-        let drawings = lines(repo.path(), at, against, &[], &[], &folders(), VERSION).unwrap();
+        let drawings = lines(
+            &test_git(),
+            repo.path(),
+            at,
+            against,
+            &[],
+            &[],
+            &folders(),
+            VERSION,
+        )
+        .unwrap();
         assert!(
             drawings.contains(&format!("differs board {BOARD}")),
             "{drawings:?}"
@@ -355,7 +414,17 @@ fn without_selectors_draws_reports_a_canvas_entry_whose_file_is_missing() {
     let repo = history();
     std::fs::remove_file(repo.path().join(boards::board_path(BOARD))).unwrap();
     git(repo.path(), &["commit", "-q", "-am", "missing board"]);
-    let error = lines(repo.path(), "HEAD", "c", &[], &[], &folders(), VERSION).unwrap_err();
+    let error = lines(
+        &test_git(),
+        repo.path(),
+        "HEAD",
+        "c",
+        &[],
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap_err();
     assert!(
         error.starts_with("HEAD:") && error.contains(&boards::board_path(BOARD)),
         "{error}"
@@ -435,7 +504,17 @@ fn history_with_shot_board() -> tempfile::TempDir {
 fn a_shared_board_whose_bytes_alone_change_draws_alike() {
     let repo = history_of(SHARED_BOARD);
     let boards = vec![SHARED_BOARD.to_string()];
-    let found = lines(repo.path(), "a", "b", &boards, &[], &folders(), VERSION).unwrap();
+    let found = lines(
+        &test_git(),
+        repo.path(),
+        "a",
+        "b",
+        &boards,
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap();
     assert_eq!(found, vec![format!("alike board {SHARED_BOARD}")]);
 }
 
@@ -445,6 +524,16 @@ fn a_shared_board_whose_bytes_alone_change_draws_alike() {
 fn a_screen_board_whose_file_gains_a_comment_draws_alike() {
     let repo = history_with_shot_board();
     let boards = vec![SHOT_BOARD.to_string()];
-    let found = lines(repo.path(), "s1", "s2", &boards, &[], &folders(), VERSION).unwrap();
+    let found = lines(
+        &test_git(),
+        repo.path(),
+        "s1",
+        "s2",
+        &boards,
+        &[],
+        &folders(),
+        VERSION,
+    )
+    .unwrap();
     assert_eq!(found, vec![format!("alike board {SHOT_BOARD}")]);
 }

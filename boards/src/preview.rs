@@ -163,8 +163,8 @@ pub fn is_component_name(name: &str) -> bool {
 pub fn cards(from: &Source, cache: &Path) -> Result<Vec<Card>> {
     match from {
         Source::Dir(dir) => cards_in(dir),
-        Source::Commit { repo, rev } => {
-            if !exists_in(repo, rev, COMPONENTS)? {
+        Source::Commit { git, repo, rev } => {
+            if !exists_in(git, repo, rev, COMPONENTS)? {
                 return Ok(Vec::new());
             }
             in_scratch(cache, |work| {

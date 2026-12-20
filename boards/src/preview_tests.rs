@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Scratch, commit, git, repo};
+use crate::testing::{Scratch, commit, git, repo, test_git};
 
 /// A repo with components `Row` (a card 120 high in the group "Lists and
 /// rows" of the section macOS), `Tall` (a card 300 high whose first line
@@ -36,6 +36,7 @@ fn each_component_with_a_preview_has_a_card_of_its_height_at_a_folder_and_a_comm
     for from in [
         Source::Dir(&dir),
         Source::Commit {
+            git: &test_git(),
             repo: &dir,
             rev: &at,
         },
@@ -75,6 +76,7 @@ fn each_component_with_a_preview_has_a_card_of_its_height_at_a_folder_and_a_comm
     let empty = git(&dir, &["rev-list", "--max-parents=0", "HEAD"]);
     let none = cards(
         &Source::Commit {
+            git: &test_git(),
             repo: &dir,
             rev: &empty,
         },

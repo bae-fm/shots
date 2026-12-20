@@ -292,9 +292,9 @@ pub(crate) fn lines(uncovered: &[Uncovered], against: Option<&str>) -> Vec<Strin
 /// at <root> draw that no preview row shows (or, with `--against`, those the
 /// listing at that revision lacks); false when `--against` finds one.
 pub(crate) fn command(checker: &Checker, root: &Path, args: StatesArgs) -> Result<bool, String> {
-    let now = read(root, args.at.as_deref(), checker.folders)?;
+    let now = read(checker.git, root, args.at.as_deref(), checker.folders)?;
     let listed = match &args.against {
-        Some(rev) => added(now, &read(root, Some(rev), checker.folders)?),
+        Some(rev) => added(now, &read(checker.git, root, Some(rev), checker.folders)?),
         None => now,
     };
     for line in lines(&listed, args.against.as_deref()) {
@@ -307,6 +307,7 @@ pub(crate) fn command(checker: &Checker, root: &Path, args: StatesArgs) -> Resul
 /// its files are, or as they are at revision <at>, which is written into a
 /// scratch folder of the cache of <folders> to be drawn.
 pub(crate) fn read(
+    git: &boards::Git,
     root: &Path,
     at: Option<&str>,
     folders: &boards::Folders,
@@ -314,7 +315,7 @@ pub(crate) fn read(
     let Some(rev) = at else {
         return Ok(uncovered(&draw(root, folders)?));
     };
-    design::at_revision(root, rev, &folders.cache, |work| {
+    design::at_revision(git, root, rev, &folders.cache, |work| {
         draw(work, folders).map(|drawn| uncovered(&drawn))
     })
 }

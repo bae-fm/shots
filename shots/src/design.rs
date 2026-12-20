@@ -139,12 +139,17 @@ impl DesignSystem {
 /// revision <rev>, written into a scratch folder of <cache> (the design
 /// system's inputs and the repo's `.shots` included).
 pub(crate) fn at_revision<T>(
+    git: &boards::Git,
     root: &Path,
     rev: &str,
     cache: &Path,
     use_it: impl FnOnce(&Path) -> Result<T, String>,
 ) -> Result<T, String> {
-    let source = boards::Source::Commit { repo: root, rev };
+    let source = boards::Source::Commit {
+        git,
+        repo: root,
+        rev,
+    };
     source.check().map_err(|e| e.text())?;
     let mut paths = vec!["design".to_string()];
     paths.extend(
@@ -154,11 +159,11 @@ pub(crate) fn at_revision<T>(
             .into_iter()
             .filter(|p| p != "design" && !p.starts_with("design/")),
     );
-    if boards::exists_in(root, rev, crate::settings::FILE).map_err(|e| e.text())? {
+    if boards::exists_in(git, root, rev, crate::settings::FILE).map_err(|e| e.text())? {
         paths.push(crate::settings::FILE.to_string());
     }
     boards::in_scratch(cache, |work| {
-        boards::export(root, rev, &paths, work, "the design files")?;
+        boards::export(git, root, rev, &paths, work, "the design files")?;
         use_it(work).map_err(boards::Error::new)
     })
     .map_err(|e| format!("{rev}: {}", e.text()))

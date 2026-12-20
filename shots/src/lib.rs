@@ -141,6 +141,9 @@ pub struct Checker<'a> {
     /// pinned Chrome and the scratch folders the design system is built in),
     /// and the folder of the SF Mono files the boards' pages load.
     pub folders: &'a boards::Folders,
+    /// The git program, which the program resolves once where it starts
+    /// (`boards::Git::find`).
+    pub git: &'a boards::Git,
 }
 
 impl Selection {
@@ -437,9 +440,9 @@ fn scenes(
 }
 
 /// The commit at the checkout's head.
-fn commit(root: &Path) -> Result<String, String> {
+fn commit(git: &boards::Git, root: &Path) -> Result<String, String> {
     let text = boards::git_text(
-        boards::git(root).args(["rev-parse", "--short=9", "HEAD"]),
+        git.at(root).args(["rev-parse", "--short=9", "HEAD"]),
         "name the head commit",
     )
     .map_err(|e| e.to_string())?;
@@ -447,11 +450,11 @@ fn commit(root: &Path) -> Result<String, String> {
 }
 
 /// The repo the program runs in: git's top of the working directory.
-fn repository_root() -> Result<PathBuf, String> {
+fn repository_root(git: &boards::Git) -> Result<PathBuf, String> {
     let here =
         std::env::current_dir().map_err(|e| format!("cannot read the working directory: {e}"))?;
     let top = boards::git_text(
-        boards::git(&here).args(["rev-parse", "--show-toplevel"]),
+        git.at(&here).args(["rev-parse", "--show-toplevel"]),
         "find the repo builds shots runs in",
     )
     .map_err(|e| e.to_string())?;
@@ -522,7 +525,7 @@ fn write_report(
 }
 
 fn run(checker: &Checker, action: Action) -> Result<bool, String> {
-    let root = repository_root()?;
+    let root = repository_root(checker.git)?;
     let settings = Settings::load(&root).map_err(|e| e.to_string())?;
     let read_declared = || declared::read(&root, &settings.declared).map_err(|e| e.to_string());
     match action {
@@ -587,7 +590,13 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 },
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
-            let header = header(checker, &taken.names, commit(&root)?, base, &outcome);
+            let header = header(
+                checker,
+                &taken.names,
+                commit(checker.git, &root)?,
+                base,
+                &outcome,
+            );
             finish(&outcome, &header, &shots.join("report"))
         }
         Action::BoardSizes { selection, boards } => {
@@ -788,6 +797,7 @@ mod tests {
         let checker = Checker {
             versions: &versions,
             folders: &folders,
+            git: &boards::Git::at_program("git"),
         };
         let outcome = verify::Outcome {
             runtime: String::new(),

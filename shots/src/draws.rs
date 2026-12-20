@@ -91,6 +91,7 @@ enum Selection<'a> {
 /// true.
 pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result<bool, String> {
     let lines = lines(
+        checker.git,
         root,
         &args.at,
         &args.against,
@@ -110,6 +111,7 @@ pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result
 /// `differs <what>`, one for each selected drawing. <boards_version> is the
 /// checker's, which each screen board's hash names.
 pub(crate) fn lines(
+    git: &boards::Git,
     root: &Path,
     at: &str,
     against: &str,
@@ -123,8 +125,8 @@ pub(crate) fn lines(
     } else {
         Selection::Named { boards, components }
     };
-    let before = read(root, at, folders, selection, boards_version)?;
-    let after = read(root, against, folders, selection, boards_version)?;
+    let before = read(git, root, at, folders, selection, boards_version)?;
+    let after = read(git, root, against, folders, selection, boards_version)?;
     let names: BTreeSet<_> = before.keys().chain(after.keys()).collect();
     let mut base = None;
     names
@@ -138,9 +140,9 @@ pub(crate) fn lines(
             if before.is_none() && after.is_none() {
                 let base = match &base {
                     Some(base) => base,
-                    None => base.insert(merge_base(root, at, against)?),
+                    None => base.insert(merge_base(git, root, at, against)?),
                 };
-                if !holds(root, base, what)? {
+                if !holds(git, root, base, what)? {
                     return Err(format!(
                         "{what} exists at neither {at} nor {against}, nor at their merge base {base}, so it names no drawing"
                     ));
@@ -160,9 +162,9 @@ pub(crate) fn lines(
 }
 
 /// The commit where the histories of <at> and <against> meet.
-fn merge_base(root: &Path, at: &str, against: &str) -> Result<String, String> {
+fn merge_base(git: &boards::Git, root: &Path, at: &str, against: &str) -> Result<String, String> {
     boards::git_text(
-        boards::git(root).args(["merge-base", at, against]),
+        git.at(root).args(["merge-base", at, against]),
         &format!("find the merge base of {at} and {against}"),
     )
     .map(|base| base.trim().to_string())
@@ -171,24 +173,25 @@ fn merge_base(root: &Path, at: &str, against: &str) -> Result<String, String> {
 
 /// Does revision <rev> hold the board or component <what> (`board <name>` or
 /// `component <name>`)?
-fn holds(root: &Path, rev: &str, what: &str) -> Result<bool, String> {
+fn holds(git: &boards::Git, root: &Path, rev: &str, what: &str) -> Result<bool, String> {
     let path = match what.split_once(' ') {
         Some(("board", name)) => boards::board_path(name),
         Some(("component", name)) => boards::preview::preview_path(name),
         _ => return Err(format!("{what} is neither a board nor a component")),
     };
-    boards::exists_in(root, rev, &path).map_err(|e| e.to_string())
+    boards::exists_in(git, root, rev, &path).map_err(|e| e.to_string())
 }
 
 /// How the repo at <root> draws the selection at revision <rev>.
 fn read(
+    git: &boards::Git,
     root: &Path,
     rev: &str,
     folders: &boards::Folders,
     selection: Selection<'_>,
     boards_version: &str,
 ) -> Result<Drawings, String> {
-    design::at_revision(root, rev, &folders.cache, |work| {
+    design::at_revision(git, root, rev, &folders.cache, |work| {
         draw(work, folders, selection, boards_version)
     })
 }

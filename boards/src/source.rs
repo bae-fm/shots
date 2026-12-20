@@ -24,7 +24,11 @@ pub enum Source<'a> {
     Dir(&'a Path),
     /// The files at revision <rev> of the repo that <repo> (any of its
     /// worktrees) is in.
-    Commit { repo: &'a Path, rev: &'a str },
+    Commit {
+        git: &'a Git,
+        repo: &'a Path,
+        rev: &'a str,
+    },
 }
 
 /// The design system's bundles, the paths each is read from.
@@ -38,35 +42,38 @@ const BUNDLER: &str = "design/system/build-bundle.py";
 
 static WORK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// `git -C <dir>`.
-pub fn git(dir: &Path) -> Command {
-    let mut command = git_command();
-    command.arg("-C").arg(dir);
-    command
-}
+/// The git program that commands start: PATH's git, or the selected Xcode's
+/// when PATH's is the shim at `/usr/bin/git` on macOS. A program finds it once
+/// at its start with `Git::find` and passes it to the code that starts git.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Git(PathBuf);
 
-/// A command that starts git, with no arguments. On a Mac whose git on PATH
-/// is `/usr/bin/git`, a shim that looks up the selected Xcode's git at each
-/// start, it starts Xcode's git itself, which costs one process start.
-///
-/// When the lookup fails, it starts `git` from PATH as before. Without a
-/// working git that start fails, and the caller's error says why: the shim
-/// asks the same `xcrun` that failed.
-pub fn git_command() -> Command {
-    Command::new(git_program())
-}
-
-/// The git program, found once per process: PATH's git, or Xcode's when PATH's
-/// is the shim at `/usr/bin/git` on macOS, or `git` when the lookup fails.
-fn git_program() -> &'static Path {
-    static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    PROGRAM.get_or_init(|| {
+impl Git {
+    /// The git on this process's PATH, resolved as `resolve_git` says. On a
+    /// Mac whose git on PATH is the shim, it is Xcode's git itself, which
+    /// saves the shim's lookup at each start. Fails when there is no git or
+    /// the Xcode lookup fails.
+    pub fn find() -> Result<Git> {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        resolve_git(&path, cfg!(target_os = "macos"), xcode_git).unwrap_or_else(|error| {
-            eprintln!("{error}; starting git from PATH");
-            PathBuf::from("git")
-        })
-    })
+        resolve_git(&path, cfg!(target_os = "macos"), xcode_git).map(Git)
+    }
+
+    /// The git at <program>, as found by the caller.
+    pub fn at_program(program: impl Into<PathBuf>) -> Git {
+        Git(program.into())
+    }
+
+    /// A command that starts git, with no arguments.
+    pub fn command(&self) -> Command {
+        Command::new(&self.0)
+    }
+
+    /// `git -C <dir>`.
+    pub fn at(&self, dir: &Path) -> Command {
+        let mut command = self.command();
+        command.arg("-C").arg(dir);
+        command
+    }
 }
 
 const GIT_SHIM: &str = "/usr/bin/git";
@@ -145,9 +152,10 @@ fn git_bytes(output: Output, what: &str) -> Result<Vec<u8>> {
 
 /// Whether <path> is a file or folder at <rev> of the repo <top> is in.
 /// Fails when git cannot read <rev> there.
-pub fn exists_in(top: &Path, rev: &str, path: &str) -> Result<bool> {
+pub fn exists_in(git: &Git, top: &Path, rev: &str, path: &str) -> Result<bool> {
     let output = git_output(
-        git(top).args(["cat-file", "-e", &format!("{rev}:{path}")]),
+        git.at(top)
+            .args(["cat-file", "-e", &format!("{rev}:{path}")]),
         &format!("look for {path} in {rev}"),
     )?;
     match output.status.code() {
@@ -156,7 +164,8 @@ pub fn exists_in(top: &Path, rev: &str, path: &str) -> Result<bool> {
         // repo it cannot read.
         Some(128) => {
             git_text(
-                git(top).args(["rev-parse", "--verify", &format!("{rev}^{{tree}}")]),
+                git.at(top)
+                    .args(["rev-parse", "--verify", &format!("{rev}^{{tree}}")]),
                 &format!("read {rev}"),
             )?;
             Ok(false)
@@ -188,11 +197,11 @@ impl Source<'_> {
     /// The full id of the commit that a commit source's revision names, or
     /// None for a folder; fails when the revision names no commit.
     pub fn check(&self) -> Result<Option<String>> {
-        let Source::Commit { repo, rev } = self else {
+        let Source::Commit { git, repo, rev } = self else {
             return Ok(None);
         };
         let commit = git_text(
-            git(repo).args([
+            git.at(repo).args([
                 "rev-parse",
                 "--verify",
                 "--quiet",
@@ -211,13 +220,14 @@ impl Source<'_> {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(error) => fail!("reading {}: {error}", self.label(rel)),
             },
-            Source::Commit { repo, rev } => {
-                if !exists_in(repo, rev, rel)? {
+            Source::Commit { git, repo, rev } => {
+                if !exists_in(git, repo, rev, rel)? {
                     return Ok(None);
                 }
                 let what = format!("read {}", self.label(rel));
                 let output = git_output(
-                    git(repo).args(["cat-file", "blob", &format!("{rev}:{rel}")]),
+                    git.at(repo)
+                        .args(["cat-file", "blob", &format!("{rev}:{rel}")]),
                     &what,
                 )?;
                 let text = String::from_utf8(git_bytes(output, &what)?)
@@ -280,7 +290,7 @@ impl Source<'_> {
                 self.name()
             ))
         })?;
-        let Source::Commit { repo, rev } = self else {
+        let Source::Commit { git, repo, rev } = self else {
             return in_scratch(cache, |work| {
                 self.copy_out(&inputs, work)?;
                 self.run_bundler(work)?;
@@ -294,13 +304,14 @@ impl Source<'_> {
         let mut key = Vec::new();
         for input in &inputs {
             let hash = git_text(
-                git(repo).args(["rev-parse", "--verify", &format!("{rev}:{input}")]),
+                git.at(repo)
+                    .args(["rev-parse", "--verify", &format!("{rev}:{input}")]),
                 &format!("find {rev}:{input}"),
             )?;
             key.push(hash.trim().to_string());
         }
         // One folder name for the inputs' hashes: git's hash of the list of them.
-        let entry = cache.join(git_hash(repo, &key.join("\n"))?);
+        let entry = cache.join(git_hash(git, repo, &key.join("\n"))?);
         if !entry.is_dir() {
             self.generate(&inputs, cache, &entry)?;
         }
@@ -316,7 +327,9 @@ impl Source<'_> {
     /// paths in the repo.
     pub(crate) fn copy_out(&self, inputs: &[String], into: &Path) -> Result<()> {
         match self {
-            Source::Commit { repo, rev } => export(repo, rev, inputs, into, "the design system"),
+            Source::Commit { git, repo, rev } => {
+                export(git, repo, rev, inputs, into, "the design system")
+            }
             Source::Dir(dir) => {
                 for input in inputs {
                     copy_tree(&dir.join(input), &into.join(input))?;
@@ -410,9 +423,9 @@ impl Source<'_> {
     /// the target it holds. Fails when the source has no <input>.
     fn links_under(&self, input: &str) -> Result<Vec<(String, String)>> {
         match self {
-            Source::Commit { repo, rev } => {
+            Source::Commit { git, repo, rev } => {
                 let listing = git_text(
-                    git(repo).args(["ls-tree", "-r", "-z", rev, "--", input]),
+                    git.at(repo).args(["ls-tree", "-r", "-z", rev, "--", input]),
                     &format!("list {rev}:{input}"),
                 )?;
                 if listing.is_empty() {
@@ -427,7 +440,8 @@ impl Source<'_> {
                         continue;
                     }
                     let target = git_text(
-                        git(repo).args(["cat-file", "blob", &format!("{rev}:{path}")]),
+                        git.at(repo)
+                            .args(["cat-file", "blob", &format!("{rev}:{path}")]),
                         &format!("read the link {rev}:{path}"),
                     )?;
                     links.push((path.to_string(), target.trim_end_matches('\n').to_string()));
@@ -522,9 +536,17 @@ pub fn in_scratch<T>(cache: &Path, use_it: impl FnOnce(&Path) -> Result<T>) -> R
 /// Writes <paths> as they are at <rev> of the repo <repo> is in into <into>,
 /// which it creates, at their paths in the repo. <what> names them in an
 /// error.
-pub fn export(repo: &Path, rev: &str, paths: &[String], into: &Path, what: &str) -> Result<()> {
+pub fn export(
+    git: &Git,
+    repo: &Path,
+    rev: &str,
+    paths: &[String],
+    into: &Path,
+    what: &str,
+) -> Result<()> {
     std::fs::create_dir_all(into).context(|| format!("making {}", into.display()))?;
-    let archive = git(repo)
+    let archive = git
+        .at(repo)
         .arg("archive")
         .arg(rev)
         .arg("--")
@@ -594,8 +616,9 @@ fn resolve_link(path: &str, target: &str) -> Option<String> {
 }
 
 /// Git's object hash of <text>, as `git hash-object --stdin` writes it.
-fn git_hash(repo: &Path, text: &str) -> Result<String> {
-    let mut child = git(repo)
+fn git_hash(git: &Git, repo: &Path, text: &str) -> Result<String> {
+    let mut child = git
+        .at(repo)
         .args(["hash-object", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

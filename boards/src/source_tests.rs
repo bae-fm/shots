@@ -1,5 +1,5 @@
 use super::*;
-use crate::testing::{Scratch, commit, design_system, git, repo, tokens_json};
+use crate::testing::{Scratch, commit, design_system, git, repo, test_git, tokens_json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -54,6 +54,7 @@ fn a_file_is_read_from_a_directory_or_a_commit_and_a_missing_one_is_named() {
     let first = commit(&dir);
     std::fs::write(dir.join("design/mocks/A.dc.html"), "<x-dc>changed</x-dc>").unwrap();
     let at = Source::Commit {
+        git: &test_git(),
         repo: &dir,
         rev: &first,
     };
@@ -74,12 +75,14 @@ fn a_file_is_read_from_a_directory_or_a_commit_and_a_missing_one_is_named() {
     );
     assert_eq!(at.check().unwrap(), Some(first.clone()));
     let branch = Source::Commit {
+        git: &test_git(),
         repo: &dir,
         rev: "main",
     };
     assert_eq!(branch.check().unwrap(), Some(first.clone()));
     assert_eq!(Source::Dir(&dir).check().unwrap(), None);
     let nowhere = Source::Commit {
+        git: &test_git(),
         repo: &dir,
         rev: "no-such-branch",
     };
@@ -91,10 +94,10 @@ fn exists_in_tells_a_folder_a_file_and_a_missing_path_apart() {
     let scratch = Scratch::new("source-exists");
     let dir = tree(&scratch);
     commit(&dir);
-    assert!(exists_in(&dir, "HEAD", "design/mocks").unwrap());
-    assert!(exists_in(&dir, "HEAD", "design/mocks/A.dc.html").unwrap());
-    assert!(!exists_in(&dir, "HEAD", "design/mocks/Gone.dc.html").unwrap());
-    assert!(exists_in(&dir, "origin/gone", "design/mocks").is_err());
+    assert!(exists_in(&test_git(), &dir, "HEAD", "design/mocks").unwrap());
+    assert!(exists_in(&test_git(), &dir, "HEAD", "design/mocks/A.dc.html").unwrap());
+    assert!(!exists_in(&test_git(), &dir, "HEAD", "design/mocks/Gone.dc.html").unwrap());
+    assert!(exists_in(&test_git(), &dir, "origin/gone", "design/mocks").is_err());
 }
 
 #[test]
@@ -110,7 +113,14 @@ fn the_tokens_are_read_from_a_directory_or_a_commit_and_an_error_names_their_fil
     );
     let first = commit(&dir);
     std::fs::write(&tokens, tokens_json("2")).unwrap();
-    let at = |rev: &str| Source::Commit { repo: &dir, rev }.tokens_css();
+    let at = |rev: &str| {
+        Source::Commit {
+            git: &test_git(),
+            repo: &dir,
+            rev,
+        }
+        .tokens_css()
+    };
     assert!(at(&first).unwrap().contains("--tokens: 1;"));
     assert!(
         Source::Dir(&dir)
@@ -143,13 +153,25 @@ fn a_commits_design_system_is_generated_from_its_own_sources_once() {
     let dir = tree(&scratch);
     let first = commit(&dir);
     let at = |rev: &str| {
-        Source::Commit { repo: &dir, rev }
-            .design_system(&cache(&scratch))
-            .unwrap()
+        Source::Commit {
+            git: &test_git(),
+            repo: &dir,
+            rev,
+        }
+        .design_system(&cache(&scratch))
+        .unwrap()
     };
     // The commit holds no generated file; its sources generate them.
-    assert!(!exists_in(&dir, &first, "design/system/tokens.css").unwrap());
-    assert!(!exists_in(&dir, &first, "design/system/components/bundle.js").unwrap());
+    assert!(!exists_in(&test_git(), &dir, &first, "design/system/tokens.css").unwrap());
+    assert!(
+        !exists_in(
+            &test_git(),
+            &dir,
+            &first,
+            "design/system/components/bundle.js"
+        )
+        .unwrap()
+    );
     let [tokens, css, js] = at(&first);
     assert!(tokens.contains("--tokens: 1;") && css.contains(".bundle { color: red; }"));
     assert!(js.contains("BUNDLE_MARK"));
@@ -175,8 +197,16 @@ fn a_commits_design_system_is_generated_from_its_own_sources_once() {
 fn a_commit_whose_design_system_cannot_be_generated_says_why() {
     let scratch = Scratch::new("source-ungenerated");
     let dir = tree(&scratch);
-    let read =
-        |rev: &str| message(Source::Commit { repo: &dir, rev }.design_system(&cache(&scratch)));
+    let read = |rev: &str| {
+        message(
+            Source::Commit {
+                git: &test_git(),
+                repo: &dir,
+                rev,
+            }
+            .design_system(&cache(&scratch)),
+        )
+    };
     std::fs::write(dir.join("design/system/tokens.json"), "not json").unwrap();
     let broken = commit(&dir);
     let error = read(&broken);
@@ -220,9 +250,13 @@ fn a_design_system_source_linked_from_elsewhere_in_the_repo_is_exported_with_it(
     git(&dir, &["add", "linked.js"]);
     let linked = commit(&dir);
     let js = |rev: &str| {
-        Source::Commit { repo: &dir, rev }
-            .design_system(&cache(&scratch))
-            .unwrap()[2]
+        Source::Commit {
+            git: &test_git(),
+            repo: &dir,
+            rev,
+        }
+        .design_system(&cache(&scratch))
+        .unwrap()[2]
             .clone()
     };
     assert!(js(&linked).contains("LINKED_MARK"));
