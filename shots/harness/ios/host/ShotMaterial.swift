@@ -5,17 +5,22 @@ import UIKit
 /// the check compares none of them with a board's.
 @MainActor
 enum ShotMaterial {
-    /// The class of the view that draws one list of a system menu, the menu's
-    /// own or a submenu's. UIKit gives a menu no public class, and its
-    /// accessibility tree gives it no type that tells it from another
-    /// container, so the host matches the view by its class's name. The
-    /// harness's tests fail when a system version names it otherwise.
-    private static let menuList = "_UIContextMenuListView"
+    /// The classes of the views that draw a material: one list of a system
+    /// menu, the menu's own or a submenu's, and the glass of a popover, such
+    /// as the one a confirmation dialog shows, with its tip. UIKit gives
+    /// neither a public class, and its accessibility tree gives them no type
+    /// that tells them from another container, so the host matches each view
+    /// by its class's name. The harness's tests fail when a system version
+    /// names one otherwise.
+    private static let classes: Set<String> = [
+        "_UIContextMenuListView", "_UIPopoverGlassBackground",
+    ]
 
-    /// The frames on the screen of the system menu lists `view` shows.
+    /// The frames on the screen of the system menu lists and popover glass
+    /// `view` shows.
     static func frames(in view: UIView) -> [CGRect] {
         if view.isHidden || view.alpha == 0 { return [] }
-        if String(describing: type(of: view)) == menuList {
+        if classes.contains(String(describing: type(of: view))) {
             return [
                 UIAccessibility.convertToScreenCoordinates(
                     view.bounds,

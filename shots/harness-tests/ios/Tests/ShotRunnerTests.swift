@@ -216,6 +216,32 @@ final class ShotRunnerTests: XCTestCase {
         }
     }
 
+    func testAConfirmationPopoversGlassIsAMaterial() throws {
+        try capture("=ios.harness.confirmation")
+        let list = try list("ios.harness.confirmation")
+        let asked = ["Remove this album?", "Remove album"]
+        let labels = list.elements.compactMap(\.label)
+        for label in asked {
+            XCTAssertTrue(labels.contains(label), "\(labels)")
+        }
+        // The popover's glass is one box, which holds its words and button.
+        XCTAssertEqual(list.materials.count, 1, "\(list.materials)")
+        let glass = try XCTUnwrap(list.materials.first)
+        for element in list.elements
+        where asked.contains(element.label ?? "") {
+            XCTAssertGreaterThanOrEqual(element.bounds.x, glass.x)
+            XCTAssertGreaterThanOrEqual(element.bounds.y, glass.y)
+            XCTAssertLessThanOrEqual(
+                element.bounds.x + element.bounds.width,
+                glass.x + glass.width
+            )
+            XCTAssertLessThanOrEqual(
+                element.bounds.y + element.bounds.height,
+                glass.y + glass.height
+            )
+        }
+    }
+
     func testASceneThatTapsInTurnShootsWhatTheLastTapOpens() throws {
         try capture("=ios.harness.menu-sheet")
         let labels = try list("ios.harness.menu-sheet").elements

@@ -33,6 +33,9 @@ enum ShotHarnessHost {
         ShotScene(id: "ios.harness.menu-sheet", touches: ["View", "Details"]) {
             ShotStage(DetailsMenu())
         },
+        ShotScene(id: "ios.harness.confirmation", touches: "Remove") {
+            ShotStage(Confirmation())
+        },
         ShotScene(id: "ios.harness-taps.missing", touches: ["View", "Missing"])
         {
             ShotStage(DetailsMenu())
@@ -254,6 +257,27 @@ struct HeldRow: View {
                 Button("Add to queue") {}
             }
         }
+    }
+}
+
+/// A button that asks before it acts, in the popover iOS points at the
+/// button, as an app asks before it deletes.
+struct Confirmation: View {
+    @State
+    private var asking = false
+
+    var body: some View {
+        Button("Remove") { asking = true }
+            .padding()
+            .confirmationDialog(
+                "Remove this album?",
+                isPresented: $asking,
+                titleVisibility: .visible
+            ) {
+                Button("Remove album", role: .destructive) {}
+            } message: {
+                Text("Its tracks stay in the library.")
+            }
     }
 }
 
