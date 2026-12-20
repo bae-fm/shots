@@ -1,5 +1,6 @@
 use super::*;
 use crate::testing::{Scratch, commit, design_system, git, repo, tokens_json};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 fn message<T: std::fmt::Debug>(result: Result<T>) -> String {
@@ -429,8 +430,22 @@ fn a_scratch_folder_is_new_even_when_an_earlier_process_left_one_of_the_same_nam
 fn folder_with_git(scratch: &Scratch, name: &str) -> PathBuf {
     let folder = scratch.dir.join(name);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("git"), "").unwrap();
+    let git = folder.join("git");
+    std::fs::write(&git, "").unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
     folder
+}
+
+#[test]
+fn git_program_skips_a_git_file_that_is_not_executable() {
+    let scratch = Scratch::new("git-program-mode");
+    let plain = scratch.dir.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("git"), "").unwrap();
+    let real = folder_with_git(&scratch, "real");
+    let path = std::env::join_paths([&plain, &real]).unwrap();
+    let found = resolve_git(&path, true, || fail!("xcrun must not run")).unwrap();
+    assert_eq!(found, real.join("git"));
 }
 
 #[test]

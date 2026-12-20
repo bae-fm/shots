@@ -49,20 +49,21 @@ pub fn git(dir: &Path) -> Command {
 /// is `/usr/bin/git`, a shim that looks up the selected Xcode's git at each
 /// start, it starts Xcode's git itself, which costs one process start.
 ///
-/// Panics when the lookup fails, naming the command that failed: git cannot
-/// start, and no caller can do more than report that.
+/// When the lookup fails, it starts `git` from PATH as before. Without a
+/// working git that start fails, and the caller's error says why: the shim
+/// asks the same `xcrun` that failed.
 pub fn git_command() -> Command {
     Command::new(git_program())
 }
 
 /// The git program, found once per process: PATH's git, or Xcode's when PATH's
-/// is the shim at `/usr/bin/git` on macOS.
-pub fn git_program() -> &'static Path {
+/// is the shim at `/usr/bin/git` on macOS, or `git` when the lookup fails.
+fn git_program() -> &'static Path {
     static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     PROGRAM.get_or_init(|| {
         let path = std::env::var_os("PATH").unwrap_or_default();
         resolve_git(&path, cfg!(target_os = "macos"), xcode_git)
-            .unwrap_or_else(|error| panic!("{error}"))
+            .unwrap_or_else(|_| PathBuf::from("git"))
     })
 }
 
@@ -77,12 +78,18 @@ fn resolve_git(
 ) -> Result<PathBuf> {
     let on_path = std::env::split_paths(path)
         .map(|folder| folder.join("git"))
-        .find(|candidate| candidate.is_file());
+        .find(|candidate| is_executable_file(candidate));
     match on_path {
         Some(found) if macos && found == Path::new(GIT_SHIM) => xcode_git(),
         Some(found) => Ok(found),
         None => fail!("no git on PATH"),
     }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// The selected Xcode's git, from `xcrun --find git`.
