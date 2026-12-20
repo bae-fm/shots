@@ -9,15 +9,18 @@
 ///   font list draws `sans-serif` in Roboto, `serif` in Noto Serif and
 ///   `monospace` in Droid Sans Mono.
 /// - macOS names its system face `.AppleSystemUIFont`, and Chrome may give
-///   the same face as `System Font`, `.SF NS` or `SF Pro`.
+///   the same face as `System Font`, `.SF NS` or `SF Pro`. It names its
+///   monospaced system face `.AppleSystemUIFontMonospaced`, which boards
+///   draw from the `SF Mono` files (`boards::fonts`).
 pub(crate) fn design(name: &str) -> &str {
-    const SAME: [(&str, &str); 6] = [
+    const SAME: [(&str, &str); 7] = [
         ("sans-serif", "Roboto"),
         ("serif", "Noto Serif"),
         ("monospace", "Droid Sans Mono"),
         (".AppleSystemUIFont", "SF Pro"),
         ("System Font", "SF Pro"),
         (".SF NS", "SF Pro"),
+        (".AppleSystemUIFontMonospaced", "SF Mono"),
     ];
     SAME.iter()
         .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
