@@ -369,12 +369,48 @@ impl Palette {
     }
 }
 
+/// The share of the box's left or right edge column that one group of
+/// colours fills to be a second surface the box crosses: a glyph's strokes
+/// fill less of it.
+const SURFACE_EDGE_SHARE: f64 = 0.5;
+
+/// The centres of the second surfaces that the box from (`left`, `top`) to
+/// before (`right`, `bottom`), in pixels, crosses besides its <background>:
+/// each group of colours within [`DELTA_E_TOLERANCE`] of each other that
+/// fills more than [`SURFACE_EDGE_SHARE`] of the box's left or right edge
+/// column, such as the unfilled part of a progress chip that a label spans.
+fn surfaces(
+    picture: &Picture,
+    (left, top, right, bottom): (i64, i64, i64, i64),
+    background: Lab,
+) -> Vec<Lab> {
+    [left, right - 1]
+        .into_iter()
+        .flat_map(|x| {
+            let mut column: HashMap<Rgb, usize> = HashMap::new();
+            for y in top..bottom {
+                if let Some(colour) = pixel(picture, x, y) {
+                    *column.entry(colour).or_default() += 1;
+                }
+            }
+            let least = column.values().sum::<usize>() as f64 * SURFACE_EDGE_SHARE;
+            groups_of(column.into_iter())
+                .into_iter()
+                .filter(move |group| group.total as f64 > least)
+                .map(|group| group.centre)
+        })
+        .filter(|centre| delta_e(*centre, background) > DELTA_E_TOLERANCE)
+        .collect()
+}
+
 /// The dominant background and the foreground colours in `bounds`, in points
 /// from the picture's top-left. With `ink`, the foreground leaves out each
 /// row at the top or bottom edge of the box in which one colour far from the
 /// background fills more than half of the row, and the rows inside it of the
 /// same kind: a border of a neighbouring control, which a corner or a
-/// neighbour's edge can leave short of the box's whole width.
+/// neighbour's edge can leave short of the box's whole width. It also leaves
+/// out the colours of each second surface the box crosses ([`surfaces`]),
+/// which a text's glyphs are drawn over and not in.
 fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<Palette> {
     let (left, top) = (
         (bounds.x * scale).round() as i64,
@@ -429,10 +465,21 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
         }
         ink_counts.retain(|_, count| *count > 0);
     }
+    let surfaces = if ink {
+        surfaces(picture, (left, top, right, bottom), lab)
+    } else {
+        Vec::new()
+    };
+    let on_surface = |colour: Rgb| {
+        let colour = Lab::of(colour);
+        surfaces
+            .iter()
+            .any(|surface| delta_e(*surface, colour) <= DELTA_E_TOLERANCE)
+    };
     let foreground = ink_counts
         .iter()
         .map(|(colour, count)| (*colour, *count))
-        .filter(|(colour, _)| is_foreground(*colour))
+        .filter(|(colour, _)| is_foreground(*colour) && !on_surface(*colour))
         .collect();
     Some(Palette {
         background,

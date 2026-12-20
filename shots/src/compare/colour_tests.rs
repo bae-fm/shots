@@ -72,6 +72,22 @@ fn picture(width: u32, height: u32, fill: impl Fn(u32, u32) -> Rgb) -> Picture {
     }
 }
 
+/// The glyph columns of an 8 x 8 text box: columns 1 to 3 of <ink> on
+/// <background>. A text's box holds its glyphs between their side bearings,
+/// so no glyph fills the box's edge column.
+fn glyphs(ink: Rgb, background: Rgb) -> Picture {
+    picture(8, 8, move |x, _| {
+        if GLYPH_COLUMNS.contains(&x) {
+            ink
+        } else {
+            background
+        }
+    })
+}
+
+/// The columns of an 8 x 8 text box that its glyphs draw in.
+const GLYPH_COLUMNS: std::ops::RangeInclusive<u32> = 1..=3;
+
 #[test]
 fn the_background_is_the_most_common_colour_and_the_foreground_the_most_frequent_far_from_it() {
     let dark = [20, 20, 30];
@@ -300,7 +316,7 @@ fn a_glyph_that_covers_most_of_a_tight_box_is_drawn_on_the_same_background_as_in
 
 #[test]
 fn a_foreground_is_compared_where_both_pictures_have_one() {
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let found = warn(Role::Button, &draw([240, 240, 240]), &draw([200, 240, 240]));
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(
@@ -381,7 +397,7 @@ fn a_part_matches_the_same_colour_on_the_other_side_at_any_share() {
 #[test]
 fn a_colour_that_covers_too_little_of_the_box_to_be_a_drawn_part_is_ignored() {
     let label = [240, 240, 242];
-    let board = picture(8, 8, |x, _| if x < 3 { label } else { [40, 40, 48] });
+    let board = glyphs(label, [40, 40, 48]);
     // One antialiasing pixel of another colour: 1 of 64.
     let shot = picture(8, 8, |x, y| match (x, y) {
         (1, 1) => [238, 152, 193],
@@ -394,7 +410,7 @@ fn a_colour_that_covers_too_little_of_the_box_to_be_a_drawn_part_is_ignored() {
 
 #[test]
 fn different_glyph_colours_warn() {
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let found = warn(Role::Text, &draw([255, 255, 255]), &draw([224, 224, 224]));
     assert_eq!(found.len(), 1);
     assert!(
@@ -442,8 +458,8 @@ fn glyphs_keep_their_colour_when_edge_pixels_outnumber_stem_pixels() {
     ] {
         let draw = |edge| {
             picture(8, 8, |x, _| match x {
-                0 | 2 => edge,
-                1 => ink,
+                1 | 3 => edge,
+                2 => ink,
                 _ => background,
             })
         };
@@ -473,16 +489,37 @@ fn text_ignores_a_border_line_that_crosses_its_box() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
+/// mac.component.table.selected: the label "Uploading" spans the storage
+/// chip's filled part and its unfilled part, which reaches the box's right
+/// edge. The unfilled part lies a ΔE of 10 from the fill, just inside it on
+/// the board and just past it in the shot, where it has more pixels than the
+/// glyphs.
+#[test]
+fn text_ignores_a_second_surface_that_fills_a_side_of_its_box() {
+    let glyph = [242, 242, 244];
+    let chip = |fill: Rgb, unfilled: Rgb| {
+        picture(8, 8, move |x, y| match (x, y) {
+            (1..=2, 2..=5) => glyph,
+            (0..=4, _) => fill,
+            _ => unfilled,
+        })
+    };
+    let board = chip([133, 93, 119], [97, 73, 94]);
+    let shot = chip([133, 94, 120], [96, 73, 95]);
+    let warnings = warn(Role::Text, &board, &shot);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 #[test]
 fn text_ignores_a_contrasting_control_inside_its_bounds() {
     let ink = [155, 155, 162];
     let background = [34, 34, 48];
     let board = picture(8, 8, |x, _| match x {
-        0..=2 => ink,
-        3 => [238, 152, 193],
+        1..=3 => ink,
+        4 => [238, 152, 193],
         _ => background,
     });
-    let shot = picture(8, 8, |x, _| if x <= 2 { ink } else { background });
+    let shot = glyphs(ink, background);
     let warnings = warn(Role::Text, &board, &shot);
     assert!(warnings.is_empty(), "{warnings:?}");
 }
@@ -490,11 +527,7 @@ fn text_ignores_a_contrasting_control_inside_its_bounds() {
 #[test]
 fn text_warns_when_only_one_picture_has_measurable_glyph_colour() {
     let background = [40, 40, 48];
-    let visible = picture(
-        8,
-        8,
-        |x, _| if x < 3 { [240, 240, 240] } else { background },
-    );
+    let visible = glyphs([240, 240, 240], background);
     let flat = picture(8, 8, |_, _| background);
     assert_eq!(
         warn(Role::Text, &visible, &flat),
@@ -544,7 +577,7 @@ fn sheet(parent: Option<usize>, bounds: Bounds) -> crate::shots::Element {
 
 #[test]
 fn an_element_that_a_later_element_covers_is_compared_for_no_colour() {
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let covering = Bounds {
         x: -2.0,
@@ -586,7 +619,7 @@ fn an_element_that_a_later_element_covers_is_compared_for_no_colour() {
 
 #[test]
 fn a_later_element_that_covers_part_of_the_box_hides_its_colours() {
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let over = |x: f64| Bounds {
         x,
@@ -615,10 +648,10 @@ fn a_later_element_that_covers_part_of_the_box_hides_its_colours() {
 /// glyph does.
 fn thin_glyphs(background: Rgb, ink: Rgb, peak: f64) -> Picture {
     picture(8, 8, move |x, y| {
-        if x >= 3 {
+        if !GLYPH_COLUMNS.contains(&x) {
             return background;
         }
-        let coverage = peak - 0.04 * f64::from(y + 2 * x);
+        let coverage = peak - 0.04 * f64::from(y + 2 * (x - 1));
         std::array::from_fn(|c| {
             let (back, front) = (f64::from(background[c]), f64::from(ink[c]));
             (back + coverage * (front - back)).round() as u8
@@ -630,7 +663,7 @@ fn thin_glyphs(background: Rgb, ink: Rgb, peak: f64) -> Picture {
 fn a_glyph_that_never_reaches_full_coverage_reads_as_the_colour_it_is_a_part_of() {
     let background = [17, 17, 27];
     let ink = [106, 106, 122];
-    let full = picture(8, 8, |x, _| if x < 3 { ink } else { background });
+    let full = glyphs(ink, background);
     // The shot's glyphs peak at 0.85 of the drawn colour, on another
     // background of the same dark.
     let thin = thin_glyphs([15, 15, 24], ink, 0.85);
@@ -642,7 +675,7 @@ fn a_glyph_that_never_reaches_full_coverage_reads_as_the_colour_it_is_a_part_of(
 #[test]
 fn a_glyph_that_never_reaches_full_coverage_still_warns_when_too_dim_or_off_hue() {
     let background = [17, 17, 27];
-    let full = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { background });
+    let full = |ink: Rgb| glyphs(ink, background);
     // A peak of 0.6 is another colour, not a thin render of this one.
     let dim = thin_glyphs(background, [106, 106, 122], 0.6);
     assert_eq!(warn(Role::Text, &full([106, 106, 122]), &dim).len(), 1);
@@ -656,7 +689,7 @@ fn a_dimmer_glyph_that_fills_its_strokes_still_warns() {
     // The glyphs cover whole columns in both pictures: 0.87 of the board's
     // colour is the colour drawn, not a partial coverage.
     let background = [46, 46, 57];
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { background });
+    let draw = |ink: Rgb| glyphs(ink, background);
     assert_eq!(
         warn(Role::Text, &draw([187, 187, 192]), &draw([168, 168, 179])).len(),
         1
@@ -673,7 +706,7 @@ fn window(native: &str, bounds: Bounds) -> crate::shots::Element {
 /// How many colour warnings the `list` of <platform> gives, as the board's
 /// and the shot's list, when the pictures differ only in the glyph colour.
 fn warnings_in(platform: Platform, list: Vec<crate::shots::Element>) -> usize {
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let found = crate::compare::compare(
         Platform::Android,
@@ -764,7 +797,7 @@ fn an_android_window_is_covered_by_a_later_window_and_by_neither_an_earlier_one_
 fn an_android_shot_s_own_list_never_covers_a_text() {
     // The harness writes no window role, so a page element listed after a
     // window's text in the shot says nothing of what lies over what.
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let beside = Bounds { x: 30.0, ..OVER };
     let board_list = vec![labelled(Role::Text, "Word", None), sheet(None, beside)];
@@ -794,7 +827,7 @@ fn an_android_shot_s_own_list_never_covers_a_text() {
 fn a_board_element_the_reader_marked_covered_or_untested_has_no_colour_findings() {
     // The reader records a text a scrim covers or a sheet clips, which no
     // element list shows on a Mac, where the modal has no element.
-    let draw = |ink: Rgb| picture(8, 8, move |x, _| if x < 3 { ink } else { [40, 40, 48] });
+    let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let on = |cover: Cover| {
         let mut b = [labelled(Role::Text, "Word", None)];
