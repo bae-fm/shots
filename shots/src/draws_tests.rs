@@ -14,8 +14,10 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ran.status.success(), "git {args:?}: {ran:?}");
 }
 
+/// The git the tests start, found once.
 fn test_git() -> boards::Git {
-    boards::Git::find().unwrap()
+    static GIT: std::sync::OnceLock<boards::Git> = std::sync::OnceLock::new();
+    GIT.get_or_init(|| boards::Git::find().unwrap()).clone()
 }
 
 /// The checker's cache folder, and no fonts folder, as on a host that is not
