@@ -604,6 +604,84 @@ fn a_merged_text_is_not_matched_where_the_shot_keeps_the_texts_apart() {
     assert_eq!(result.pairs.len(), 2);
 }
 
+/// A board text that its cell cuts at its end, with the box of each part the
+/// board lists.
+fn cut(words: &[(&str, f64, f64)]) -> Vec<Element> {
+    let mut texts: Vec<Element> = words
+        .iter()
+        .map(|(w, x, width)| boxed(text(w), *x, 0.0, *width, 16.0))
+        .collect();
+    if let Some(last) = texts.last_mut() {
+        last.cover = crate::shots::Cover::Clipped;
+    }
+    texts
+}
+
+#[test]
+fn a_text_the_board_cuts_at_its_end_is_the_shots_whole_text() {
+    // mac.import.identify.records-differ: the notes cell lists the runs that
+    // show, and the Mac names its one cut text by its whole words.
+    let board = cut(&[("first pressing", 0.0, 79.0), ("MusicBrainz", 79.0, 77.0)]);
+    let shot = [boxed(
+        text("first pressing MusicBrainz / club edition Discogs"),
+        0.0,
+        0.0,
+        82.0,
+        16.0,
+    )];
+    let result = compare(Platform::Mac, &board, &shot, Slots::NONE, false);
+    assert!(result.findings.is_empty(), "{:?}", result.findings);
+    assert_eq!(result.pairs.len(), 1);
+}
+
+#[test]
+fn a_cut_text_whose_words_shown_differ_is_not_the_shots_text() {
+    let board = cut(&[("second pressing", 0.0, 156.0)]);
+    let shot = [boxed(
+        text("first pressing MusicBrainz"),
+        0.0,
+        0.0,
+        82.0,
+        16.0,
+    )];
+    assert_eq!(
+        sentences(&board, &shot),
+        [
+            "Shot is missing the text “second pressing”",
+            "Shot has the text “first pressing MusicBrainz”, which the board does not"
+        ]
+    );
+}
+
+#[test]
+fn a_cut_text_that_ends_inside_a_word_of_the_shots_is_not_that_text() {
+    let board = cut(&[("first press", 0.0, 120.0)]);
+    let shot = [boxed(text("first pressing"), 0.0, 0.0, 82.0, 16.0)];
+    assert_eq!(sentences(&board, &shot).len(), 2);
+}
+
+#[test]
+fn a_text_that_ends_before_the_end_of_the_shots_box_is_not_cut_at_its_end() {
+    // A scroll view's edge cuts the text's lines, and the shot's longer text
+    // shows words the board's does not.
+    let board = cut(&[("Harbor", 0.0, 50.0)]);
+    let shot = [boxed(text("Harbor Records"), 0.0, 0.0, 95.0, 16.0)];
+    assert_eq!(sentences(&board, &shot).len(), 2);
+}
+
+#[test]
+fn a_text_the_board_does_not_cut_is_not_the_start_of_a_longer_text() {
+    let board = [boxed(text("first pressing"), 0.0, 0.0, 156.0, 16.0)];
+    let shot = [boxed(
+        text("first pressing MusicBrainz"),
+        0.0,
+        0.0,
+        82.0,
+        16.0,
+    )];
+    assert_eq!(sentences(&board, &shot).len(), 2);
+}
+
 fn boxed(mut element: Element, x: f64, y: f64, width: f64, height: f64) -> Element {
     element.bounds = crate::shots::Bounds {
         x,

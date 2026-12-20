@@ -281,7 +281,7 @@ fn compare_kept(
     shot.retain(&keep_shot);
     let mut board = entries(boards);
     board.retain(&keep_board);
-    let board = fold_merged(board, &shot, joints);
+    let board = fold_merged(board, &shot, (boards, shots), joints);
     let in_dialog: Vec<bool> = board
         .iter()
         .map(|e| inside_dialog(boards, e.index))

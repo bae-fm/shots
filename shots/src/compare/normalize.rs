@@ -5,7 +5,8 @@
 //! texts with no area, which nobody can see. Characters that draw one glyph
 //! read as one character ([`HYPHENS`]).
 
-use crate::shots::{Bounds, Element, Role, words};
+use super::EDGE_TOLERANCE;
+use crate::shots::{Bounds, Cover, Element, Role, words};
 
 /// An element as the comparison sees it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -153,10 +154,21 @@ pub(crate) fn entries(list: &[Element]) -> Vec<Entry> {
 /// the same kind in the shot is that one element. A run that does not join to
 /// something the shot holds, or that has another kind of element inside it,
 /// is left as it is, and the comparison reports it.
-pub(crate) fn fold_merged(board: Vec<Entry>, shot: &[Entry], joints: &[&str]) -> Vec<Entry> {
-    // The shot's keys not yet taken by a fold.
-    let mut available: Vec<_> = shot.iter().map(Entry::key).collect();
-    let board = fold_labels(board, &available);
+///
+/// A board text that its frame or a clipping ancestor cuts at its end
+/// ([`cut_off`]) is the start of the platform's text, which names its whole
+/// words however much of them shows: the board's reader lists none of the
+/// texts that the cut hides whole. <lists>, the board's elements and the
+/// shot's, give the boxes of the entries.
+pub(crate) fn fold_merged(
+    board: Vec<Entry>,
+    shot: &[Entry],
+    lists: (&[Element], &[Element]),
+    joints: &[&str],
+) -> Vec<Entry> {
+    let board = fold_labels(board, &shot.iter().map(Entry::key).collect::<Vec<_>>());
+    // The shot's entries not yet taken by a fold.
+    let mut available: Vec<&Entry> = shot.iter().collect();
     let mut folded = Vec::with_capacity(board.len());
     let mut at = 0;
     while at < board.len() {
@@ -169,25 +181,27 @@ pub(crate) fn fold_merged(board: Vec<Entry>, shot: &[Entry], joints: &[&str]) ->
         } else {
             0
         };
-        let merged = (1..=run).rev().find_map(|tail| {
-            let mut parts = vec![head.words.as_str()];
-            parts.extend(board[at + 1..=at + tail].iter().map(|e| e.words.as_str()));
-            joints.iter().find_map(|joint| {
-                let key = (head.kind, parts.join(joint));
-                available
-                    .iter()
-                    .position(|k| *k == key)
-                    .map(|place| (tail, place, key))
+        let merged = (1..=run)
+            .rev()
+            .find_map(|tail| {
+                let parts = words_of(&board[at..=at + tail]);
+                joints.iter().find_map(|joint| {
+                    let key = (head.kind, parts.join(joint));
+                    available
+                        .iter()
+                        .position(|s| s.key() == key)
+                        .map(|place| (tail, place))
+                })
             })
-        });
+            .or_else(|| cut_off(&board[at..=at + run], &available, lists, joints));
         match merged {
-            Some((tail, place, key)) => {
-                available.swap_remove(place);
+            Some((tail, place)) => {
+                let whole = available.swap_remove(place);
                 let with: Vec<usize> = board[at + 1..=at + tail].iter().map(|e| e.index).collect();
                 let mut all = head.folded.clone();
                 all.extend(with);
                 folded.push(Entry {
-                    words: key.1,
+                    words: whole.words.clone(),
                     folded: all,
                     ..head.clone()
                 });
@@ -200,6 +214,51 @@ pub(crate) fn fold_merged(board: Vec<Entry>, shot: &[Entry], joints: &[&str]) ->
         }
     }
     folded
+}
+
+/// The words of each of <entries>, in order.
+fn words_of(entries: &[Entry]) -> Vec<&str> {
+    entries.iter().map(|e| e.words.as_str()).collect()
+}
+
+/// How many texts after the first of <run>, a board text and the texts after
+/// it, are a text that the board cuts at its end, and the place in
+/// <available> of the shot's text whose words they start: the last of them is
+/// cut (`Cover::Clipped`), their words joined with one of <joints> and then
+/// that joint start the shot text's words, and their boxes run past the end
+/// of the shot text's box by more than [`EDGE_TOLERANCE`], as the board's
+/// words run on past the cut that ends the shot's box.
+fn cut_off(
+    run: &[Entry],
+    available: &[&Entry],
+    (boards, shots): (&[Element], &[Element]),
+    joints: &[&str],
+) -> Option<(usize, usize)> {
+    let head = run.first().filter(|head| head.kind == Role::Text)?;
+    (0..run.len()).rev().find_map(|tail| {
+        let texts = &run[..=tail];
+        if boards[texts[tail].index].cover != Cover::Clipped {
+            return None;
+        }
+        let board_box = Bounds::union(
+            head.bounds(boards),
+            texts[1..].iter().map(|e| e.bounds(boards)),
+        );
+        joints.iter().find_map(|joint| {
+            let start = words_of(texts).join(joint);
+            available
+                .iter()
+                .position(|s| {
+                    let whole = s.bounds(shots);
+                    s.kind == Role::Text
+                        && s.words
+                            .strip_prefix(start.as_str())
+                            .is_some_and(|rest| rest.starts_with(joint))
+                        && board_box.x + board_box.width > whole.x + whole.width + EDGE_TOLERANCE
+                })
+                .map(|place| (tail, place))
+        })
+    })
 }
 
 /// The board's fields and toggles with the label text before each one folded
