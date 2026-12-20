@@ -72,7 +72,9 @@ fn place(
     target: &Path,
     device: impl Fn(&Path) -> std::io::Result<u64>,
 ) -> std::io::Result<()> {
-    let folder = target.parent().unwrap_or(target);
+    let folder = target
+        .parent()
+        .expect("a target is a file in a folder, as `into.join(file)`");
     if device(source)? == device(folder)? {
         std::fs::hard_link(source, target)
     } else {
