@@ -209,6 +209,17 @@ pub(crate) enum Pages {
     OfHost,
 }
 
+impl Pages {
+    /// The slots that each page of a browser takes one of, which are in the
+    /// build volume <volume>; none for an action's browser.
+    fn slots(self, volume: &Path) -> Result<Option<Slots>, String> {
+        match self {
+            Pages::OfAction => Ok(None),
+            Pages::OfHost => Slots::of_host(volume).map(Some),
+        }
+    }
+}
+
 pub(crate) struct Chrome {
     browser: Browser,
     /// The device scale of the browser's window, in pixels per point.
@@ -589,10 +600,7 @@ pub(crate) async fn with_chrome<T>(
     scale: f64,
     work: impl AsyncFnOnce(&Chrome) -> T,
 ) -> Result<T, ChromeError> {
-    let slots = match pages {
-        Pages::OfAction => None,
-        Pages::OfHost => Some(Slots::of_host(&folders.volume).map_err(ChromeError::Launch)?),
-    };
+    let slots = pages.slots(&folders.volume).map_err(ChromeError::Launch)?;
     with_chrome_slots(&folders.cache, slots, scale, work).await
 }
 
