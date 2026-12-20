@@ -62,8 +62,10 @@ fn git_program() -> &'static Path {
     static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     PROGRAM.get_or_init(|| {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        resolve_git(&path, cfg!(target_os = "macos"), xcode_git)
-            .unwrap_or_else(|_| PathBuf::from("git"))
+        resolve_git(&path, cfg!(target_os = "macos"), xcode_git).unwrap_or_else(|error| {
+            eprintln!("{error}; starting git from PATH");
+            PathBuf::from("git")
+        })
     })
 }
 
