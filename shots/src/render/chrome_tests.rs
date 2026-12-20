@@ -234,7 +234,11 @@ async fn a_second_stalled_version_request_fails_the_draw() {
     })
     .await;
     assert_eq!(starts, 2);
-    assert!(matches!(result, Err(ChromeError::VersionTimeout(_))));
+    assert!(
+        matches!(result, Err(ChromeError::VersionTimeout(_))),
+        "expected a version timeout, got {:?}",
+        result.as_ref().err()
+    );
 }
 
 #[tokio::test]
@@ -270,7 +274,11 @@ async fn a_launch_that_printed_no_address_gets_one_fresh_browser() {
     )
     .await;
     assert_eq!(starts, 2);
-    assert!(matches!(result, Err(ChromeError::NoAddress(_))));
+    assert!(
+        matches!(result, Err(ChromeError::NoAddress(_))),
+        "expected no address, got {:?}",
+        result.as_ref().err()
+    );
 }
 
 #[tokio::test]
@@ -283,7 +291,11 @@ async fn a_different_version_fails_without_restarting() {
     })
     .await;
     assert_eq!(starts, 1);
-    assert!(matches!(result, Err(ChromeError::Version { .. })));
+    assert!(
+        matches!(result, Err(ChromeError::Version { .. })),
+        "expected a version error, got {:?}",
+        result.as_ref().err()
+    );
 }
 
 #[tokio::test]
