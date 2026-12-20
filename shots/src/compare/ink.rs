@@ -19,6 +19,13 @@ pub(super) struct Rect {
     pub(super) bottom: i64,
 }
 
+/// The pixels of an area cut to the picture: that rectangle, and the shown
+/// pixels in it as (x, y, colour), row by row.
+struct ShownPixels {
+    rect: Rect,
+    pixels: Vec<(i64, i64, Rgb)>,
+}
+
 impl Rect {
     /// The pixels of <area>, in points, in <picture>, which is <scale> pixels
     /// to the point, cut to the picture.
@@ -217,8 +224,12 @@ impl<'a> Inked<'a> {
     /// The colours of the shown pixels of <area>, row by row
     /// ([`Inked::shown_pixels`]).
     pub(crate) fn shown(&self, area: Bounds) -> Result<Vec<Rgb>, Unmeasured> {
-        let (_, pixels) = self.shown_pixels(area)?;
-        Ok(pixels.into_iter().map(|(_, _, colour)| colour).collect())
+        let shown = self.shown_pixels(area)?;
+        Ok(shown
+            .pixels
+            .into_iter()
+            .map(|(_, _, colour)| colour)
+            .collect())
     }
 
     /// Whether no hidden area holds the pixel at (`x`, `y`).
@@ -227,9 +238,9 @@ impl<'a> Inked<'a> {
     }
 
     /// The pixels of <area> cut to the picture, as that rectangle, and each of
-    /// them that no hidden area holds, row by row, with its colour. An error
+    /// them that no hidden area holds, row by row, with its colour ([`ShownPixels`]). An error
     /// when the area covers no pixel of the picture or hides every pixel.
-    fn shown_pixels(&self, area: Bounds) -> Result<(Rect, Vec<(i64, i64, Rgb)>), Unmeasured> {
+    fn shown_pixels(&self, area: Bounds) -> Result<ShownPixels, Unmeasured> {
         let picture = self.side.picture;
         let rect = Rect::of(picture, self.side.scale, area);
         if rect.is_empty() {
@@ -247,7 +258,7 @@ impl<'a> Inked<'a> {
         if pixels.is_empty() {
             return Err(Unmeasured::AreaHidden);
         }
-        Ok((rect, pixels))
+        Ok(ShownPixels { rect, pixels })
     }
 
     /// Calls <visit> with each shown pixel of <area>, row by row, that is not
@@ -261,7 +272,7 @@ impl<'a> Inked<'a> {
         mut visit: impl FnMut(i64, i64, Contrast),
     ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
-        let (rect, pixels) = self.shown_pixels(area)?;
+        let ShownPixels { rect, pixels } = self.shown_pixels(area)?;
         let ring = Rect {
             left: (rect.left - 1).max(0),
             top: (rect.top - 1).max(0),
