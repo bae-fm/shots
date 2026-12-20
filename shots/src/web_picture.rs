@@ -3,7 +3,7 @@
 //! pixels per point, and once the page has loaded and its fonts are in,
 //! pictures it when it has settled (`once_settled`).
 
-use crate::render::chrome::{self, ChromeError, DrawPage};
+use crate::render::chrome::{self, ChromeError, DrawPage, Pages};
 use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverrideParams;
 use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, Viewport};
 use chromiumoxide::page::ScreenshotParams;
@@ -66,11 +66,16 @@ pub fn picture(folders: &boards::Folders, page: &WebPage) -> Result<WebPicture, 
         .enable_all()
         .build()
         .map_err(|e| WebPictureError::Chrome(e.to_string()))?
-        .block_on(chrome::with_chrome(folders, SCALE, async |chrome| {
-            chrome
-                .with_page(page.url, async |tab| draw(tab, page).await)
-                .await
-        }));
+        .block_on(chrome::with_chrome(
+            folders,
+            Pages::OfHost,
+            SCALE,
+            async |chrome| {
+                chrome
+                    .with_page(page.url, async |tab| draw(tab, page).await)
+                    .await
+            },
+        ));
     match drawn {
         Ok(drawn) => drawn.map_err(WebPictureError::Page),
         Err(error @ ChromeError::NoAddress(_)) => {

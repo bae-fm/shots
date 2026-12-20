@@ -67,7 +67,7 @@ pub(crate) async fn chrome(folders: boards::Folders, scale: f64) -> &'static Chr
 }
 
 async fn start(folders: boards::Folders, scale: f64) -> &'static Chrome {
-    let slots = Slots::of_host(&folders.volume).expect("the host has Chrome slots");
+    let slots = Some(Slots::of_host(&folders.volume).expect("the host has Chrome slots"));
     let executable = installed(&folders.cache).expect("the pinned Chrome is installed");
     let Launched {
         browser,

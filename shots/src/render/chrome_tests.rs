@@ -152,7 +152,7 @@ fn a_browser_that_prints_no_address_fails_saying_that_one_launch_stopped() {
         .block_on(with_executable(
             browser,
             Duration::from_secs(2),
-            Slots::of_host(&crate::render::fixture::volume()).unwrap(),
+            Some(Slots::of_host(&crate::render::fixture::volume()).unwrap()),
             1.0,
             async |_chrome| (),
         ))
@@ -167,9 +167,32 @@ fn a_browser_that_prints_no_address_fails_saying_that_one_launch_stopped() {
 
 #[tokio::test]
 async fn the_pinned_chrome_starts_from_the_cache() {
-    with_chrome(&crate::render::fixture::folders(), 1.0, async |_| ())
-        .await
-        .unwrap();
+    with_chrome(
+        &crate::render::fixture::folders(),
+        Pages::OfHost,
+        1.0,
+        async |_| (),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_page_of_an_action_takes_no_slot_of_the_host() {
+    // A volume that is not there gives no slot (slots_tests.rs), so a page
+    // that opens took none.
+    let missing = tempfile::tempdir().unwrap().path().join("no-volume");
+    let folders = boards::Folders {
+        volume: missing.clone(),
+        ..crate::render::fixture::folders()
+    };
+    let opened = with_chrome(&folders, Pages::OfAction, 1.0, async |chrome| {
+        chrome.with_page("a page", async |_| Ok(())).await
+    })
+    .await
+    .unwrap();
+    assert_eq!(opened, Ok(()));
+    assert!(!missing.exists());
 }
 
 #[tokio::test]

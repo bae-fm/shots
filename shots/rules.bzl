@@ -13,7 +13,23 @@ load("@bazel_skylib//lib:shell.bzl", "shell")
 
 _MAC = "mac"
 
-_EXEC_GROUPS = {_MAC: exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])}
+# The exec group of the action that draws: a shots_draw target asks its worker
+# for the action's cores under this group's name.
+_DRAWING = "drawing"
+
+# The cores a drawing action asks its worker for, as the worker's `cpu_count`.
+# The action draws its boards one at a time, each on one page of a Chrome of
+# its own (src/render.rs, `draw_with`), and a drawing page keeps up to two
+# cores busy: Chrome's renderer, its one raster thread, its compositor and its
+# browser process. In the action logs of two Macs, 37,000 drawing actions used
+# 1.6 cores on average while their Mac had cores free, 1.9 at the 90th
+# percentile and 2.3 at most. The worker counts these cores, so the page takes
+# none of the host's page slots (src/render/chrome.rs, `Pages`).
+_DRAWING_CORES = "2"
+
+_ON_A_MAC = exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])
+
+_EXEC_GROUPS = {_MAC: _ON_A_MAC}
 
 # The design system's bundler runs the Mac's python3 (boards).
 _ENV = {"PATH": "/usr/bin:/bin"}
@@ -81,18 +97,15 @@ def _draw_impl(ctx):
                     _names(ctx.attr.names) + ["--into", out.path],
         inputs = [prepared],
         outputs = [out],
-        exec_group = _MAC,
+        exec_group = _DRAWING,
         mnemonic = "ShotsDraw",
         progress_message = "Drawing the boards of %{label}",
     )
     return [DefaultInfo(files = depset([out])), _Drawings(folder = out, names = ctx.attr.names)]
 
-shots_draw = rule(
+_shots_draw = rule(
     implementation = _draw_impl,
-    doc = """The pictures of the boards of a group of scenes at one scale, each with
-its element list and hash. A step first copies what the pictures depend on
-into a folder, so an edit elsewhere in the design leaves the drawing's
-inputs, and its cached pictures, as they were.""",
+    doc = "The rule of `shots_draw`, which gives its drawing action its cores.",
     attrs = {
         "design_system": attr.label(allow_single_file = True, mandatory = True),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
@@ -101,8 +114,26 @@ inputs, and its cached pictures, as they were.""",
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
         "_draw": _program("shots-draw"),
     },
-    exec_groups = _EXEC_GROUPS,
+    exec_groups = {_MAC: _ON_A_MAC, _DRAWING: _ON_A_MAC},
 )
+
+def shots_draw(name, **kwargs):
+    """The pictures of the boards of a group of scenes at one scale, each with its element list and hash.
+
+    A step first copies what the pictures depend on into a folder, so an edit
+    elsewhere in the design leaves the drawing's inputs, and its cached
+    pictures, as they were. The drawing action asks its worker for
+    `_DRAWING_CORES` cores.
+
+    Args:
+      name: The target's name.
+      **kwargs: The attributes of the rule: `design_system`, `inputs`, `names`, `scale` and `volume`.
+    """
+    _shots_draw(
+        name = name,
+        exec_properties = {_DRAWING + ".cpu_count": _DRAWING_CORES},
+        **kwargs
+    )
 
 def _recheck_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")

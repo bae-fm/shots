@@ -18,6 +18,7 @@ use crate::design::{self, DesignSystem};
 use crate::names::{self, Name, Previews};
 use crate::settings::{Markers, Settings};
 use crate::shots::{ElementList, Size};
+use chrome::Pages;
 use serve::Tree;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -60,47 +61,14 @@ pub(crate) fn hashes(
     Ok(hashes)
 }
 
-/// Renders the board of each of `names` from `tree` into `out` as
-/// `<name>.png` and `<name>.json`, in the Chrome kept in the program's cache
-/// folder in <folders>; starts no browser when there is nothing to render. A
-/// browser has one device scale, so each scale among <scales> gets a browser of
-/// its own, one after the other.
-pub(crate) fn boards(
-    tree: Tree<'_>,
-    settings: &Settings,
-    previews: &names::Previews,
-    folders: &boards::Folders,
-    names: &[Name],
-    scales: &Scales,
-    out: &Path,
-) -> Result<(), String> {
-    if names.is_empty() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(out).map_err(|e| format!("cannot prepare {}: {e}", out.display()))?;
-    let mut by_scale: Vec<(f64, Vec<&Name>)> = Vec::new();
-    for name in names {
-        let scale = scales[name];
-        match by_scale.iter_mut().find(|(known, _)| *known == scale) {
-            Some((_, group)) => group.push(name),
-            None => by_scale.push((scale, vec![name])),
-        }
-    }
-    for (scale, drawn) in &by_scale {
-        with_browser(tree, folders, *scale, async |server, chrome| {
-            draw_with(tree, settings, previews, drawn, out, server, chrome).await
-        })?;
-    }
-    Ok(())
-}
-
 /// Runs <work> on a runtime of its own with <tree> served and the pinned
 /// Chrome, kept in the program's cache folder, started with a device scale of
-/// <scale> pixels per point, its pages taking the slots in the build volume
-/// <folders> name.
+/// <scale> pixels per point. <pages> says what counts its pages: the host's
+/// slots are in the build volume <folders> name.
 pub(crate) fn with_browser<T>(
     tree: Tree<'_>,
     folders: &boards::Folders,
+    pages: Pages,
     scale: f64,
     work: impl AsyncFnOnce(&serve::Server, &chrome::Chrome) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -110,9 +78,11 @@ pub(crate) fn with_browser<T>(
         .map_err(|e| e.to_string())?
         .block_on(async {
             serve::with_server(tree, async |server| {
-                chrome::with_chrome(folders, scale, async |chrome| work(server, chrome).await)
-                    .await
-                    .map_err(|e| e.to_string())?
+                chrome::with_chrome(folders, pages, scale, async |chrome| {
+                    work(server, chrome).await
+                })
+                .await
+                .map_err(|e| e.to_string())?
             })
             .await
             .map_err(|e| e.to_string())?
@@ -120,15 +90,59 @@ pub(crate) fn with_browser<T>(
 }
 
 /// What draws a board: the design tree it is served from, the repo's settings
-/// and previews, and the folders of the browser that draws it.
+/// and previews, the folders of the browser that draws it, and what counts
+/// the browser's pages.
 pub(crate) struct Drawer<'a> {
     pub(crate) tree: Tree<'a>,
     pub(crate) settings: &'a Settings,
     pub(crate) previews: &'a Previews,
     pub(crate) folders: &'a boards::Folders,
+    pub(crate) pages: Pages,
 }
 
 impl Drawer<'_> {
+    /// Renders the board of each of <names> into <out> as `<name>.png` and
+    /// `<name>.json`, in the Chrome kept in the program's cache folder;
+    /// starts no browser when there is nothing to render. A browser has one
+    /// device scale, so each scale among <scales> gets a browser of its own,
+    /// one after the other.
+    fn boards(&self, names: &[Name], scales: &Scales, out: &Path) -> Result<(), String> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(out)
+            .map_err(|e| format!("cannot prepare {}: {e}", out.display()))?;
+        let mut by_scale: Vec<(f64, Vec<&Name>)> = Vec::new();
+        for name in names {
+            let scale = scales[name];
+            match by_scale.iter_mut().find(|(known, _)| *known == scale) {
+                Some((_, group)) => group.push(name),
+                None => by_scale.push((scale, vec![name])),
+            }
+        }
+        for (scale, drawn) in &by_scale {
+            with_browser(
+                self.tree,
+                self.folders,
+                self.pages,
+                *scale,
+                async |server, chrome| {
+                    draw_with(
+                        self.tree,
+                        self.settings,
+                        self.previews,
+                        drawn,
+                        out,
+                        server,
+                        chrome,
+                    )
+                    .await
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     /// Puts into <out> the picture and element list of each board of
     /// <hashes>, drawn at its scale in <scales>. Beside each picture it writes
     /// the board's hash, `<name>.hash`, which the comparison records
@@ -140,15 +154,7 @@ impl Drawer<'_> {
         out: &Path,
     ) -> Result<(), String> {
         let names: Vec<Name> = hashes.keys().cloned().collect();
-        boards(
-            self.tree,
-            self.settings,
-            self.previews,
-            self.folders,
-            &names,
-            scales,
-            out,
-        )?;
+        self.boards(&names, scales, out)?;
         for (name, hash) in hashes {
             let file = out.join(hash_file(name));
             std::fs::write(&file, hash)

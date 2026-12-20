@@ -29,7 +29,7 @@ fn worker() {
         let slots = Slots::new(&folder.join("slots"), SLOT_COUNT);
         crate::render::chrome::with_chrome_slots(
             &crate::render::fixture::cache(),
-            slots,
+            Some(slots),
             1.0,
             async |chrome| {
                 chrome

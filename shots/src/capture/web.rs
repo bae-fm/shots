@@ -153,7 +153,7 @@ async fn pages(
     #[cfg(test)]
     return Ok(draw(chrome::shared::chrome(job.folders.clone(), SCALE).await).await);
     #[cfg(not(test))]
-    chrome::with_chrome(job.folders, SCALE, draw).await
+    chrome::with_chrome(job.folders, chrome::Pages::OfHost, SCALE, draw).await
 }
 
 struct Staged<'a> {

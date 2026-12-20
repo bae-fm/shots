@@ -21,6 +21,7 @@ use crate::design;
 use crate::names::Name;
 use crate::render;
 use crate::render::Drawer;
+use crate::render::chrome::Pages;
 use crate::render::pages::{self, Context, Page, SCALE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -288,6 +289,7 @@ fn draw_screens(
         settings: &context.settings,
         previews: &context.previews,
         folders,
+        pages: Pages::OfHost,
     }
     .boards_into(&hashes, &scales, out.path())?;
     let mut drawn = Drawings::new();
@@ -330,6 +332,7 @@ fn draw_pages(
     let pages_drawn = render::with_browser(
         context.tree(work),
         folders,
+        Pages::OfHost,
         SCALE,
         async |server, chrome| {
             let mut all = Vec::new();

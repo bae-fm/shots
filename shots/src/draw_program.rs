@@ -20,6 +20,7 @@
 
 use crate::design::{self, DesignSystem};
 use crate::names::{Name, Previews};
+use crate::render::chrome::Pages;
 use crate::render::serve::Tree;
 use crate::render::{self, Drawer, Scales, runtime};
 use crate::settings::{self, Settings};
@@ -245,6 +246,9 @@ fn draw(
         settings: &settings,
         previews: &previews,
         folders: &folders,
+        // The step is a Bazel action, which asks its worker for the cores of
+        // the page it draws (rules.bzl, `_DRAWING_CORES`).
+        pages: Pages::OfAction,
     }
     .boards_into(&hashes, &scales, into)
 }

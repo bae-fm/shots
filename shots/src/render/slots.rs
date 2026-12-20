@@ -1,7 +1,9 @@
-//! The limit on pages drawing at once on one host. Every program that starts the
-//! pinned Chrome (a shots run, `builds shots draws`, `builds web picture`, a
-//! test) takes a slot for each page it has open and gives it back when the page closes, so the pages
-//! drawing on the host never pass the limit, however many processes draw.
+//! The limit on pages drawing at once on one host outside the Bazel actions
+//! that draw. Every program that starts the pinned Chrome outside such an
+//! action (`builds shots draws`, `builds web picture`, a test) takes a slot for
+//! each page it has open and gives it back when the page closes, so those pages
+//! never pass the limit, however many processes draw. A drawing action's page
+//! takes none: the action's worker counts its cores (chrome.rs, `Pages`).
 //!
 //! A slot is an exclusive flock on one of `count` files in a folder on the
 //! host. The kernel gives the lock back when the process ends, however it ends,

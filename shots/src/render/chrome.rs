@@ -195,25 +195,40 @@ pub(crate) struct CommandError {
     source: CdpError,
 }
 
+/// What counts the pages that a browser draws at once, so that the pages
+/// drawing on a host use no more cores than the host gives them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pages {
+    /// The worker that runs the browser's program as a Bazel action. The
+    /// action draws one page at a time and asks the worker for that page's
+    /// cores (rules.bzl, `_DRAWING_CORES`), so its page takes no slot of the
+    /// host: a page that waited for one would keep the worker's cores idle.
+    OfAction,
+    /// The host's slots (slots.rs), for a program that draws outside any
+    /// action, whose cores no worker counts.
+    OfHost,
+}
+
 pub(crate) struct Chrome {
     browser: Browser,
     /// The device scale of the browser's window, in pixels per point.
     scale: f64,
-    /// The host's slots, one of which each open page holds.
-    slots: Slots,
+    /// The host's slots, one of which each open page holds; none for the
+    /// browser of an action (`Pages::OfAction`).
+    slots: Option<Slots>,
     /// Where a shared browser takes the contexts of its tests' dropped pages.
     #[cfg(test)]
     closing: Option<tokio::sync::mpsc::UnboundedSender<BrowserContextId>>,
 }
 
-/// A page, the slot it holds on the host (given back when the page is dropped
-/// or closed) and the CDP command it waits on. Each command a page runs goes
+/// A page, the slot it holds on the host, if its browser takes them (given back
+/// when the page is dropped or closed), and the CDP command it waits on. Each command a page runs goes
 /// through a method here, which names the command in its error and notes it as
 /// the one in flight, so a page whose draw runs out of time says what Chrome
 /// had not answered.
 pub(crate) struct DrawPage {
     page: Page,
-    _slot: Slot,
+    _slot: Option<Slot>,
     in_flight: std::sync::Mutex<Option<String>>,
     /// The browser context the page is the only page of.
     context: BrowserContextId,
@@ -348,10 +363,19 @@ impl Chrome {
         self.scale
     }
 
+    /// The slot that a page drawing <what> holds: one of the host's, taken
+    /// once one is free, for a browser that takes them.
+    async fn take_slot(&self, what: &str) -> Result<Option<Slot>, String> {
+        match &self.slots {
+            Some(slots) => slots.take(what).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// A new page for a test, opened once the host has a free slot for it.
     #[cfg(test)]
     pub(crate) async fn new_page(&self) -> Result<DrawPage, String> {
-        let slot = self.slots.take("a page").await?;
+        let slot = self.take_slot("a page").await?;
         let mut page = self.open_page(slot).await.map_err(|e| e.to_string())?;
         page.dispose = self
             .closing
@@ -366,7 +390,7 @@ impl Chrome {
     /// `requestAnimationFrame` past the draw deadline. Turning off Chrome's
     /// background throttling and bringing the page to the front did not stop
     /// that; a context for each page does.
-    async fn open_page(&self, slot: Slot) -> Result<DrawPage, ChromeError> {
+    async fn open_page(&self, slot: Option<Slot>) -> Result<DrawPage, ChromeError> {
         let context = self
             .browser
             .create_browser_context(CreateBrowserContextParams::default())
@@ -398,8 +422,8 @@ impl Chrome {
     /// Runs <work> on a new page and closes the page after it, whatever
     /// <work> returns; a page that fails to close is noted. Every error names
     /// <what>, the board or preview being drawn. Chrome gets `DRAW_DEADLINE`
-    /// to open the page and finish <work>, counted from when the host has a
-    /// slot for the page: waiting for the slot is not drawing.
+    /// to open the page and finish <work>, counted from when the page has its
+    /// slot, if the browser takes them: waiting for the slot is not drawing.
     pub(crate) async fn with_page<T>(
         &self,
         what: &str,
@@ -429,8 +453,7 @@ impl Chrome {
         work: impl AsyncFnOnce(&DrawPage) -> Result<T, String>,
     ) -> Result<T, String> {
         let slot = self
-            .slots
-            .take(what)
+            .take_slot(what)
             .await
             .map_err(|e| format!("{what}: {e}"))?;
         let end = tokio::time::Instant::now() + deadline;
@@ -558,21 +581,26 @@ fn one_line(text: &str) -> String {
 /// <scale> pixels per point, as the apps' windows have: Chrome rounds boxes and
 /// text lines to device pixels (half points at 2), where a device scale that a
 /// page emulates (`Emulation.setDeviceMetricsOverride`) rounds them to whole
-/// points. The pages it opens take the slots in the build volume <folders>
-/// name.
+/// points. <pages> says what counts the pages it opens: the host's slots are
+/// in the build volume <folders> name.
 pub(crate) async fn with_chrome<T>(
     folders: &boards::Folders,
+    pages: Pages,
     scale: f64,
     work: impl AsyncFnOnce(&Chrome) -> T,
 ) -> Result<T, ChromeError> {
-    let slots = Slots::of_host(&folders.volume).map_err(ChromeError::Launch)?;
+    let slots = match pages {
+        Pages::OfAction => None,
+        Pages::OfHost => Some(Slots::of_host(&folders.volume).map_err(ChromeError::Launch)?),
+    };
     with_chrome_slots(&folders.cache, slots, scale, work).await
 }
 
-/// `with_chrome` with the pages it opens taking their slots from <slots>.
+/// `with_chrome` with the pages it opens taking their slots from <slots>, or
+/// none.
 pub(crate) async fn with_chrome_slots<T>(
     cache: &Path,
-    slots: Slots,
+    slots: Option<Slots>,
     scale: f64,
     work: impl AsyncFnOnce(&Chrome) -> T,
 ) -> Result<T, ChromeError> {
@@ -811,7 +839,7 @@ impl Launched {
 async fn with_executable<T>(
     executable: PathBuf,
     launch_deadline: Duration,
-    slots: Slots,
+    slots: Option<Slots>,
     scale: f64,
     work: impl AsyncFnOnce(&Chrome) -> T,
 ) -> Result<T, ChromeError> {
