@@ -15,7 +15,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 fn test_git() -> boards::Git {
-    boards::Git::at_program("git")
+    boards::Git::find().unwrap()
 }
 
 /// The checker's cache folder, and no fonts folder, as on a host that is not

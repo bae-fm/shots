@@ -43,9 +43,11 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-/// The git that tests start: `git` from PATH.
+/// The git that tests start, found once.
 pub fn test_git() -> crate::Git {
-    crate::Git::at_program("git")
+    static GIT: std::sync::OnceLock<crate::Git> = std::sync::OnceLock::new();
+    GIT.get_or_init(|| crate::Git::find().expect("tests run with a git on PATH"))
+        .clone()
 }
 
 /// A new repo at <dir> with one commit.

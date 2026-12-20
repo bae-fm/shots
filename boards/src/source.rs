@@ -58,11 +58,6 @@ impl Git {
         resolve_git(&path, cfg!(target_os = "macos"), xcode_git).map(Git)
     }
 
-    /// The git at <program>, as found by the caller.
-    pub fn at_program(program: impl Into<PathBuf>) -> Git {
-        Git(program.into())
-    }
-
     /// A command that starts git, with no arguments.
     pub fn command(&self) -> Command {
         Command::new(&self.0)

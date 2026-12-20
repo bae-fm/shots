@@ -291,10 +291,15 @@ pub(crate) fn lines(uncovered: &[Uncovered], against: Option<&str>) -> Vec<Strin
 /// `builds shots states`: prints the component states the boards of the repo
 /// at <root> draw that no preview row shows (or, with `--against`, those the
 /// listing at that revision lacks); false when `--against` finds one.
-pub(crate) fn command(checker: &Checker, root: &Path, args: StatesArgs) -> Result<bool, String> {
-    let now = read(checker.git, root, args.at.as_deref(), checker.folders)?;
+pub(crate) fn command(
+    checker: &Checker,
+    git: &boards::Git,
+    root: &Path,
+    args: StatesArgs,
+) -> Result<bool, String> {
+    let now = read(git, root, args.at.as_deref(), checker.folders)?;
     let listed = match &args.against {
-        Some(rev) => added(now, &read(checker.git, root, Some(rev), checker.folders)?),
+        Some(rev) => added(now, &read(git, root, Some(rev), checker.folders)?),
         None => now,
     };
     for line in lines(&listed, args.against.as_deref()) {

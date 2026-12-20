@@ -89,9 +89,14 @@ enum Selection<'a> {
 /// `builds shots draws`: prints a line for each board and component preview
 /// of the repo at <root> that draws the same at the two revisions of <args>;
 /// true.
-pub(crate) fn command(checker: &Checker, root: &Path, args: DrawsArgs) -> Result<bool, String> {
+pub(crate) fn command(
+    checker: &Checker,
+    git: &boards::Git,
+    root: &Path,
+    args: DrawsArgs,
+) -> Result<bool, String> {
     let lines = lines(
-        checker.git,
+        git,
         root,
         &args.at,
         &args.against,

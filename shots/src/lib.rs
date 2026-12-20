@@ -141,9 +141,6 @@ pub struct Checker<'a> {
     /// pinned Chrome and the scratch folders the design system is built in),
     /// and the folder of the SF Mono files the boards' pages load.
     pub folders: &'a boards::Folders,
-    /// The git program, which the program resolves once where it starts
-    /// (`boards::Git::find`).
-    pub git: &'a boards::Git,
 }
 
 impl Selection {
@@ -524,8 +521,8 @@ fn write_report(
     Ok(outcome.passed())
 }
 
-fn run(checker: &Checker, action: Action) -> Result<bool, String> {
-    let root = repository_root(checker.git)?;
+fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, String> {
+    let root = repository_root(git)?;
     let settings = Settings::load(&root).map_err(|e| e.to_string())?;
     let read_declared = || declared::read(&root, &settings.declared).map_err(|e| e.to_string());
     match action {
@@ -590,13 +587,7 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
                 },
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
-            let header = header(
-                checker,
-                &taken.names,
-                commit(checker.git, &root)?,
-                base,
-                &outcome,
-            );
+            let header = header(checker, &taken.names, commit(git, &root)?, base, &outcome);
             finish(&outcome, &header, &shots.join("report"))
         }
         Action::BoardSizes { selection, boards } => {
@@ -686,8 +677,8 @@ fn run(checker: &Checker, action: Action) -> Result<bool, String> {
             }
             Ok(true)
         }
-        Action::States(args) => states::command(checker, &root, args),
-        Action::Draws(args) => draws::command(checker, &root, args),
+        Action::States(args) => states::command(checker, git, &root, args),
+        Action::Draws(args) => draws::command(checker, git, &root, args),
         Action::Version | Action::Recheck { .. } | Action::Harness { .. } => {
             unreachable!("`main` runs these before it reads a repo")
         }
@@ -720,13 +711,13 @@ pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
 /// shots`, and runs the command they name. Returns whether the command
 /// passed, after it printed why not. Prints clap's usage and exits the
 /// process when <args> name no command.
-pub fn main(checker: &Checker, args: &[String]) -> bool {
-    command("builds shots", checker, args)
+pub fn main(checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
+    command("builds shots", checker, git, args)
 }
 
 /// Runs the command <args> name, as `main` does, with usage that names the
 /// program <program>.
-fn command(program: &str, checker: &Checker, args: &[String]) -> bool {
+fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
     let cli = Cli::parse_from(std::iter::once(program).chain(args.iter().map(String::as_str)));
     let outcome = match cli.action {
         Action::Version => {
@@ -749,7 +740,7 @@ fn command(program: &str, checker: &Checker, args: &[String]) -> bool {
                 true
             })
         }
-        action => run(checker, action),
+        action => run(checker, git, action),
     };
     outcome.unwrap_or_else(|message| {
         crate::log::note(message);
@@ -797,7 +788,6 @@ mod tests {
         let checker = Checker {
             versions: &versions,
             folders: &folders,
-            git: &boards::Git::at_program("git"),
         };
         let outcome = verify::Outcome {
             runtime: String::new(),

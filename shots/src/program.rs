@@ -41,8 +41,8 @@ pub fn main(args: &[String]) -> bool {
             &Checker {
                 versions: &versions,
                 folders: &folders,
-                git: &git,
             },
+            &git,
             args,
         ),
         Err(message) => {

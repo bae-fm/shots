@@ -105,7 +105,6 @@ fn measured(
     let checker = Checker {
         versions: &versions,
         folders: &folders,
-        git: &boards::Git::at_program("git"),
     };
     let name = Name::parse(scene, &settings.apps).unwrap();
     measure(

@@ -102,8 +102,7 @@ pub fn main(args: &[String]) -> bool {
     let done = (|| {
         let root = std::env::current_dir()
             .map_err(|e| format!("cannot read the working directory: {e}"))?;
-        let git = boards::Git::find().map_err(|e| e.to_string())?;
-        run(&root, &crate::own_versions()?, &git, args)
+        run(&root, &crate::own_versions()?, args)
     })();
     done.map(|()| true).unwrap_or_else(|message| {
         crate::log::note(message);
@@ -113,12 +112,7 @@ pub fn main(args: &[String]) -> bool {
 
 /// Runs the comparison step with the checkout and checker versions supplied
 /// by the caller.
-pub fn run(
-    root: &Path,
-    versions: &CheckerVersions,
-    git: &boards::Git,
-    args: &[String],
-) -> Result<(), String> {
+pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(), String> {
     let cli =
         Cli::parse_from(std::iter::once("shots-compare").chain(args.iter().map(String::as_str)));
     match cli.step {
@@ -147,7 +141,6 @@ pub fn run(
         } => compare(
             root,
             versions,
-            git,
             &Comparing {
                 app,
                 prefix,
@@ -196,17 +189,11 @@ struct Comparing<'a> {
     into: &'a Path,
 }
 
-fn compare(
-    root: &Path,
-    versions: &CheckerVersions,
-    git: &boards::Git,
-    job: &Comparing,
-) -> Result<(), String> {
+fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(), String> {
     let folders = crate::draw_program::folders(job.volume);
     let checker = Checker {
         versions,
         folders: &folders,
-        git,
     };
     let settings = Settings::load(root).map_err(|e| e.to_string())?;
     let declared = crate::declared::read(root, &settings.declared).map_err(|e| e.to_string())?;
