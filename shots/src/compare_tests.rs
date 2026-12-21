@@ -1314,17 +1314,28 @@ fn menu_warnings_with_materials(
     materials: &[Bounds],
 ) -> Vec<Warning> {
     use ink::tests::{at, painted};
-    let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0));
-    let shapes = [
-        (menu.bounds, [41, 41, 49]),
-        (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
-        (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
-    ];
-    let board = painted(96.0, 80.0, 2.0, &[&shapes[..], board_changes].concat());
-    let shot = painted(96.0, 80.0, 2.0, &[&shapes[..], shot_changes].concat());
+    use std::sync::LazyLock;
+    static MENU: LazyLock<Element> =
+        LazyLock::new(|| placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0)));
+    static SHAPES: LazyLock<[(Bounds, Rgb); 3]> = LazyLock::new(|| {
+        [
+            (MENU.bounds, [41, 41, 49]),
+            (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
+            (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
+        ]
+    });
+    static BOARD: LazyLock<Picture> = LazyLock::new(|| painted(96.0, 80.0, 2.0, &SHAPES[..]));
+    let altered_board;
+    let board_picture = if board_changes.is_empty() {
+        &*BOARD
+    } else {
+        altered_board = painted(96.0, 80.0, 2.0, &[&SHAPES[..], board_changes].concat());
+        &altered_board
+    };
+    let shot = painted(96.0, 80.0, 2.0, &[&SHAPES[..], shot_changes].concat());
     let board = Side {
-        elements: &[menu],
-        picture: &board,
+        elements: std::slice::from_ref(&*MENU),
+        picture: board_picture,
         scale: 2.0,
         unshot: &[],
     };

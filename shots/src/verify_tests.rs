@@ -813,12 +813,12 @@ fn the_comparison_keeps_elements_with_area_inside_their_picture() {
     list.elements = vec![play, above, visible];
     let shot = Shot {
         list,
-        picture: blocks_picture(&[]),
+        picture: blank().0,
     };
     // The board is shorter. Links still shows at the foot of the shot.
     let mut board = cells_list(&[]);
     board.size.height = 60.0;
-    let mut picture = blocks_picture(&[]);
+    let mut picture = blank().0;
     picture.height = 60;
     picture.pixels.truncate(64 * 60 * 4);
     let result = analyze(&name("android.library.person"), &board, &picture, &shot);
@@ -837,7 +837,9 @@ type Screen<'a> = (Picture, &'a [(u32, u32)]);
 
 /// A board with nothing on it.
 fn blank() -> Screen<'static> {
-    (blocks_picture(&[]), &[])
+    static BLANK: std::sync::LazyLock<Picture> =
+        std::sync::LazyLock::new(|| blocks_picture(&[]));
+    (Picture { pixels: BLANK.pixels.clone(), ..*BLANK }, &[])
 }
 
 /// The pair of the board <board>, whose hash is <hash>, and a shot of <shot>,
@@ -1048,7 +1050,7 @@ fn a_redrawn_board_with_no_picture_of_the_base_s_shot_is_judged_by_the_base_s_fi
 fn pixels_that_stayed_in_place_are_held_when_the_texts_around_them_moved() {
     // The base's texts sit one cell below the board's and the branch's do
     // not, while the block stays where it was.
-    let board = || (blocks_picture(&[]), &[(0, 0), (0, 1)][..]);
+    let board = || (blank().0, &[(0, 0), (0, 1)][..]);
     let block = || blocks_picture(&[(2, 1)]);
     let dir = tempfile::tempdir().unwrap();
     let report = base_report(dir.path(), board(), (block(), &[(0, 1), (0, 2)]));
