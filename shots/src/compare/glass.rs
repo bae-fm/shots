@@ -16,7 +16,13 @@ pub(super) struct Menu {
 
 impl Menu {
     pub(super) fn matching(board: &Side, shot: &Side, system: &[Bounds]) -> Vec<Self> {
-        let pictures = std::cell::LazyCell::new(|| inked(board, shot));
+        let pictures = std::cell::LazyCell::new(|| {
+            let (board, shot) = inked(board, shot);
+            (
+                board.hiding(system.iter().copied()),
+                shot.hiding(system.iter().copied()),
+            )
+        });
         board
             .elements
             .iter()

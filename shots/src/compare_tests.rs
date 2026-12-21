@@ -1334,6 +1334,20 @@ fn ios_menu_glass_keeps_a_missing_corner_icon_the_colour_of_the_rim() {
 }
 
 #[test]
+fn ios_menu_glass_reads_the_rim_outside_overlapping_system_material() {
+    use ink::tests::at;
+    let material = at(36.0, 7.0, 24.0, 2.0);
+    let found = menu_warnings_with_materials(
+        Platform::Ios,
+        &[],
+        &[(material, [0, 0, 0]), (at(8.0, 9.0, 80.0, 12.0), [54, 40, 53])],
+        &[],
+        &[material],
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
 fn ios_menu_glass_can_reflect_a_button_and_fade_at_a_corner() {
     use ink::tests::at;
     let found = menu_warnings(
