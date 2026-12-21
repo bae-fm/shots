@@ -26,8 +26,10 @@ under the folder that `shots-declared gpui` names. In `shots/src`, call
 `shot("gpui.library.albums", ...)` for a screen. In `component-shots/src`,
 call `component("gpui.component.window.window", ...)` for a preview row.
 Use the full component name in snake case for the module name. For example,
-`GpuiWindow` uses `gpui_window.rs`. The checker reads the first argument
-as a string literal and skips test functions and test modules.
+`GpuiWindow` uses `gpui_window.rs`. Keep the preview rows for one component
+in one file. The checker searches subfolders of both crates’ source folders
+and reads literal scene names in calls, including calls in macro arguments.
+The checker skips test functions and test modules.
 
 The app selects the preview variant with `shots-body-class` and marks
 window shapes, focus and text selections with `shots-window`, `shots-focus`

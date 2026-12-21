@@ -105,7 +105,7 @@ fn harness_files(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile
         DeclarationFolders::Together { .. } => directory.to_owned(),
         DeclarationFolders::Crates { screens, .. } => directory.join(screens),
     };
-    harness_among(files(&folder)?, platform)
+    harness_in(&folder, platform)
 }
 
 /// Source files in the component folder, including registry modules.
@@ -116,9 +116,9 @@ pub(crate) fn capture_files(
     let folders = declaration_folders(platform);
     let path = declare_folder.join(folders.components());
     if matches!(folders, DeclarationFolders::Crates { .. }) {
-        return harness_among(files(&path)?, platform);
+        return harness_in(&path, platform);
     }
-    match files(&path) {
+    match harness_in(&path, platform) {
         // A dangling link means a folder is missing, not that the app has no components.
         Err(DeclaredError::Read(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
             match path.symlink_metadata() {
@@ -127,24 +127,34 @@ pub(crate) fn capture_files(
                 Ok(_) => Err(DeclaredError::Read(path, e)),
             }
         }
-        paths => harness_among(paths?, platform),
+        result => result,
     }
 }
 
-/// The harness files of <platform> among <paths>.
-fn harness_among(
-    paths: Vec<PathBuf>,
-    platform: Platform,
-) -> Result<Vec<HarnessFile>, DeclaredError> {
-    let extension = backend::of(platform).declaring_extension();
+/// A Rust crate can put a module in a subfolder. The other harnesses
+/// name their files directly under the screen and component folders.
+fn harness_in(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile>, DeclaredError> {
+    let backend = backend::of(platform);
+    let modules = matches!(backend.folders(), DeclarationFolders::Crates { .. });
     let mut harness = Vec::new();
-    for path in paths {
-        if path.extension().and_then(|e| e.to_str()) != Some(extension) {
-            continue;
-        }
-        let stem = stem(&path)?.to_string();
-        if backend::of(platform).is_source(&stem) {
-            harness.push(HarnessFile { path, stem });
+    let mut folders = vec![directory.to_owned()];
+    while let Some(folder) = folders.pop() {
+        let read_error = |error| DeclaredError::Read(folder.clone(), error);
+        for entry in std::fs::read_dir(&folder).map_err(read_error)? {
+            let entry = entry.map_err(read_error)?;
+            let path = entry.path();
+            if modules && entry.file_type().map_err(read_error)?.is_dir() {
+                if backend.is_source(stem(&path)?) {
+                    folders.push(path);
+                }
+            } else if path.extension().and_then(|e| e.to_str())
+                == Some(backend.declaring_extension())
+            {
+                let stem = stem(&path)?.to_string();
+                if backend.is_source(&stem) {
+                    harness.push(HarnessFile { path, stem });
+                }
+            }
         }
     }
     Ok(harness)
@@ -176,13 +186,6 @@ pub(crate) fn read(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declare
         });
     }
     Ok(all)
-}
-
-/// The paths of the entries of <directory>.
-fn files(directory: &Path) -> Result<Vec<PathBuf>, DeclaredError> {
-    std::fs::read_dir(directory)
-        .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect())
-        .map_err(|e| DeclaredError::Read(directory.to_path_buf(), e))
 }
 
 /// The one shot of <app> the fixture file <path> declares by its name.

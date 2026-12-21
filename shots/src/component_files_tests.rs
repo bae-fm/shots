@@ -485,3 +485,84 @@ fn gpui_capture_reports_the_file_of_a_nonliteral_declaration() {
         "{error}"
     );
 }
+
+#[test]
+fn gpui_capture_reads_scene_calls_in_macro_arguments() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(
+        root,
+        r#"fn scenes() {
+            register!(rows => [component("gpui.component.window.window", frame)]);
+            trace!(log.component(name), "shot(bad)");
+            vec![component("gpui.component.window.maximized", frame); 1];
+        }"#,
+    );
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let names: Vec<_> = scenes.iter().map(|scene| scene.name.to_string()).collect();
+    assert!(names.contains(&"gpui.component.window.window".to_owned()));
+    assert!(names.contains(&"gpui.component.window.maximized".to_owned()));
+}
+
+#[test]
+fn gpui_capture_finds_nested_screen_and_component_modules() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    std::fs::remove_file(root.join("app/component-shots/src/gpui_window.rs")).unwrap();
+    write(root, "app/component-shots/src/lib.rs", "mod controls;");
+    write(
+        root,
+        "app/component-shots/src/controls/mod.rs",
+        "mod gpui_window;",
+    );
+    let window = "app/component-shots/src/controls/gpui_window.rs";
+    write(
+        root,
+        window,
+        r#"fn scenes() { component("gpui.component.window.window", frame); }"#,
+    );
+    write(
+        root,
+        "app/shots/src/lib.rs",
+        "mod library; #[cfg(test)] mod tests;",
+    );
+    write(
+        root,
+        "app/shots/src/tests/mod.rs",
+        "fn fake() { shot(name); }",
+    );
+    write(root, "app/shots/src/library/mod.rs", "mod albums;");
+    let albums = "app/shots/src/library/albums.rs";
+    write(
+        root,
+        albums,
+        r#"fn scenes() { shot("gpui.library.albums", albums); }"#,
+    );
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    assert!(scenes.iter().any(|scene| scene.file == root.join(albums)));
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    assert!(!found.has_gaps(), "{found:?}");
+    assert_eq!(found.components[0].file, Path::new(window));
+}
+
+#[test]
+fn gpui_capture_names_both_modules_when_two_files_split_a_components_rows() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(
+        root,
+        r#"fn scenes() { component("gpui.component.window.window", frame); }"#,
+    );
+    write(
+        root,
+        "app/component-shots/src/controls/gpui_window.rs",
+        r#"fn scenes() { component("gpui.component.window.maximized", frame); }"#,
+    );
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let error = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap_err();
+    assert!(
+        error.contains("src/gpui_window.rs") && error.contains("src/controls/gpui_window.rs"),
+        "{error}"
+    );
+}

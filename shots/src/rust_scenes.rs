@@ -2,6 +2,8 @@
 
 use super::{App, Declared, DeclaredError, Marks, Name, read_source};
 use std::path::Path;
+use syn::parse::ParseStream;
+use syn::parse::discouraged::AnyDelimiter;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprLit, Lit};
 
@@ -39,6 +41,34 @@ struct Registry<'a> {
 }
 
 impl Registry<'_> {
+    // A macro can separate its inputs with arbitrary tokens. Descend into
+    // groups, but parse the calls themselves as Rust, just as outside macros.
+    fn macro_input(&mut self, input: ParseStream) -> syn::Result<()> {
+        let mut method_or_definition = false;
+        while !input.is_empty() {
+            let cursor = input.cursor();
+            let follows_dot_or_fn = method_or_definition;
+            method_or_definition = input.peek(syn::Token![.]) || input.peek(syn::Token![fn]);
+            if !follows_dot_or_fn
+                && cursor.ident().is_some_and(|(id, _)| is_scene(&id))
+                && input.peek2(syn::token::Paren)
+            {
+                self.visit_expr(&input.parse::<Expr>()?);
+            } else if cursor.any_group().is_some() {
+                let (_, _, contents) = input.parse_any_delimiter()?;
+                self.macro_input(&contents)?;
+            } else {
+                input.step(|cursor| {
+                    let (_, rest) = cursor
+                        .token_tree()
+                        .ok_or_else(|| cursor.error("expected a macro token"))?;
+                    Ok(((), rest))
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     fn scene(&self, call: &ExprCall, component: bool) -> Result<Declared, DeclaredError> {
         let invalid =
             |why| DeclaredError::Rust(self.path.into(), syn::Error::new_spanned(call, why));
@@ -65,6 +95,10 @@ impl Registry<'_> {
     }
 }
 
+fn is_scene(id: &syn::Ident) -> bool {
+    id == "shot" || id == "component"
+}
+
 impl<'ast> Visit<'ast> for Registry<'_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
         if !test_code(&module.attrs) {
@@ -81,7 +115,7 @@ impl<'ast> Visit<'ast> for Registry<'_> {
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         if let Expr::Path(path) = &*call.func
             && let Some(part) = path.path.segments.last()
-            && (part.ident == "shot" || part.ident == "component")
+            && is_scene(&part.ident)
         {
             self.calls.push(self.scene(call, part.ident == "component"));
         }
@@ -89,27 +123,7 @@ impl<'ast> Visit<'ast> for Registry<'_> {
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        if !mac.path.is_ident("vec") {
-            return;
-        }
-        // syn treats macro input as tokens. Read vec![a, b] as a list of
-        // expressions, including nested calls, and leave vec![a; n] alone.
-        let parsed = mac.parse_body_with(|input: syn::parse::ParseStream| {
-            while !input.is_empty() {
-                let expr = input.parse::<Expr>()?;
-                if input.peek(syn::Token![;]) {
-                    input.parse::<syn::Token![;]>()?;
-                    input.parse::<Expr>()?;
-                    break;
-                }
-                self.visit_expr(&expr);
-                if !input.is_empty() {
-                    input.parse::<syn::Token![,]>()?;
-                }
-            }
-            Ok(())
-        });
-        if let Err(error) = parsed {
+        if let Err(error) = mac.parse_body_with(|input: ParseStream| self.macro_input(input)) {
             self.calls
                 .push(Err(DeclaredError::Rust(self.path.into(), error)));
         }

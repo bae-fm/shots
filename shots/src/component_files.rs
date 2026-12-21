@@ -140,6 +140,58 @@ pub(crate) fn list(
     {
         return Err(problem);
     }
+    let mut modules = std::collections::BTreeMap::new();
+    let mut strays = Vec::new();
+    for (app, backend, folder) in &apps {
+        let by_stem: std::collections::BTreeMap<_, _> = previews
+            .components
+            .iter()
+            .map(|(name, key)| (backend.component_stem(name), (name, key)))
+            .collect();
+        for file in
+            declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?
+        {
+            let stem = file.stem;
+            let rust = matches!(backend.folders(), DeclarationFolders::Crates { .. });
+            if rust && !declared.iter().any(|scene| scene.file == file.path) {
+                continue;
+            }
+            let why = match by_stem.get(&stem) {
+                Some((name, key)) => match key.other_owner(app.platform) {
+                    Some(owner) => format!(
+                        "{name} is a component of {owner}, not of {}",
+                        app.platform.word()
+                    ),
+                    None => {
+                        if rust
+                            && let Some(other) = modules.insert((*app, *name), relative(&file.path))
+                        {
+                            return Err(format!(
+                                "{} and {} both declare scenes for {name}.",
+                                other.display(),
+                                relative(&file.path).display()
+                            ));
+                        }
+                        continue;
+                    }
+                },
+                None if rust => {
+                    format!("No component with a preview uses the Rust module {stem}.")
+                }
+                None => format!(
+                    "no folder {}/{stem} holds a preview.html",
+                    boards::preview::COMPONENTS
+                ),
+            };
+            strays.push(Stray {
+                file: relative(&file.path),
+                stem,
+                why,
+            });
+        }
+    }
+    strays.sort_by(|a, b| a.file.cmp(&b.file));
+
     for (name, key) in &previews.components {
         let states = preview_rows(root, name, settings)?;
         let preview = root.join(boards::preview::preview_path(name));
@@ -156,11 +208,14 @@ pub(crate) fn list(
                 design_only += 1;
                 continue;
             }
-            let stem = backend.component_stem(name);
-            let extension = backend.declaring_extension();
-            let file = folder
-                .join(backend.folders().components())
-                .join(format!("{stem}.{extension}"));
+            let file = match modules.get(&(*app, name)) {
+                Some(module) => module.clone(),
+                None => folder.join(backend.folders().components()).join(format!(
+                    "{}.{}",
+                    backend.component_stem(name),
+                    backend.declaring_extension()
+                )),
+            };
             let path = root.join(&file);
             let mut rows = Vec::new();
             for state in &states {
@@ -188,46 +243,6 @@ pub(crate) fn list(
     }
     components.sort_by(|a, b| a.name.cmp(&b.name).then(a.app.cmp(&b.app)));
 
-    let mut strays = Vec::new();
-    for (app, backend, folder) in &apps {
-        let by_stem: std::collections::BTreeMap<_, _> = previews
-            .components
-            .iter()
-            .map(|(name, key)| (backend.component_stem(name), (name, key)))
-            .collect();
-        for file in
-            declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?
-        {
-            if matches!(backend.folders(), DeclarationFolders::Crates { .. })
-                && !declared.iter().any(|scene| scene.file == file.path)
-            {
-                continue;
-            }
-            let stem = file.stem;
-            let why = match by_stem.get(&stem) {
-                Some((name, key)) => match key.other_owner(app.platform) {
-                    Some(owner) => format!(
-                        "{name} is a component of {owner}, not of {}",
-                        app.platform.word()
-                    ),
-                    None => continue,
-                },
-                None if matches!(backend.folders(), DeclarationFolders::Crates { .. }) => {
-                    format!("No component with a preview uses the Rust module {stem}.")
-                }
-                None => format!(
-                    "no folder {}/{stem} holds a preview.html",
-                    boards::preview::COMPONENTS
-                ),
-            };
-            strays.push(Stray {
-                file: relative(&file.path),
-                stem,
-                why,
-            });
-        }
-    }
-    strays.sort_by(|a, b| a.file.cmp(&b.file));
     let unnamed = previews
         .unnamed
         .iter()
