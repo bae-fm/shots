@@ -398,10 +398,11 @@ pub(crate) fn drawn_places(
             shot_box,
             shot_area,
         ));
-        let background = Background::for_role(b.kind);
+        let board_background = Background::for_role(b.kind, b.index);
+        let shot_background = Background::for_role(s.kind, s.index);
         let (from, to) = match (
-            board_ink.ink(board_area, background),
-            shot_ink.ink(shot_area, background),
+            board_ink.ink(board_area, board_background),
+            shot_ink.ink(shot_area, shot_background),
         ) {
             (Ok(Some(from)), Ok(Some(to))) => edges(&from, &to),
             (from, to) => {
@@ -430,7 +431,11 @@ pub(crate) fn drawn_places(
         let rewraps = wraps_by_font && text_lines;
         if text_lines && let Some(size) = board.elements[b.index].text.as_ref().and_then(|t| t.size)
         {
-            match lines::breaks((&board_ink, board_area), (&shot_ink, shot_area), size) {
+            match lines::breaks(
+                (&board_ink, board_area, board_background),
+                (&shot_ink, shot_area, shot_background),
+                size,
+            ) {
                 Ok(Some(breaks)) => warnings.push(Warning::LineBreaks {
                     entry: b.clone(),
                     breaks,

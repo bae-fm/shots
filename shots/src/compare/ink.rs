@@ -166,13 +166,19 @@ pub(crate) struct Inked<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum Background {
     Ring,
-    TextColumns,
+    /// The column samples of the text at index <own> of the side's elements,
+    /// outside the boxes of the other texts.
+    TextColumns {
+        own: usize,
+    },
 }
 
 impl Background {
-    pub(super) fn for_role(role: Role) -> Self {
+    /// The background for the element at index <own> of the side's
+    /// elements, which has the role <role>.
+    pub(super) fn for_role(role: Role, own: usize) -> Self {
         if role == Role::Text {
-            Self::TextColumns
+            Self::TextColumns { own }
         } else {
             Self::Ring
         }
@@ -278,9 +284,13 @@ impl<'a> Inked<'a> {
     /// rows that hold a pixel far from the background ([`Contrast::Far`]),
     /// the bounds of those pixels, top to bottom. An error when the measure
     /// cannot read the area.
-    pub(crate) fn lines(&self, area: Bounds) -> Result<Vec<Bounds>, Unmeasured> {
+    pub(crate) fn lines(
+        &self,
+        area: Bounds,
+        background: Background,
+    ) -> Result<Vec<Bounds>, Unmeasured> {
         let mut rows: Vec<Rect> = Vec::new();
-        self.read(area, Background::TextColumns, |x, y, contrast| {
+        self.read(area, background, |x, y, contrast| {
             if contrast != Contrast::Far {
                 return;
             }
@@ -335,12 +345,12 @@ impl<'a> Inked<'a> {
 
     /// The colours just above and below each column of text, where both
     /// samples show outside the boxes of other text and their contrast allows
-    /// them to describe one surface. The box of the text that <area> measures
-    /// is left out: rounded outward, it can cover a sample row that the
+    /// them to describe one surface. The box of the text at index <own> is
+    /// left out: rounded outward, it can cover a sample row that the
     /// nearest-rounded <rect> leaves outside the area.
     fn text_columns(
         &self,
-        area: Bounds,
+        own: usize,
         rect: Rect,
         contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
     ) -> Vec<Option<[Rgb; 2]>> {
@@ -354,12 +364,11 @@ impl<'a> Inked<'a> {
             .side
             .elements
             .iter()
-            .filter(|element| {
-                element.role == Role::Text
-                    && !element.bounds.is_empty()
-                    && area.inside(element.bounds) != Some(area)
+            .enumerate()
+            .filter(|(index, element)| {
+                *index != own && element.role == Role::Text && !element.bounds.is_empty()
             })
-            .map(|element| Rect::covered_by(picture, self.side.scale, element.bounds))
+            .map(|(_, element)| Rect::covered_by(picture, self.side.scale, element.bounds))
             .filter(|text| {
                 let rows = text.top..text.bottom;
                 text.left < rect.right
@@ -433,7 +442,7 @@ impl<'a> Inked<'a> {
         };
         let columns = match background {
             Background::Ring => Vec::new(),
-            Background::TextColumns => self.text_columns(area, rect, &mut contrast),
+            Background::TextColumns { own } => self.text_columns(own, rect, &mut contrast),
         };
         let distance = rect.height() + 1;
         for (x, y, colour) in pixels {

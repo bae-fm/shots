@@ -2,7 +2,7 @@
 //! the shot than on the board, read from the width of each line's ink.
 
 use super::INK_TOLERANCE;
-use super::ink::{Inked, Unmeasured};
+use super::ink::{Background, Inked, Unmeasured};
 use crate::shots::Bounds;
 
 /// A run of ink rows lower than this share of the font size is part of a
@@ -25,10 +25,15 @@ pub(crate) struct Breaks {
 /// The lines of a text of the font <size> inside <area>, as their ink's
 /// bounds ([`Inked::lines`]), with each run of rows lower than
 /// [`MARK_HEIGHT`] joined to the line below it, or above it for the last.
-fn lines(ink: &Inked, area: Bounds, size: f64) -> Result<Vec<Bounds>, Unmeasured> {
+fn lines(
+    ink: &Inked,
+    area: Bounds,
+    background: Background,
+    size: f64,
+) -> Result<Vec<Bounds>, Unmeasured> {
     let mut joined: Vec<Bounds> = Vec::new();
     let mut mark: Option<Bounds> = None;
-    for line in ink.lines(area)? {
+    for line in ink.lines(area, background)? {
         let line = mark
             .take()
             .map_or(line, |above| Bounds::union(above, [line]));
@@ -57,13 +62,13 @@ fn lines(ink: &Inked, area: Bounds, size: f64) -> Result<Vec<Bounds>, Unmeasured
 /// lines, which the text's height speaks for. An error when the measure
 /// cannot read an area.
 pub(crate) fn breaks(
-    (board_ink, board_area): (&Inked, Bounds),
-    (shot_ink, shot_area): (&Inked, Bounds),
+    (board_ink, board_area, board_background): (&Inked, Bounds, Background),
+    (shot_ink, shot_area, shot_background): (&Inked, Bounds, Background),
     size: f64,
 ) -> Result<Option<Breaks>, Unmeasured> {
     let widths = |lines: Vec<Bounds>| lines.iter().map(|line| line.width).collect::<Vec<_>>();
-    let board = widths(lines(board_ink, board_area, size)?);
-    let shot = widths(lines(shot_ink, shot_area, size)?);
+    let board = widths(lines(board_ink, board_area, board_background, size)?);
+    let shot = widths(lines(shot_ink, shot_area, shot_background, size)?);
     if board.len() < 2 || board.len() != shot.len() {
         return Ok(None);
     }

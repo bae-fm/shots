@@ -692,9 +692,9 @@ impl Warning {
 fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let boxed = |matched: &Matched| {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
-        Some(shot.bounds(matched.side.elements))
+        Some((shot.index, shot.bounds(matched.side.elements)))
     };
-    let (Some(here), Some(there)) = (boxed(now), boxed(base)) else {
+    let (Some((here_index, here)), Some((there_index, there))) = (boxed(now), boxed(base)) else {
         return false;
     };
     let area = Bounds::union(here, [there]);
@@ -708,10 +708,9 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let (now_ink, base_ink) = (now_ink.hiding_rims(&rims), base_ink.hiding_rims(&rims));
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
-    let background = ink::Background::for_role(board.kind);
     let in_place = match (
-        now_ink.ink(area, background),
-        base_ink.ink(area, background),
+        now_ink.ink(area, ink::Background::for_role(board.kind, here_index)),
+        base_ink.ink(area, ink::Background::for_role(board.kind, there_index)),
     ) {
         (Ok(Some(here)), Ok(Some(there))) => {
             let (here, there) = ink::edges(&here, &there);

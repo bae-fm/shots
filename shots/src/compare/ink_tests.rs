@@ -196,16 +196,16 @@ fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
     let side = side(&[], &picture, &[]);
     let inked = Inked::new(&side, &[at(75.0, 4.5, 5.0, 0.5)]);
     assert_eq!(
-        inked.ink(at(5.0, 5.0, 90.0, 20.0), Background::TextColumns),
+        inked.ink(at(5.0, 5.0, 90.0, 20.0), Background::TextColumns { own: 0 }),
         Ok(Some(solid(at(20.0, 5.0, 60.0, 20.0))))
     );
 }
 
 #[test]
 fn the_measured_text_box_does_not_hide_its_own_column_samples() {
-    // The box starts at 24.3 pt: the area rounds to rows 49 and 50, and the
+    // The box starts at 24.3 pt: the area rounds to start at row 49, and the
     // box, rounded outward, also covers row 48, which is the row above the
-    // area.
+    // area. The area is taller than the box, as when the other side's box is.
     let glyph = at(3.0, 24.5, 2.0, 0.5);
     let picture = painted(
         10.0,
@@ -225,7 +225,11 @@ fn the_measured_text_box_does_not_hide_its_own_column_samples() {
     let side = side(&elements, &picture, &[]);
     let inked = Inked::new(&side, &[]);
     assert_eq!(
-        inked.ink(text.bounds, Background::TextColumns),
+        inked.ink(
+            // The area the other side's taller box grows this one to.
+            at(0.0, 24.3, 10.0, 1.4),
+            Background::TextColumns { own: 0 }
+        ),
         Ok(Some(solid(glyph)))
     );
 }
@@ -247,7 +251,7 @@ fn text_ink_leaves_out_the_shade_between_two_samples() {
     let side = side(&[], &picture, &[]);
     let inked = Inked::new(&side, &[]);
     assert_eq!(
-        inked.ink(at(0.0, 1.0, 10.0, 0.5), Background::TextColumns),
+        inked.ink(at(0.0, 1.0, 10.0, 0.5), Background::TextColumns { own: 0 }),
         Ok(Some(solid(glyph)))
     );
 }
