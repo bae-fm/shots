@@ -334,10 +334,13 @@ impl<'a> Inked<'a> {
     }
 
     /// The colours just above and below each column of text, where both
-    /// samples show outside text boxes and their contrast allows them to
-    /// describe one surface.
+    /// samples show outside the boxes of other text and their contrast allows
+    /// them to describe one surface. The box of the text that <area> measures
+    /// is left out: rounded outward, it can cover a sample row that the
+    /// nearest-rounded <rect> leaves outside the area.
     fn text_columns(
         &self,
+        area: Bounds,
         rect: Rect,
         contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
     ) -> Vec<Option<[Rgb; 2]>> {
@@ -351,7 +354,11 @@ impl<'a> Inked<'a> {
             .side
             .elements
             .iter()
-            .filter(|element| element.role == Role::Text && !element.bounds.is_empty())
+            .filter(|element| {
+                element.role == Role::Text
+                    && !element.bounds.is_empty()
+                    && area.inside(element.bounds) != Some(area)
+            })
             .map(|element| Rect::covered_by(picture, self.side.scale, element.bounds))
             .filter(|text| {
                 let rows = text.top..text.bottom;
@@ -426,7 +433,7 @@ impl<'a> Inked<'a> {
         };
         let columns = match background {
             Background::Ring => Vec::new(),
-            Background::TextColumns => self.text_columns(rect, &mut contrast),
+            Background::TextColumns => self.text_columns(area, rect, &mut contrast),
         };
         let distance = rect.height() + 1;
         for (x, y, colour) in pixels {

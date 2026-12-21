@@ -202,6 +202,35 @@ fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
 }
 
 #[test]
+fn the_measured_text_box_does_not_hide_its_own_column_samples() {
+    // The box starts at 24.3 pt: the area rounds to rows 49 and 50, and the
+    // box, rounded outward, also covers row 48, which is the row above the
+    // area.
+    let glyph = at(3.0, 24.5, 2.0, 0.5);
+    let picture = painted(
+        10.0,
+        40.0,
+        2.0,
+        &[
+            (at(0.0, 0.0, 10.0, 24.5), [64, 64, 64]),
+            (at(0.0, 24.5, 10.0, 0.5), [72, 72, 72]),
+            (at(0.0, 25.0, 10.0, 0.5), [80, 80, 80]),
+            (at(0.0, 25.5, 10.0, 14.5), [88, 88, 88]),
+            (glyph, WHITE),
+        ],
+    );
+    let mut text = element(Role::Text, Some("Label"), None);
+    text.bounds = at(0.0, 24.3, 10.0, 1.0);
+    let elements = [text.clone()];
+    let side = side(&elements, &picture, &[]);
+    let inked = Inked::new(&side, &[]);
+    assert_eq!(
+        inked.ink(text.bounds, Background::TextColumns),
+        Ok(Some(solid(glyph)))
+    );
+}
+
+#[test]
 fn text_ink_leaves_out_the_shade_between_two_samples() {
     let glyph = at(3.0, 1.0, 2.0, 0.5);
     let picture = painted(
