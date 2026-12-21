@@ -1347,7 +1347,7 @@ fn menu_warnings_with_materials(
 fn ios_menu_glass_keeps_a_missing_corner_icon_the_colour_of_the_rim() {
     let found = menu_warnings_with_materials(
         Platform::Ios,
-        &[(ink::tests::at(9.0, 9.0, 14.0, 14.0), [83, 80, 88])],
+        &[(ink::tests::at(10.0, 10.0, 14.0, 14.0), [83, 80, 88])],
         &[],
         &[],
         &[],
