@@ -3,13 +3,14 @@
 use super::cover;
 use super::ink::{Background, Inked};
 use super::lines::{self, Breaks};
-use super::{Entry, Warning};
+use super::{Entry, PictureSide, Warning};
 use crate::names::Platform;
 use crate::shots::{Bounds, LabelText, Role};
 
 /// Maps a board label's control-relative boxes into one picture.
 struct LabelOn<'a, 'b> {
     ink: &'a Inked<'b>,
+    side: PictureSide,
     entry: &'a Entry,
     bounds: Bounds,
     width_ratio: f64,
@@ -32,7 +33,8 @@ impl LabelOn<'_, '_> {
             return Err("its area is clipped or masked".into());
         }
         let list = self.ink.side.elements;
-        if let Some(index) = cover::covering_area(platform, list, self.entry, area, 0.0) {
+        if let Some(index) = cover::covering_area(platform, self.side, list, self.entry, area, 0.0)
+        {
             return Err(format!("element {index} draws over its area"));
         }
         if list.iter().enumerate().any(|(index, element)| {
@@ -82,6 +84,7 @@ pub(super) fn warn(
     let shot_box = shot.side.elements[s.index].bounds;
     let on_board = LabelOn {
         ink: board,
+        side: PictureSide::Board,
         entry: b,
         bounds: board_box,
         width_ratio: 1.0,
@@ -89,6 +92,7 @@ pub(super) fn warn(
     };
     let on_shot = LabelOn {
         ink: shot,
+        side: PictureSide::Shot,
         entry: s,
         bounds: shot_box,
         width_ratio: shot_box.width / board_box.width,

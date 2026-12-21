@@ -19,7 +19,7 @@ pub(crate) enum Over {
     /// box.
     Untested,
     /// The element at this index of this side's list is drawn over the box
-    /// ([`covering`]).
+    /// ([`covering_area`]).
     Element(PictureSide, usize),
 }
 
@@ -67,15 +67,21 @@ pub(crate) fn over(
     if cover == Cover::Covered {
         return Some(Over::Covered);
     }
-    let shot_covers = backend::of(platform).reading().shot_lists_windows;
     let drawn_over = [
         (PictureSide::Board, board.elements, board_entry),
         (PictureSide::Shot, shot.elements, shot_entry),
     ]
     .into_iter()
-    .filter(|(side, ..)| shot_covers || *side == PictureSide::Board)
     .find_map(|(side, list, entry)| {
-        covering(platform, list, entry).map(|index| Over::Element(side, index))
+        covering_area(
+            platform,
+            side,
+            list,
+            entry,
+            entry.bounds(list),
+            EDGE_TOLERANCE,
+        )
+        .map(|index| Over::Element(side, index))
     });
     drawn_over.or(match cover {
         Cover::Clipped => Some(Over::Clipped),
@@ -85,26 +91,27 @@ pub(crate) fn over(
 }
 
 /// The index of an element drawn over <entry>, and no part of it, that
-/// overlaps its box by more than [`EDGE_TOLERANCE`] in each direction: a
+/// overlaps the area by more than `tolerance` in each direction: a
 /// sheet, popover or scrim over it. The box shows that element's pixels where
 /// they overlap, and a glyph the overlap cuts has no colour of its own to
 /// measure. A list holds an element after the elements under it, and each
 /// parent before its children (`Shot::problems`), except a table's column,
 /// which a Mac tree lists after the rows whose cells it holds and which draws
 /// nothing over them (`Reading::column_role`). See [`draw_order`] for windows
-/// that the reader lists before the page.
-pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> Option<usize> {
-    covering_area(platform, list, entry, entry.bounds(list), EDGE_TOLERANCE)
-}
-
+/// that the reader lists before the page. A shot list without window roles
+/// cannot establish this order.
 pub(super) fn covering_area(
     platform: Platform,
+    side: PictureSide,
     list: &[Element],
     entry: &Entry,
     at: Bounds,
     tolerance: f64,
 ) -> Option<usize> {
     let reading = backend::of(platform).reading();
+    if side == PictureSide::Shot && !reading.shot_lists_windows {
+        return None;
+    }
     let own = |index: usize| index == entry.index || entry.folded.contains(&index);
     let last = entry
         .folded
@@ -126,14 +133,7 @@ pub(super) fn covering_area(
 
 /// Whether the element at <index> descends from <parent> in the element list.
 pub(super) fn descends_from(list: &[Element], index: usize, parent: usize) -> bool {
-    let mut at = list[index].parent;
-    while let Some(ancestor) = at {
-        if ancestor <= parent {
-            return ancestor == parent;
-        }
-        at = list[ancestor].parent;
-    }
-    false
+    chain(list, list[index].parent).contains(&parent)
 }
 
 /// Whether a window of <board>'s list hides <entry> of <list>, one side's

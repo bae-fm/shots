@@ -1176,6 +1176,14 @@ body { margin: 0; background: #19191b; color: white; }
     .await
 }
 
+async fn dimmed_sync_board() -> Vec<Element> {
+    static BOARD: tokio::sync::OnceCell<Vec<Element>> = tokio::sync::OnceCell::const_new();
+    BOARD
+        .get_or_init(|| read_sync_control("This library is only on this\nMac.", "#1414149c"))
+        .await
+        .clone()
+}
+
 fn sync_shot() -> crate::shots::ElementList {
     crate::shots::ElementList::parse(
         r#"{
@@ -1272,7 +1280,7 @@ fn assert_sync_wrap(warnings: &[crate::compare::Warning]) {
 
 #[tokio::test]
 async fn control_label_wrap_under_dimming() {
-    let board = read_sync_control("This library is only on this\nMac.", "#1414149c").await;
+    let board = dimmed_sync_board().await;
     assert_sync_wrap(&sync_breaks(board, CONTROL_BOARD_PNG, &sync_shot()));
 }
 
@@ -1307,7 +1315,7 @@ async fn control_label_wrap_skips_single_lines() {
 
 #[tokio::test]
 async fn control_label_wrap_with_an_iphone_leaf() {
-    let board = read_sync_control("This library is only on this\nMac.", "#1414149c").await;
+    let board = dimmed_sync_board().await;
     let mut shot = sync_shot();
     shot.platform = Platform::Ios;
     shot.elements[0].native = "Button".into();
@@ -1316,7 +1324,7 @@ async fn control_label_wrap_with_an_iphone_leaf() {
 
 #[tokio::test]
 async fn control_label_wrap_with_android_text_children() {
-    let board = read_sync_control("This library is only on this\nMac.", "#1414149c").await;
+    let board = dimmed_sync_board().await;
     let mut shot = sync_shot();
     shot.platform = Platform::Android;
     shot.elements[0].native = "Button".into();
@@ -1340,6 +1348,13 @@ async fn control_label_wrap_with_android_text_children() {
             ..shot.elements[0].clone()
         });
     }
+    // Compose lists the dialog before the page behind it.
+    shot.elements.push(Element {
+        role: Role::Other,
+        native: "View".into(),
+        label: None,
+        ..shot.elements[0].clone()
+    });
     assert_sync_wrap(&sync_breaks(board, CONTROL_BOARD_PNG, &shot));
 }
 
@@ -1349,6 +1364,10 @@ async fn an_element_beyond_the_viewport_is_asked_after_scrolling_to_it() {
         "fixture.beyond",
         r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
 <div style="position:absolute;left:0;top:400px">Far below the scrim</div>
+<div role="button" aria-label="Covered subtitle" style="position:absolute;left:0;top:430px;width:180px">
+  <span style="display:block;white-space:pre-line">First line
+Second line</span>
+</div>
 <div style="position:absolute;left:0;top:380px;width:200px;height:100px;background:#000"></div>
 <div style="position:absolute;left:0;top:520px">Far below, uncovered</div>
 <div style="position:absolute;left:0;top:700px;width:1px;height:1px"></div>
@@ -1369,6 +1388,9 @@ async fn an_element_beyond_the_viewport_is_asked_after_scrolling_to_it() {
     })
     .await;
     assert!(find(&elements, Role::Text, "Far below the scrim").cover == Cover::Covered);
+    let button = find(&elements, Role::Button, "Covered subtitle");
+    assert_eq!(button.cover, Cover::Covered);
+    assert!(button.label_texts.is_none(), "{:?}", button.label_texts);
     assert_eq!(
         find(&elements, Role::Text, "Far below, uncovered").cover,
         Cover::Clear

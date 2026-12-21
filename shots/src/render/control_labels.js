@@ -18,14 +18,22 @@
       left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
       right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom),
     });
-    const px = value => parseFloat(value) || 0;
+    const px = (style, property) => {
+      const value = style[property];
+      const size = parseFloat(value);
+      if (!Number.isFinite(size)) {
+        throw new Error('Chrome returned ' + JSON.stringify(value) + ' for ' + property
+          + '. The label reader requires a numeric length.');
+      }
+      return size;
+    };
     const content = (element, style) => {
       const rect = element.getBoundingClientRect();
       return {
-        left: rect.left + px(style.borderLeftWidth) + px(style.paddingLeft),
-        top: rect.top + px(style.borderTopWidth) + px(style.paddingTop),
-        right: rect.right - px(style.borderRightWidth) - px(style.paddingRight),
-        bottom: rect.bottom - px(style.borderBottomWidth) - px(style.paddingBottom),
+        left: rect.left + px(style, 'borderLeftWidth') + px(style, 'paddingLeft'),
+        top: rect.top + px(style, 'borderTopWidth') + px(style, 'paddingTop'),
+        right: rect.right - px(style, 'borderRightWidth') - px(style, 'paddingRight'),
+        bottom: rect.bottom - px(style, 'borderBottomWidth') - px(style, 'paddingBottom'),
       };
     };
     const opacity = style => Number(style.opacity);
@@ -39,7 +47,7 @@
     const hasEffects = style => style.filter !== 'none' || style.backdropFilter !== 'none'
       || style.mixBlendMode !== 'normal' || style.clipPath !== 'none' || style.maskImage !== 'none';
     const hasStroke = (style, property) => !['none', 'hidden'].includes(style[property + 'Style'])
-      && px(style[property + 'Width']) > 0;
+      && px(style, property + 'Width') > 0;
     const paintsEdges = style => style.boxShadow !== 'none' || hasStroke(style, 'outline')
       || ['Top', 'Bottom', 'Left', 'Right'].some(edge => hasStroke(style, 'border' + edge));
     const generated = element => ['::before', '::after'].some(pseudo => {
@@ -48,17 +56,6 @@
     });
     const hasText = element => Array.from(element.childNodes)
       .some(node => node.nodeType === 3 && node.data.trim());
-    const stacked = (element, x, y) => {
-      const previous = element.style.getPropertyValue('pointer-events');
-      const priority = element.style.getPropertyPriority('pointer-events');
-      element.style.setProperty('pointer-events', 'auto', 'important');
-      try {
-        return document.elementsFromPoint(x, y);
-      } finally {
-        if (previous) element.style.setProperty('pointer-events', previous, priority);
-        else element.style.removeProperty('pointer-events');
-      }
-    };
     const controlStyle = getComputedStyle(control);
     const room = meet(sides(bounds), content(control, controlStyle));
     const runs = [];
@@ -77,7 +74,7 @@
           }
           run.words += node.data;
           if (!node.data.trim()) continue;
-          run.size = Math.max(run.size, px(style.fontSize));
+          run.size = Math.max(run.size, px(style, 'fontSize'));
           for (const r of rects) {
             run.cut ||= !holds(visible(r, element), r);
             run.rects.push(r);
@@ -141,13 +138,18 @@
           : hasText(node) ? 'text'
           : null;
         if (!paint && color === 0) continue;
-        const hit = stacked(node, (shared.left + shared.right) / 2, middle(shared));
-        const front = hit.indexOf(node);
-        const own = hit.findIndex(other => control.contains(other));
-        if (front < 0 || (own >= 0 && own < front)) continue;
-        const curved = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight']
-          .some(corner => px(style['border' + corner + 'Radius']) > 0);
         const tag = node.tagName.toLowerCase() + (node.classList.length ? '.' + [...node.classList].join('.') : '');
+        const hit = withPointerEvents(control, () => withPointerEvents(node, () =>
+          hitAt((shared.left + shared.right) / 2, middle(shared),
+            (x, y) => document.elementsFromPoint(x, y))));
+        const front = hit?.indexOf(node);
+        const own = hit?.findIndex(other => control.contains(other));
+        if (front === undefined || front < 0 || own < 0) {
+          return 'the page could not test whether ' + tag + ' covers the label';
+        }
+        if (own < front) continue;
+        const curved = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].some(corner =>
+          style['border' + corner + 'Radius'].split(' ').some(length => length !== '0px' && length !== '0%'));
         if (paint) return tag + ' draws ' + paint + ' over the label';
         if (curved || !holds(shown, area)) return tag + ' covers part of the label area';
         if (!(color * opacity(style) < 1)) return tag + ' draws an opaque cover over the label';

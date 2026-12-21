@@ -696,18 +696,31 @@ concat!(
     right: Math.min(rect.right, frame.x + frame.width),
     bottom: Math.min(rect.bottom, frame.y + frame.height),
   }, ancestor);
-  // The topmost element at a point in the viewport's own coordinates: a point
-  // outside the viewport is scrolled to its middle and back, for the page
-  // answers only for points inside it. Null when it still cannot say.
-  const topAt = (x, y) => {
-    if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) {
-      return document.elementFromPoint(x, y);
-    }
+  // Chrome hit-tests viewport coordinates. Scroll to a point outside the
+  // viewport and restore the scroll position after the hit test.
+  const inViewport = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+  const hitAt = (x, y, hit) => {
+    if (inViewport(x, y)) return hit(x, y);
     const [sx, sy] = [window.scrollX, window.scrollY];
-    window.scrollTo(sx + x - innerWidth / 2, sy + y - innerHeight / 2);
-    const top = document.elementFromPoint(x - (window.scrollX - sx), y - (window.scrollY - sy));
-    window.scrollTo(sx, sy);
-    return top;
+    try {
+      window.scrollTo({left: sx + x - innerWidth / 2, top: sy + y - innerHeight / 2, behavior: 'instant'});
+      const viewX = x - (window.scrollX - sx);
+      const viewY = y - (window.scrollY - sy);
+      return inViewport(viewX, viewY) ? hit(viewX, viewY) : null;
+    } finally {
+      window.scrollTo({left: sx, top: sy, behavior: 'instant'});
+    }
+  };
+  const withPointerEvents = (element, hit) => {
+    const prior = element.style.getPropertyValue('pointer-events');
+    const priority = element.style.getPropertyPriority('pointer-events');
+    element.style.setProperty('pointer-events', 'auto', 'important');
+    try {
+      return hit();
+    } finally {
+      if (prior) element.style.setProperty('pointer-events', prior, priority);
+      else element.style.removeProperty('pointer-events');
+    }
   };
   // Whether the page draws another element over a point of the box's visible
   // part ('covered'): the topmost element there is none inside the node's own
@@ -715,15 +728,13 @@ concat!(
   // asked. An element that turns pointer events off is asked with them on.
   const coverOf = (element, seen) => {
     if (!element) return 'untested';
-    const prior = element.style.getPropertyValue('pointer-events');
-    const priority = element.style.getPropertyPriority('pointer-events');
-    element.style.setProperty('pointer-events', 'auto', 'important');
-    try {
+    return withPointerEvents(element, () => {
       const width = seen.right - seen.left;
       const height = seen.bottom - seen.top;
       let untested = false;
       for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.15], [0.5, 0.85]]) {
-        const top = topAt(seen.left + width * fx, seen.top + height * fy);
+        const top = hitAt(seen.left + width * fx, seen.top + height * fy,
+          (x, y) => document.elementFromPoint(x, y));
         if (!top) {
           untested = true;
         } else if (!element.contains(top) && !top.contains(element)) {
@@ -731,10 +742,7 @@ concat!(
         }
       }
       return untested ? 'untested' : 'clear';
-    } finally {
-      if (prior) element.style.setProperty('pointer-events', prior, priority);
-      else element.style.removeProperty('pointer-events');
-    }
+    });
   };
 "#,
     $labels,
