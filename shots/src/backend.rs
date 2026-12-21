@@ -65,10 +65,9 @@ pub(crate) enum RowBoard {
 }
 
 /// The kind of glass face the checker measures on this platform.
-#[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Glass {
-    #[default]
     Menu,
     Alert,
 }

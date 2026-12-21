@@ -1402,6 +1402,21 @@ fn ios_menu_glass_reports_why_a_rim_sample_is_unreadable() {
 }
 
 #[test]
+fn unread_glass_requires_a_glass_kind() {
+    let warning = r#"{
+        "picture": "board",
+        "sample": {"x": 28.0, "y": 8.0, "width": 40.0, "height": 1.0},
+        "reason": "AreaHidden"
+    }"#;
+    let error =
+        serde_json::from_str::<UnreadGlass>(warning).expect_err("the record omits the glass kind");
+    assert!(
+        error.to_string().starts_with("missing field `glass`"),
+        "{error}"
+    );
+}
+
+#[test]
 fn ios_menu_glass_can_reflect_a_button_and_fade_at_a_corner() {
     use ink::tests::at;
     let found = menu_warnings(

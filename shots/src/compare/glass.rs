@@ -13,7 +13,6 @@ pub(crate) struct UnreadGlass {
     picture: PictureSide,
     sample: Bounds,
     reason: Unmeasured,
-    #[serde(default)]
     glass: Glass,
 }
 
