@@ -318,7 +318,7 @@ internal object ElementList {
         val words = words(node) ?: return null
         return unmergedNode(unmerged, node.id)
             .children
-            .flatMap(::textsUnder)
+            .flatMap { textsUnder(it) }
             .firstOrNull { it.first == words }
             ?.second
     }
@@ -332,7 +332,7 @@ internal object ElementList {
         unmerged: SemanticsNode,
     ): List<SemanticsNode> {
         val words = words(node) ?: return emptyList()
-        val parts = textsUnder(unmergedNode(unmerged, node.id))
+        val parts = mergedTextParts(node, unmerged)
         return if (parts.size > 1 && parts.joinToString(" ") { it.first } == words) parts.map { it.second } else emptyList()
     }
 
@@ -345,9 +345,15 @@ internal object ElementList {
         unmerged: SemanticsNode,
     ): SemanticsNode {
         val words = words(node) ?: return node
-        val parts = textsUnder(unmergedNode(unmerged, node.id))
+        val parts = mergedTextParts(node, unmerged)
         return if (parts.size == 1 && parts.single().first == words) parts.single().second else node
     }
+
+    /** The text sources in [node]. Children that Compose keeps in the merged tree contribute their own elements. */
+    private fun mergedTextParts(
+        node: SemanticsNode,
+        unmerged: SemanticsNode,
+    ): List<Pair<String, SemanticsNode>> = textsUnder(unmergedNode(unmerged, node.id), node.children.mapTo(mutableSetOf()) { it.id })
 
     /**
      * Adds an element of role "link" after [text] for each link span (a LinkAnnotation) of the text it lists, with the
@@ -420,11 +426,15 @@ internal object ElementList {
         id: Int,
     ): SemanticsNode? = if (from.id == id) from else from.children.firstNotNullOfOrNull { find(it, id) }
 
-    /** The texts at or under [from] in the tree's order, each with the node that holds it. */
-    private fun textsUnder(from: SemanticsNode): List<Pair<String, SemanticsNode>> {
+    /** The texts at or under [from] in tree order, skipping the subtrees rooted at [separate]. */
+    private fun textsUnder(
+        from: SemanticsNode,
+        separate: Set<Int> = emptySet(),
+    ): List<Pair<String, SemanticsNode>> {
+        if (from.id in separate) return emptyList()
         val own = words(from)
         val held = if (own == null) emptyList() else listOf(own to from)
-        return held + from.children.flatMap(::textsUnder)
+        return held + from.children.flatMap { textsUnder(it, separate) }
     }
 
     /** The words of a node's texts, joined by a space, or null for a node with no text. */

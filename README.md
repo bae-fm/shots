@@ -40,6 +40,8 @@ reaches in the scene's frame, in the order it reads them:
   Links rotor, follow the text in the list.
 - On iOS, a container's elements come in the order that the container gives
   them, which is the order the app sets.
+- On Android, a clickable notice lists its title at the title text's drawn
+  bounds and lists its buttons at their own bounds.
 - On a Mac, the harness draws a scene's window as the key window without
   making it key, and the field that takes the keys typed in that window counts
   as focused.
