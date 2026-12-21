@@ -573,7 +573,7 @@ async fn a_boards_on_screen_keyboard_is_found_and_not_an_element() {
             .await
             .unwrap();
         (
-            unshot(
+            selected_boxes(
                 &page,
                 &[".demo-keyboard".to_string()],
                 "document",
@@ -1241,12 +1241,16 @@ fn sync_breaks(
             picture: &board_png,
             scale: board.scale,
             unshot: &board.unshot,
+            animated: &[],
+            pictures: &[],
         },
         &Side {
             elements: &shot.elements,
             picture: &shot_png,
             scale: shot.scale,
             unshot: &shot.unshot,
+            animated: &[],
+            pictures: &[],
         },
         board.window.as_ref(),
         &shot.materials,

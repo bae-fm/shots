@@ -68,6 +68,8 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, unshot: &'a [Bounds])
         picture,
         scale: 2.0,
         unshot,
+        animated: &[],
+        pictures: &[],
     }
 }
 

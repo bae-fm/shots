@@ -10,6 +10,8 @@
 //! shots-preview .preview-row .preview-name .preview-cell
 //! shots-preview-calls N W
 //! shots-unshot .keyboard
+//! shots-animated .spinner
+//! shots-picture img.artwork
 //! shots-design-only mac AppIcon Sym
 //! shots-design-only android Logo.inline Logo.sheep
 //! shots-slot .preview-slot
@@ -49,6 +51,11 @@
 //! - `shots-unshot <selector>...`: the parts of a board the app draws no
 //!   counterpart for, such as an on-screen keyboard, which the picture
 //!   comparison leaves out (render/read.rs).
+//! - `shots-animated <selector>...`: the parts of a board that animate in
+//!   the app, such as a spinner inside a button. The checker leaves their
+//!   pixels out on both sides.
+//! - `shots-picture <selector>...`: the pictures whose interiors the
+//!   checker compares in 4 pt blocks.
 //!
 //! Six lines mark what the repo's design system draws that the checker must
 //! tell apart. A selector is the rest of its line, one CSS selector or a
@@ -150,6 +157,8 @@ pub(crate) struct Settings {
     pub(crate) preview: Option<Preview>,
     pub(crate) preview_calls: Vec<String>,
     pub(crate) unshot: Vec<String>,
+    pub(crate) animated: Vec<String>,
+    pub(crate) pictures: Vec<String>,
     /// Each component an app draws for the design only, in the order written.
     pub(crate) design_only: Vec<(App, String)>,
     pub(crate) slot: Option<String>,
@@ -171,6 +180,8 @@ pub(crate) struct Settings {
 pub(crate) struct Markers<'a> {
     /// The parts the app draws no counterpart for (`shots-unshot`).
     pub(crate) unshot: &'a [String],
+    pub(crate) animated: &'a [String],
+    pub(crate) pictures: &'a [String],
     pub(crate) slot: Option<&'a str>,
     pub(crate) glyph: Option<&'a str>,
     pub(crate) window: Option<&'a str>,
@@ -328,15 +339,18 @@ impl Settings {
                         settings.failing.insert(&app.name, kind);
                     }
                 }
-                "shots-preview-calls" | "shots-unshot" => {
+                "shots-preview-calls" | "shots-unshot" | "shots-animated" | "shots-picture" => {
                     if rest.is_empty() {
                         return Err(bad("names nothing"));
                     }
-                    if keyword == "shots-unshot" {
-                        settings.unshot.extend(rest);
-                    } else {
-                        settings.preview_calls.extend(rest);
-                    }
+                    let target = match keyword {
+                        "shots-preview-calls" => &mut settings.preview_calls,
+                        "shots-unshot" => &mut settings.unshot,
+                        "shots-animated" => &mut settings.animated,
+                        "shots-picture" => &mut settings.pictures,
+                        _ => unreachable!("the arm matches the four list settings"),
+                    };
+                    target.extend(rest);
                 }
                 _ => return Err(bad("is no line builds shots knows")),
             }
@@ -360,6 +374,8 @@ impl Settings {
     pub(crate) fn markers(&self, app: &App) -> Markers<'_> {
         Markers {
             unshot: &self.unshot,
+            animated: &self.animated,
+            pictures: &self.pictures,
             slot: self.slot.as_deref(),
             glyph: self.glyph.as_deref(),
             window: of_app(&self.window, app).map(String::as_str),

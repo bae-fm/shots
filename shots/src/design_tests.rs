@@ -237,11 +237,13 @@ fn the_board_hash_changes_with_each_marker_line() {
         "shots-window mac .a",
         "shots-window android .a",
         "shots-body-class mac a",
+        "shots-animated .a",
+        "shots-picture .a",
     ]
     .into_iter()
     .map(of)
     .collect();
-    assert_eq!(hashes.len(), 7);
+    assert_eq!(hashes.len(), 9);
 }
 
 #[test]

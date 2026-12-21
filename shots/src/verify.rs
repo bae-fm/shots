@@ -402,6 +402,8 @@ fn shot_side(shot: &Shot) -> Side<'_> {
         picture: &shot.picture,
         scale: shot.list.scale,
         unshot: &shot.list.unshot,
+        animated: &shot.list.animated,
+        pictures: &shot.list.pictures,
     }
 }
 
@@ -412,6 +414,8 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         picture,
         scale: list.scale,
         unshot: &board_unshot,
+        animated: &list.animated,
+        pictures: &list.pictures,
     };
     let captured = shot_side(shot);
     let result = compare::compare_sides(
@@ -671,6 +675,8 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         picture: board_picture,
         scale: pair.board.list.scale,
         unshot: &board_unshot,
+        animated: &pair.board.list.animated,
+        pictures: &pair.board.list.pictures,
     };
     fn matched<'a>(shot: &'a Shot, board: &Side, pair: &Checked) -> compare::Matched<'a> {
         let side = shot_side(shot);

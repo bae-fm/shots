@@ -304,6 +304,14 @@ impl Common<'_> {
         feed(hasher, "program", self.program_version.as_bytes());
         let settings = self.settings;
         feed(hasher, "unshot", settings.unshot.join("\n").as_bytes());
+        for (label, selectors) in [
+            ("animated", &settings.animated),
+            ("pictures", &settings.pictures),
+        ] {
+            if !selectors.is_empty() {
+                feed(hasher, label, selectors.join("\n").as_bytes());
+            }
+        }
         for (label, selector) in [("slot", &settings.slot), ("glyph", &settings.glyph)] {
             if let Some(selector) = selector {
                 feed(hasher, label, selector.as_bytes());

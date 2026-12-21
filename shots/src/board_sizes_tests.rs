@@ -80,6 +80,8 @@ fn write_drawing(out: &Path, settings: &Settings) {
         scale: 1.0,
         elements: Vec::new(),
         unshot: Vec::<Bounds>::new(),
+        animated: Vec::new(),
+        pictures: Vec::new(),
         slots: Vec::new(),
         window: None,
         states_selection: false,

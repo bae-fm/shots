@@ -71,12 +71,16 @@ fn found_with_unshot(
             picture: board_picture,
             scale: 3.0,
             unshot: &[],
+            animated: &[],
+            pictures: &[],
         },
         &Side {
             elements: &shot_list,
             picture: shot_picture,
             scale: 3.0,
             unshot,
+            animated: &[],
+            pictures: &[],
         },
         &pairs,
     )

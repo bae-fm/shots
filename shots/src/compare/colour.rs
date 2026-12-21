@@ -3,6 +3,7 @@
 
 use super::cover;
 use super::geometry::Move;
+use super::ink::inked;
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
 use crate::names::Platform;
@@ -381,7 +382,7 @@ impl Palette {
 /// whole column of a text's box, whose line leaves rows above and below it,
 /// even where the box ends on one of its stems.
 fn surfaces(
-    picture: &Picture,
+    sample: &impl Fn(i64, i64) -> Option<Rgb>,
     (left, top, right, bottom): (i64, i64, i64, i64),
     background: Lab,
 ) -> Vec<Lab> {
@@ -390,11 +391,11 @@ fn surfaces(
         .flat_map(|x| {
             let mut column: HashMap<Rgb, usize> = HashMap::new();
             for y in top..bottom {
-                if let Some(colour) = pixel(picture, x, y) {
+                if let Some(colour) = sample(x, y) {
                     *column.entry(colour).or_default() += 1;
                 }
             }
-            let height = (bottom - top) as usize;
+            let height: usize = column.values().sum();
             groups_of(column.into_iter())
                 .into_iter()
                 .filter(move |group| group.total == height)
@@ -412,7 +413,12 @@ fn surfaces(
 /// neighbour's edge can leave short of the box's whole width. It also leaves
 /// out the colours of each second surface the box crosses ([`surfaces`]),
 /// which a text's glyphs are drawn over and not in.
-fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<Palette> {
+fn palette(
+    sample: impl Fn(i64, i64) -> Option<Rgb>,
+    scale: f64,
+    bounds: Bounds,
+    ink: bool,
+) -> Option<Palette> {
     let (left, top) = (
         (bounds.x * scale).round() as i64,
         (bounds.y * scale).round() as i64,
@@ -422,14 +428,14 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
     let mut counts: HashMap<Rgb, usize> = HashMap::new();
     for y in top..bottom {
         for x in left..right {
-            if let Some(colour) = pixel(picture, x, y) {
+            if let Some(colour) = sample(x, y) {
                 *counts.entry(colour).or_default() += 1;
             }
         }
     }
     let (background, lab) = background_of(&counts)?;
     let pixels = counts.values().sum();
-    let backdrop = backdrop_of(picture, (left, top, right, bottom), lab);
+    let backdrop = backdrop_of(&sample, (left, top, right, bottom), lab);
     let is_foreground = |colour: Rgb| is_foreground(lab, colour);
     let mut ink_counts = counts.clone();
     if ink {
@@ -437,16 +443,17 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
         let line = |y: i64| -> bool {
             let mut row: HashMap<Rgb, usize> = HashMap::new();
             for x in left..right {
-                if let Some(colour) = pixel(picture, x, y) {
+                if let Some(colour) = sample(x, y) {
                     *row.entry(colour).or_default() += 1;
                 }
             }
+            let visible: usize = row.values().sum();
             row.into_iter()
-                .any(|(colour, count)| count * 2 > (right - left) as usize && is_foreground(colour))
+                .any(|(colour, count)| count * 2 > visible && is_foreground(colour))
         };
         let mut drop_row = |y: i64| {
             for x in left..right {
-                if let Some(colour) = pixel(picture, x, y)
+                if let Some(colour) = sample(x, y)
                     && let Some(count) = ink_counts.get_mut(&colour)
                 {
                     *count -= 1;
@@ -467,7 +474,7 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
         ink_counts.retain(|_, count| *count > 0);
     }
     let surfaces = if ink {
-        surfaces(picture, (left, top, right, bottom), lab)
+        surfaces(&sample, (left, top, right, bottom), lab)
     } else {
         Vec::new()
     };
@@ -497,7 +504,7 @@ fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<P
 /// [`DELTA_E_TOLERANCE`] of the background, else the groups of the border's
 /// colours that each cover at least [`BACKDROP_SHARE`] of it.
 fn backdrop_of(
-    picture: &Picture,
+    sample: &impl Fn(i64, i64) -> Option<Rgb>,
     (left, top, right, bottom): (i64, i64, i64, i64),
     background: Lab,
 ) -> Backdrop {
@@ -505,7 +512,7 @@ fn backdrop_of(
     for y in top..bottom {
         for x in left..right {
             if (x == left || x == right - 1 || y == top || y == bottom - 1)
-                && let Some(colour) = pixel(picture, x, y)
+                && let Some(colour) = sample(x, y)
             {
                 *border.entry(colour).or_default() += 1;
             }
@@ -544,6 +551,7 @@ pub(crate) fn pairs(
     pairs: &[(Entry, Entry)],
     moves: &[Move],
 ) -> Vec<Warning> {
+    let (board_ink, shot_ink) = inked(board, shot);
     let mut warnings = Vec::new();
     let differ = |entry: &Entry, part: Part, from: Rgb, to: Rgb| {
         let delta = rgb_delta(from, to);
@@ -570,8 +578,19 @@ pub(crate) fn pairs(
             .find(|m| m.shot_index == s.index)
             .and_then(|m| m.shift);
         for (board_area, shot_area) in read_areas(board, shot, b, s, shift) {
-            let from = palette(board.picture, board.scale, board_area, b.kind == Role::Text);
-            let to = palette(shot.picture, shot.scale, shot_area, b.kind == Role::Text);
+            let text = b.kind == Role::Text;
+            let from = palette(
+                |x, y| board_ink.shown_pixel(x, y),
+                board.scale,
+                board_area,
+                text,
+            );
+            let to = palette(
+                |x, y| shot_ink.shown_pixel(x, y),
+                shot.scale,
+                shot_area,
+                text,
+            );
             if let (Some(from), Some(to)) = (&from, &to) {
                 // A box that fits its glyph tightly is mostly glyph, and a looser
                 // box is mostly surface, so one side's majority colour can be the

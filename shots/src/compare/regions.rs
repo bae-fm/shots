@@ -8,10 +8,12 @@ use super::Mask;
 use super::colour::{Lab, Rgb, delta_e, pixel};
 use super::components::components;
 use super::geometry::Move;
-use super::ink::hidden;
+use super::ink::{Rect, hidden_elements};
 use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Picture};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// Two pictures are alike when no pixel is more than this many levels (a
 /// channel's level is 0 to 255) outside the range of the other picture's
@@ -188,14 +190,22 @@ fn pixels_at(
     board: &Side,
     shot: &Side,
     placement: Placement,
-    mask: Option<&Mask>,
+    mask: &Mask,
     point: (f64, f64),
 ) -> Option<[(i64, i64); 2]> {
     let there = placement.shot_point(point);
+    if board
+        .animated
+        .iter()
+        .chain(shot.animated)
+        .any(|area| area.contains(point.0, point.1) || area.contains(there.0, there.1))
+    {
+        return None;
+    }
     let at =
         |scale: f64, (x, y): (f64, f64)| ((x * scale).floor() as i64, (y * scale).floor() as i64);
     let pixels = [at(board.scale, point), at(shot.scale, there)];
-    if let Some(Mask::Window(window)) = mask
+    if let Some(window) = &mask.window
         && (!window.compares(PictureSide::Board, board, point.0, point.1)
             || !window.compares(PictureSide::Shot, shot, there.0, there.1))
     {
@@ -303,21 +313,19 @@ struct Line {
 /// around it, so it stands out from none. In a window, the frame's outermost
 /// row and column of points make no line: the system draws the window's rim
 /// there.
-fn cell_delta(
-    board: &Side,
-    shot: &Side,
-    placement: Placement,
-    x: f64,
-    y: f64,
-    mask: Option<&Mask>,
-) -> Option<f64> {
+fn cell_delta(board: &Side, placed: &Placed, x: f64, y: f64) -> Option<f64> {
+    let Placed {
+        shot,
+        placement,
+        mask,
+        ..
+    } = *placed;
     let steps = REGION_CELL as usize;
     let (last_column, last_row) = (
         f64::from(board.picture.width) / board.scale - 1.0,
         f64::from(board.picture.height) / board.scale - 1.0,
     );
-    let rim =
-        |at: f64, last: f64| matches!(mask, Some(Mask::Window(_))) && (at < 1.0 || at >= last);
+    let rim = |at: f64, last: f64| mask.window.is_some() && (at < 1.0 || at >= last);
     let (mut total, mut count) = (0.0, 0_u32);
     let (mut held_total, mut rows, mut columns) = (
         0.0,
@@ -333,14 +341,14 @@ fn cell_delta(
             let Some(colours) = colours_of(board, shot, pixels) else {
                 continue;
             };
-            let delta = if let Some(Mask::Glass(menus)) = mask
-                && glass_at(menus, placement, point, colours)
-            {
+            let averaged = placed.picture_colours(board, point);
+            let delta = if glass_at(&mask.glass, placement, point, colours) {
                 0.0
             } else {
-                delta_e(Lab::of(colours.0), Lab::of(colours.1))
+                let (a, b) = averaged.unwrap_or(colours);
+                delta_e(Lab::of(a), Lab::of(b))
             };
-            let unheld = if delta == 0.0 {
+            let unheld = if delta == 0.0 || averaged.is_some() {
                 0.0
             } else {
                 unheld(board, shot, pixels, colours)
@@ -401,12 +409,22 @@ fn apart_within(
     std::array::from_fn(|channel| first_outside[channel].max(second_outside[channel]))
 }
 
+/// A block of a marked picture, in the board's frame.
+#[derive(PartialEq, Eq, Hash)]
+struct PictureBlock {
+    picture: usize,
+    left: i64,
+    top: i64,
+}
+
 /// A shot placed against the board: `placement` says where it draws each
 /// point of the board's frame, and `mask` leaves out what the checker measures separately.
 pub(super) struct Placed<'a> {
     pub(super) shot: &'a Side<'a>,
     pub(super) placement: Placement<'a>,
-    pub(super) mask: Option<&'a Mask>,
+    pub(super) mask: &'a Mask,
+    // The averages of each 4 pt block within each marked picture.
+    pictures: RefCell<HashMap<PictureBlock, (Rgb, Rgb)>>,
 }
 
 /// A scroll view of both shots: the box each shows its content in.
@@ -439,7 +457,100 @@ pub(super) fn scroll_views(now: &[Bounds], base: &[Bounds]) -> Vec<ScrollView> {
         .collect()
 }
 
-impl Placed<'_> {
+/// The width and height of a block compared inside a marked picture.
+const PICTURE_BLOCK: i64 = 4;
+
+/// The pixels within the point's square, averaged at the picture's own scale.
+fn point_colour(side: &Side, (x, y): (f64, f64)) -> Option<Rgb> {
+    let bounds = Bounds {
+        x: x - 0.5,
+        y: y - 0.5,
+        width: 1.0,
+        height: 1.0,
+    };
+    let rect = Rect::of(side.picture, side.scale, bounds);
+    let mut sum = [0_u32; 3];
+    let mut count = 0;
+    for y in rect.top..rect.bottom {
+        for x in rect.left..rect.right {
+            if let Some(rgb) = pixel(side.picture, x, y) {
+                for (total, channel) in sum.iter_mut().zip(rgb) {
+                    *total += u32::from(channel);
+                }
+                count += 1;
+            }
+        }
+    }
+    (count != 0).then(|| sum.map(|total| ((total + count / 2) / count) as u8))
+}
+
+impl<'a> Placed<'a> {
+    pub(super) fn new(shot: &'a Side<'a>, placement: Placement<'a>, mask: &'a Mask) -> Self {
+        Self {
+            shot,
+            placement,
+            mask,
+            pictures: RefCell::default(),
+        }
+    }
+
+    /// The two averages for the point's 4 pt block inside one picture box.
+    /// Both frames must show a point inside that box's 1 pt border.
+    fn picture_colours(&self, board: &Side, point: (f64, f64)) -> Option<(Rgb, Rgb)> {
+        let there = self.placement.shot_point(point);
+        let interior = |area: &Bounds, (x, y): (f64, f64)| {
+            x >= area.x + 1.0
+                && x < area.x + area.width - 1.0
+                && y >= area.y + 1.0
+                && y < area.y + area.height - 1.0
+        };
+        let (index, area) = board
+            .pictures
+            .iter()
+            .enumerate()
+            .find(|(_, area)| interior(area, point) && interior(area, there))?;
+        let start = |at: f64| (at.floor() as i64).div_euclid(PICTURE_BLOCK) * PICTURE_BLOCK;
+        let (left, top) = (start(point.0), start(point.1));
+        let key = PictureBlock {
+            picture: index,
+            left,
+            top,
+        };
+        if let Some(colours) = self.pictures.borrow().get(&key) {
+            return Some(*colours);
+        }
+        let mut sums = [[0_u32; 3]; 2];
+        let mut count = 0;
+        for y in top..top + PICTURE_BLOCK {
+            for x in left..left + PICTURE_BLOCK {
+                let here = (x as f64 + 0.5, y as f64 + 0.5);
+                let there = self.placement.shot_point(here);
+                if !interior(area, here)
+                    || !interior(area, there)
+                    || pixels_at(board, self.shot, self.placement, self.mask, here).is_none()
+                {
+                    continue;
+                }
+                if let (Some(a), Some(b)) =
+                    (point_colour(board, here), point_colour(self.shot, there))
+                {
+                    for (sum, rgb) in sums.iter_mut().zip([a, b]) {
+                        for (total, channel) in sum.iter_mut().zip(rgb) {
+                            *total += u32::from(channel);
+                        }
+                    }
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            return None;
+        }
+        let [a, b] = sums.map(|sum| sum.map(|total| ((total + count / 2) / count) as u8));
+        self.pictures.borrow_mut().insert(key, (a, b));
+        Some((a, b))
+    }
+
     /// How the pictures differ at the point of the board's frame, in each
     /// channel: the larger of how far the board's value lies outside the
     /// shot's range within one point of the pixel it maps to, and how far the
@@ -448,10 +559,13 @@ impl Placed<'_> {
     fn difference(&self, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
         let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
         let colours = colours_of(board, self.shot, pixels)?;
-        if let Some(Mask::Glass(menus)) = self.mask
-            && glass_at(menus, self.placement, point, colours)
-        {
+        if glass_at(&self.mask.glass, self.placement, point, colours) {
             return Some([0; 3]);
+        }
+        if let Some((a, b)) = self.picture_colours(board, point) {
+            return Some(std::array::from_fn(|channel| {
+                a[channel].abs_diff(b[channel])
+            }));
         }
         let [board_pixel, shot_pixel] = pixels;
         Some(apart_within(
@@ -702,7 +816,7 @@ pub(crate) fn grid((width, height): (u32, u32), scale: f64) -> (usize, usize) {
 }
 
 /// The regions where the pictures differ outside the compared texts and the
-/// areas whose pixels say nothing of what either side draws ([`hidden`]): the
+/// areas whose pixels say nothing of what either side draws ([`super::ink::hidden`]): the
 /// areas one side's picture alone draws, the boxes of spinners and other
 /// animated progress indicators, which a picture shows at one moment of their
 /// turn, and the text carets. Each region has the move of a group of elements
@@ -714,7 +828,7 @@ pub(super) fn regions(
     shot: &Side,
     [board_text, shot_text]: &[Vec<usize>; 2],
     placement: &Measured,
-    mask: Option<&Mask>,
+    mask: &Mask,
 ) -> Vec<Region> {
     let left_out: Vec<Bounds> = board_text
         .iter()
@@ -733,10 +847,11 @@ pub(super) fn regions(
                 },
             ]
         }))
-        .chain(hidden(board))
-        .chain(hidden(shot))
+        .chain(hidden_elements(board))
+        .chain(hidden_elements(shot))
         .collect();
     let (columns, rows) = grid((board.picture.width, board.picture.height), board.scale);
+    let placed = Placed::new(shot, Placement::Measured(placement), mask);
     let mut marked: Vec<Vec<Option<f64>>> = vec![vec![None; columns]; rows];
     for (row, cells) in marked.iter_mut().enumerate() {
         for (column, cell) in cells.iter_mut().enumerate() {
@@ -744,18 +859,12 @@ pub(super) fn regions(
             if left_out.iter().any(|b| meets(*b, x, y)) {
                 continue;
             }
-            *cell = cell_delta(board, shot, Placement::Measured(placement), x, y, mask)
-                .filter(|d| *d > DELTA_E_TOLERANCE);
+            *cell = cell_delta(board, &placed, x, y).filter(|d| *d > DELTA_E_TOLERANCE);
         }
     }
 
     let alike_at = |placement: Placement, cells: &[(usize, usize)]| {
-        let placed = Placed {
-            shot,
-            placement,
-            mask,
-        };
-        residual(board, &placed, cells)
+        residual(board, &Placed::new(shot, placement, mask), cells)
     };
     // A cell whose content moved with a group by no more than the tolerance
     // is no difference, as such a move of an element is no warning; another

@@ -120,8 +120,14 @@ fn is_animated(element: &Element) -> bool {
 /// The areas of <side>, in its own frame, whose pixels say nothing of where
 /// an element draws: those the other side does not draw ([`Side::unshot`]),
 /// the boxes of the side's animated elements ([`is_animated`]) and its text
-/// carets ([`carets`]).
+/// carets ([`carets`]), and the board's animated parts.
 pub(crate) fn hidden<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + 'a {
+    hidden_elements(side).chain(side.animated.iter().copied())
+}
+
+/// The areas the region grid omits by cell. The grid omits animated parts
+/// inside a control by point, so it still compares the rest of the control.
+pub(super) fn hidden_elements<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + 'a {
     side.unshot
         .iter()
         .copied()
@@ -338,6 +344,15 @@ impl<'a> Inked<'a> {
     /// Whether no hidden area holds the pixel at (`x`, `y`).
     fn is_shown(&self, x: i64, y: i64) -> bool {
         !self.hidden.iter().any(|h| h.holds(x, y))
+    }
+
+    /// The colour of a pixel the picture shows and the comparison reads.
+    pub(super) fn shown_pixel(&self, x: i64, y: i64) -> Option<Rgb> {
+        if self.is_shown(x, y) {
+            pixel(self.side.picture, x, y)
+        } else {
+            None
+        }
     }
 
     /// The pixels of <area> cut to the picture, as that rectangle, and each of

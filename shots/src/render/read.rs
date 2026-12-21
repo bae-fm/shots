@@ -986,13 +986,9 @@ async fn boxes(
         .collect())
 }
 
-/// The boxes of the parts of a board that the app draws no counterpart for,
-/// such as an on-screen keyboard: the elements each of <selectors> (the
-/// app's `shots-unshot` line) matches. Such a part is hidden from the
-/// accessibility tree, so the picture comparison leaves its area out. Only
-/// the parts inside <scope> (a JavaScript expression for a node, such as
-/// `document`) count, and the boxes are measured from `origin`.
-pub(crate) async fn unshot(
+/// The boxes of elements that <selectors> match inside <scope>, measured
+/// from <origin>. A scope is a JavaScript expression for a node.
+pub(crate) async fn selected_boxes(
     page: &DrawPage,
     selectors: &[String],
     scope: &str,

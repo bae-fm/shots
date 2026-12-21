@@ -519,6 +519,10 @@ pub(crate) struct Side<'a> {
     /// the side's own frame (the board's on-screen keyboard); the picture
     /// check leaves them out.
     pub(crate) unshot: &'a [Bounds],
+    /// The board's boxes of parts that animate in the app.
+    pub(crate) animated: &'a [Bounds],
+    /// The board's picture boxes.
+    pub(crate) pictures: &'a [Bounds],
 }
 
 impl Side<'_> {
@@ -654,9 +658,10 @@ pub(crate) enum Warning {
 }
 
 /// What the checker measures separately from the picture grid.
-enum Mask {
-    Window(window::Window),
-    Glass(Vec<glass::Menu>),
+#[derive(Default)]
+struct Mask {
+    window: Option<window::Window>,
+    glass: Vec<glass::Menu>,
 }
 
 fn mask_for(
@@ -666,16 +671,17 @@ fn mask_for(
     window: Option<&WindowShape>,
     materials: &[Bounds],
     unread_glass: &mut Vec<UnreadGlass>,
-) -> Option<Mask> {
-    match backend::of(platform).allowances().picture_feature? {
-        backend::PictureFeature::Window => {
-            window::Window::of(board, shot, window).map(Mask::Window)
-        }
-        backend::PictureFeature::GlassMenus => {
-            let menus = glass::Menu::matching(board, shot, materials, unread_glass);
-            (!menus.is_empty()).then_some(Mask::Glass(menus))
-        }
-    }
+) -> Mask {
+    let allowances = backend::of(platform).allowances();
+    let window = if allowances.window_picture {
+        window::Window::of(board, shot, window)
+    } else {
+        None
+    };
+    let glass = allowances.glass.map_or_else(Vec::new, |glass| {
+        glass::Menu::matching(glass, board, shot, materials, unread_glass)
+    });
+    Mask { window, glass }
 }
 
 /// Each pair's move and the geometry warnings of the pairs, from what each
@@ -810,13 +816,9 @@ pub(crate) fn since_base(
     let (now_at, base_at) = (place(now), place(base));
     fn placed<'a>(
         matched: &'a Matched<'a>,
-        (placement, mask): &'a (regions::Measured, Option<Mask>),
+        (placement, mask): &'a (regions::Measured, Mask),
     ) -> regions::Placed<'a> {
-        regions::Placed {
-            shot: &matched.side,
-            placement: regions::Placement::Measured(placement),
-            mask: mask.as_ref(),
-        }
+        regions::Placed::new(&matched.side, regions::Placement::Measured(placement), mask)
     }
     let (now_placed, base_placed) = (placed(now, &now_at), placed(base, &base_at));
     let scroll_views = regions::scroll_views(now.clips, base.clips);
@@ -885,7 +887,7 @@ pub(crate) fn warnings(
     found.extend(picture_size(board, shot));
     let mut unread_glass = Vec::new();
     let mask = mask_for(platform, board, shot, window, materials, &mut unread_glass);
-    if let Some(Mask::Window(window)) = &mask {
+    if let Some(window) = &mask.window {
         if window.corners_differ() {
             found.push(Warning::WindowCorners);
         }
@@ -900,15 +902,9 @@ pub(crate) fn warnings(
     };
     let placement = regions::Measured::of(board, &moves);
     found.extend(
-        regions::regions(
-            board,
-            shot,
-            &compared.text_indices,
-            &placement,
-            mask.as_ref(),
-        )
-        .into_iter()
-        .map(Warning::Region),
+        regions::regions(board, shot, &compared.text_indices, &placement, &mask)
+            .into_iter()
+            .map(Warning::Region),
     );
     Warnings {
         differences: found,

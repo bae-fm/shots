@@ -336,12 +336,16 @@ fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) 
         picture: &board_picture,
         scale: 1.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     let shot = Side {
         elements: shot,
         picture: &shot_picture,
         scale: 1.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     let found = compare_sides(Platform::Android, &board, &shot, &[], false);
     warnings(Platform::Mac, &board, &shot, None, &[], &found)
@@ -771,12 +775,16 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         picture: &board_picture,
         scale: 2.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     let shot = Side {
         elements: &shot,
         picture: &shot_picture,
         scale: 2.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     let without_slot = compare_sides(Platform::Android, &board, &shot, &[], false);
     assert_eq!(
@@ -881,6 +889,8 @@ fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
             picture,
             scale: 2.0,
             unshot: &[],
+            animated: &[],
+            pictures: &[],
         },
         pairs: pairs.clone(),
         clips: &[],
@@ -1261,6 +1271,8 @@ fn size_sentence(board: (f64, f64), shot: (f64, f64)) -> Option<String> {
         picture,
         scale: 2.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     picture_size(&side(&board), &side(&shot)).map(|warning| warning.sentence())
 }
@@ -1328,12 +1340,16 @@ fn menu_warnings_with_materials(
         picture: board_picture,
         scale: 2.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     };
     let shot = Side {
         elements: &[],
         picture: &shot,
         scale: 2.0,
         unshot,
+        animated: &[],
+        pictures: &[],
     };
     let found = compare_sides(platform, &board, &shot, &[], false);
     warnings(platform, &board, &shot, None, materials, &found)
@@ -1433,6 +1449,60 @@ fn ios_menu_glass_without_a_bottom_rim_warns() {
         &[],
     );
     assert!(!found.is_empty());
+}
+
+#[test]
+fn mac_alert_glass_allows_different_rim_strengths() {
+    let shot = menu_picture(&[
+        (ink::tests::at(8.0, 8.0, 80.0, 1.0), [160, 160, 160]),
+        (ink::tests::at(8.0, 71.0, 80.0, 1.0), [140, 140, 140]),
+    ]);
+    let found = mac_alert_regions(&MENU_BOARD, &shot);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn mac_alert_glass_warns_when_the_board_lacks_a_bottom_rim() {
+    let board = menu_picture(&[(ink::tests::at(8.0, 71.0, 80.0, 1.0), [41, 41, 49])]);
+    assert!(!mac_alert_regions(&board, &MENU_BOARD).is_empty());
+}
+
+#[test]
+fn mac_alert_glass_warns_when_the_tint_differs() {
+    let board = menu_picture(&[(ink::tests::at(8.0, 9.0, 80.0, 62.0), [56, 56, 64])]);
+    assert!(!mac_alert_regions(&board, &MENU_BOARD).is_empty());
+}
+
+fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {
+    let alert = placed(
+        Role::Other,
+        None,
+        None,
+        "alertdialog",
+        (8.0, 8.0, 80.0, 64.0),
+    );
+    let board = Side {
+        elements: std::slice::from_ref(&alert),
+        picture: board,
+        scale: 2.0,
+        unshot: &[],
+        animated: &[],
+        pictures: &[],
+    };
+    let shot = Side {
+        elements: &[],
+        picture: shot,
+        scale: 2.0,
+        unshot: &[],
+        animated: &[],
+        pictures: &[],
+    };
+    let compared = compare_sides(Platform::Mac, &board, &shot, &[], false);
+    warnings(Platform::Mac, &board, &shot, None, &[], &compared)
+        .differences
+        .into_iter()
+        .filter(|warning| matches!(warning, Warning::Region(_)))
+        .collect()
 }
 
 #[test]

@@ -1,11 +1,11 @@
-//! Glass menus that the app draws itself. The board's menu role gives
-//! the bounds, while the shot lists the buttons without a system menu.
+//! Glass menus and alerts. The board's role gives the face's bounds.
 //! Where both pictures show the same tint and rim, compare the foreground
 //! without comparing the colours the glass picks up from behind it.
 
 use super::colour::{Lab, Rgb, delta_e, is_foreground};
 use super::ink::{Inked, Unmeasured, inked};
 use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side};
+use crate::backend::Glass;
 use crate::shots::{Bounds, Cover};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -13,6 +13,8 @@ pub(crate) struct UnreadGlass {
     picture: PictureSide,
     sample: Bounds,
     reason: Unmeasured,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alert: bool,
 }
 
 impl UnreadGlass {
@@ -27,8 +29,9 @@ impl UnreadGlass {
             width,
             height,
         } = self.sample;
+        let face = if self.alert { "alert" } else { "menu" };
         format!(
-            "The checker compared the glass menu as a picture because the {width:.1} by \
+            "The checker compared the glass {face} as a picture because the {width:.1} by \
              {height:.1} pt {picture} sample at ({x:.1}, {y:.1}) {}.",
             self.reason
         )
@@ -43,6 +46,7 @@ pub(super) struct Menu {
 
 impl Menu {
     pub(super) fn matching(
+        glass: Glass,
         board: &Side,
         shot: &Side,
         system: &[Bounds],
@@ -58,15 +62,20 @@ impl Menu {
         board
             .elements
             .iter()
-            .filter(|e| e.native == "menu" && e.parent.is_none() && e.cover == Cover::Clear)
+            .filter(|e| match glass {
+                Glass::Menu => e.native == "menu" && e.parent.is_none() && e.cover == Cover::Clear,
+                Glass::Alert => e.native == "alertdialog",
+            })
             .map(|e| e.bounds)
             .filter(|bounds| !system.iter().any(|area| bounds.middle_within(*area)))
             .filter_map(|bounds| {
-                let pair = Face::read(&pictures.0, bounds, PictureSide::Board).and_then(|board| {
-                    Face::read(&pictures.1, bounds, PictureSide::Shot).map(|shot| (board, shot))
-                });
+                let pair =
+                    Face::read(&pictures.0, bounds, PictureSide::Board, glass).and_then(|board| {
+                        Face::read(&pictures.1, bounds, PictureSide::Shot, glass)
+                            .map(|shot| (board, shot))
+                    });
                 match pair {
-                    Ok((board, shot)) => board.matches(&shot).then_some(Self {
+                    Ok((board, shot)) => board.matches(&shot, glass).then_some(Self {
                         bounds,
                         board,
                         shot,
@@ -102,7 +111,12 @@ struct Face {
 }
 
 impl Face {
-    fn read(side: &Inked, bounds: Bounds, picture: PictureSide) -> Result<Self, UnreadGlass> {
+    fn read(
+        side: &Inked,
+        bounds: Bounds,
+        picture: PictureSide,
+        glass: Glass,
+    ) -> Result<Self, UnreadGlass> {
         // The straight middle of each edge carries the highlight. At
         // the corners iOS fades it into the page. Compare the highlight
         // against the local glass, a few points in from the edge.
@@ -117,6 +131,7 @@ impl Face {
                 picture,
                 sample,
                 reason,
+                alert: matches!(glass, Glass::Alert),
             })
         };
         let rim = |y, inset| -> Result<Rim, UnreadGlass> {
@@ -132,10 +147,10 @@ impl Face {
         })
     }
 
-    fn matches(&self, other: &Self) -> bool {
+    fn matches(&self, other: &Self, glass: Glass) -> bool {
         delta_e(self.tint, other.tint) <= DELTA_E_TOLERANCE
-            && self.top.matches(&other.top)
-            && self.bottom.matches(&other.bottom)
+            && self.top.matches(&other.top, glass)
+            && self.bottom.matches(&other.bottom, glass)
     }
 
     fn background(&self, bounds: Bounds, (_, y): (f64, f64), colour: Rgb) -> bool {
@@ -163,14 +178,14 @@ struct Rim {
 }
 
 impl Rim {
-    fn matches(&self, other: &Self) -> bool {
+    fn matches(&self, other: &Self, glass: Glass) -> bool {
         let first = delta_e(self.edge, self.inside);
         let second = delta_e(other.edge, other.inside);
         self.edge.l > self.inside.l
             && other.edge.l > other.inside.l
             && first > DELTA_E_TOLERANCE
             && second > DELTA_E_TOLERANCE
-            && (first - second).abs() <= DELTA_E_TOLERANCE
+            && (matches!(glass, Glass::Alert) || (first - second).abs() <= DELTA_E_TOLERANCE)
     }
 }
 

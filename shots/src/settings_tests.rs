@@ -10,6 +10,9 @@ shots-declared android android/shots
 shots-preview .row .row-name .row-cell
 shots-preview-calls N W
 shots-unshot .keyboard .other
+shots-animated .spinner .throbber
+shots-picture .cover
+shots-picture .artwork
 ";
 
 #[test]
@@ -40,6 +43,8 @@ fn the_shots_lines_are_read_and_the_others_skipped() {
     assert_eq!(preview.cell, ".row-cell");
     assert_eq!(settings.preview_calls, ["N", "W"]);
     assert_eq!(settings.unshot, [".keyboard", ".other"]);
+    assert_eq!(settings.animated, [".spinner", ".throbber"]);
+    assert_eq!(settings.pictures, [".cover", ".artwork"]);
 }
 
 #[test]
@@ -158,6 +163,8 @@ fn a_shots_line_it_cannot_read_is_refused() {
         ("shots-declared mac ../out", "outside the repo"),
         ("shots-preview .row .name", "selectors"),
         ("shots-unshot", "names nothing"),
+        ("shots-animated", "names nothing"),
+        ("shots-picture", "names nothing"),
         ("shots-slot", "names nothing"),
         ("shots-glyph  ", "names nothing"),
         ("shots-slot .a\nshots-slot .b", "repeats shots-slot"),

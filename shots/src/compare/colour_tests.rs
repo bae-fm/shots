@@ -9,6 +9,10 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<Palette> {
+    super::palette(|x, y| pixel(picture, x, y), scale, bounds, ink)
+}
+
 #[test]
 fn srgb_converts_to_lab() {
     let white = Lab::of([255, 255, 255]);
@@ -237,6 +241,8 @@ fn side<'a>(elements: &'a [crate::shots::Element], picture: &'a Picture) -> Side
         picture,
         scale: 1.0,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     }
 }
 
@@ -279,6 +285,40 @@ fn warn(role: Role, board: &Picture, shot: &Picture) -> Vec<String> {
     .iter()
     .map(Warning::sentence)
     .collect()
+}
+
+#[test]
+fn a_buttons_foreground_excludes_the_boards_unshot_area() {
+    let buttons = [labelled(Role::Button, "Album", None)];
+    let board_picture = picture(8, 8, |_, _| [160, 160, 160]);
+    let shot_picture = picture(
+        8,
+        8,
+        |_, y| {
+            if y < 6 { [160, 160, 160] } else { [32, 32, 32] }
+        },
+    );
+    let unshot = [Bounds {
+        x: 0.0,
+        y: 6.0,
+        width: 8.0,
+        height: 2.0,
+    }];
+    let board = Side {
+        unshot: &unshot,
+        ..side(&buttons, &board_picture)
+    };
+    let shot = side(&buttons, &shot_picture);
+    let found = crate::compare::compare(
+        Platform::Ios,
+        &buttons,
+        &buttons,
+        crate::compare::Slots::NONE,
+        false,
+    );
+    assert_eq!(found.pairs.len(), 1);
+    let warnings = pairs(Platform::Ios, &board, &shot, &found.pairs, &[]);
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]

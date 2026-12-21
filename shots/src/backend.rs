@@ -64,11 +64,11 @@ pub(crate) enum RowBoard {
     Contents,
 }
 
-/// The part of a picture whose appearance depends on the platform.
+/// The kind of glass face the checker measures on this platform.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum PictureFeature {
-    Window,
-    GlassMenus,
+pub(crate) enum Glass {
+    Menu,
+    Alert,
 }
 
 /// What the comparison allows a platform's shots.
@@ -91,8 +91,10 @@ pub(crate) struct Allowances {
     /// Whether a title text's box spans the title bar, so that a board's text
     /// box is the line it sits on.
     pub(crate) spanning_title_box: bool,
-    /// What the checker measures separately from the picture grid.
-    pub(crate) picture_feature: Option<PictureFeature>,
+    /// Whether the checker measures the window's shape and buttons separately.
+    pub(crate) window_picture: bool,
+    /// The glass faces whose tint and rims the checker measures separately.
+    pub(crate) glass: Option<Glass>,
     /// What the platform's shot puts between the texts of a board's run of
     /// texts that it reads as one text: a space where one text of the app
     /// draws what the board draws as several, or where Compose merges texts,
@@ -186,7 +188,8 @@ impl Backend for Mac {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: true,
-            picture_feature: Some(PictureFeature::Window),
+            window_picture: true,
+            glass: Some(Glass::Alert),
             text_joints: SWIFTUI_JOINTS,
         }
     }
@@ -241,7 +244,7 @@ impl Backend for Ios {
             // app's in SF: they differ by up to half a point for a glyph.
             board_font_advance_points: Some(0.5),
             sheet_omits_cancel: true,
-            picture_feature: Some(PictureFeature::GlassMenus),
+            glass: Some(Glass::Menu),
             text_joints: SWIFTUI_JOINTS,
             ..Web.allowances()
         }
@@ -290,7 +293,8 @@ impl Backend for Android {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            picture_feature: None,
+            window_picture: false,
+            glass: None,
             text_joints: &[" "],
         }
     }
@@ -333,7 +337,8 @@ impl Backend for Web {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            picture_feature: None,
+            window_picture: false,
+            glass: None,
             text_joints: &[" "],
         }
     }

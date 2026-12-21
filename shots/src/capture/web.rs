@@ -228,6 +228,8 @@ async fn shot(chrome: &chrome::Chrome, job: &Job<'_>, ready: Staged<'_>) -> Resu
         scale: chrome.scale(),
         elements: read.elements,
         unshot: read.unshot,
+        animated: read.animated,
+        pictures: read.pictures,
         slots: read.slots,
         window: None,
         states_selection: false,

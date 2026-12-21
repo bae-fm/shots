@@ -45,6 +45,8 @@ impl Drawing {
             picture: &self.picture,
             scale: SCALE,
             unshot: &[],
+            animated: &[],
+            pictures: &[],
         }
     }
 }
@@ -1238,6 +1240,24 @@ fn a_covered_text_that_moved_keeps_its_place_for_the_region_grid() {
     assert!(found.is_empty());
     let placed: Vec<_> = moves.iter().map(|m| (m.by, m.shift)).collect();
     assert_eq!(placed, [((0.0, 40.0), None)]);
+}
+
+#[test]
+fn a_covered_slider_that_grew_about_its_middle_has_no_move() {
+    let frame = (412.0, 916.0);
+    let slider = |y, height| boxed(Role::Slider, "Volume", 56.0, y, 96.0, height);
+    let ink = at(56.0, 707.5, 96.0, 5.0);
+    let board = drawn_with(
+        with_cover(slider(707.5, 5.0), Cover::Covered),
+        ink,
+        vec![],
+        frame,
+    );
+    let shot = drawn_with(slider(700.0, 20.0), ink, vec![], frame);
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert!(warnings.is_empty());
+    let placed: Vec<_> = moves.iter().map(|m| (m.by, m.shift)).collect();
+    assert_eq!(placed, [((0.0, 0.0), None)]);
 }
 
 #[test]

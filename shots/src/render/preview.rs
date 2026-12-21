@@ -308,7 +308,10 @@ pub(crate) async fn render_row(
         .await?
         .apply(&mut elements);
     let slots = read::slots(page, markers.slot, &cell, origin).await?;
-    let unshot = read::unshot(page, markers.unshot, &cell, origin).await?;
+    let marked = |selectors| read::selected_boxes(page, selectors, &cell, origin);
+    let unshot = marked(markers.unshot).await?;
+    let animated = marked(markers.animated).await?;
+    let pictures = marked(markers.pictures).await?;
     let window = read::window(page, markers.window, &cell, rendered.frame).await?;
     Ok(Drawn {
         png: rendered.png,
@@ -319,6 +322,8 @@ pub(crate) async fn render_row(
         read: crate::render::Read {
             elements,
             unshot,
+            animated,
+            pictures,
             slots,
             window,
         },

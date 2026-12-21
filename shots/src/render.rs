@@ -208,6 +208,8 @@ async fn draw_with(
             scale: chrome.scale(),
             elements: drawn.read.elements,
             unshot: drawn.read.unshot,
+            animated: drawn.read.animated,
+            pictures: drawn.read.pictures,
             slots: drawn.read.slots,
             window: Some(drawn.read.window),
             states_selection: settings.markers(name.app()).selection.is_some(),
@@ -253,6 +255,8 @@ pub(crate) struct Read {
     pub(crate) elements: Vec<crate::shots::Element>,
     /// The boxes of the parts the app draws no counterpart for.
     pub(crate) unshot: Vec<crate::shots::Bounds>,
+    pub(crate) animated: Vec<crate::shots::Bounds>,
+    pub(crate) pictures: Vec<crate::shots::Bounds>,
     /// The boxes of the preview slots.
     pub(crate) slots: Vec<crate::shots::Bounds>,
     /// The window the page draws.
@@ -281,9 +285,12 @@ pub(crate) async fn read_page(
     .await
     .map_err(|e| e.to_string())?
     .apply(&mut elements);
-    let unshot = read::unshot(page, markers.unshot, "document", (0.0, 0.0))
+    let marked = |selectors| read::selected_boxes(page, selectors, "document", (frame.x, frame.y));
+    let unshot = read::selected_boxes(page, markers.unshot, "document", (0.0, 0.0))
         .await
         .map_err(|e| e.to_string())?;
+    let animated = marked(markers.animated).await.map_err(|e| e.to_string())?;
+    let pictures = marked(markers.pictures).await.map_err(|e| e.to_string())?;
     let slots = read::slots(page, markers.slot, "document", (frame.x, frame.y))
         .await
         .map_err(|e| e.to_string())?;
@@ -293,6 +300,8 @@ pub(crate) async fn read_page(
     Ok(Read {
         elements,
         unshot,
+        animated,
+        pictures,
         slots,
         window,
     })

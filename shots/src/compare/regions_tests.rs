@@ -7,7 +7,13 @@ use crate::shots::{Element, Role};
 fn regions(board: &Side, shot: &Side, placement: &Measured, mask: Option<&Mask>) -> Vec<Region> {
     use crate::compare::normalize::{entries_in, text_indices};
     let texts = [board, shot].map(|side| text_indices(&entries_in(side.elements, side.size())));
-    super::regions(board, shot, &texts, placement, mask)
+    super::regions(
+        board,
+        shot,
+        &texts,
+        placement,
+        mask.unwrap_or(&Mask::default()),
+    )
 }
 
 /// No element moved: every point compared in place.
@@ -48,6 +54,8 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, scale: f64) -> Side<'
         picture,
         scale,
         unshot: &[],
+        animated: &[],
+        pictures: &[],
     }
 }
 
@@ -514,6 +522,58 @@ fn an_area_the_board_marks_as_not_in_the_shot_is_left_out() {
     );
 }
 
+#[test]
+fn a_marked_spinner_leaves_the_rest_of_its_cell_visible() {
+    let spinner = at(18.0, 18.0, 8.0, 8.0);
+    let board = picture(64, 64, &[(18, 18, 8)]);
+    let different_spinner = picture(64, 64, &[]);
+    let different_icon = picture(64, 64, &[(24, 24, 8)]);
+    let board = Side {
+        animated: &[spinner],
+        ..side(&[], &board, 1.0)
+    };
+    let compare = |shot| regions(&board, &side(&[], shot, 1.0), &IN_PLACE, None);
+    assert!(compare(&different_spinner).is_empty());
+    assert_eq!(compare(&different_icon).len(), 1);
+}
+
+/// One picture with alternating dark and light columns in its interior.
+fn artwork(dark: u8, light: u8, edge: u8) -> Picture {
+    let mut picture = picture(64, 64, &[]);
+    for y in 15..49 {
+        for x in 15..49 {
+            let value = if x == 15 || y == 15 || x == 48 || y == 48 {
+                edge
+            } else if x % 2 == 0 {
+                dark
+            } else {
+                light
+            };
+            let start = (y * 64 + x) * 4;
+            picture.pixels[start..start + 3].fill(value);
+        }
+    }
+    picture
+}
+
+#[test]
+fn a_marked_picture_accepts_smoothing_and_reports_a_replacement_and_edge_change() {
+    let board_picture = artwork(0, 200, 100);
+    let smoothed = artwork(50, 150, 100);
+    let different = artwork(200, 240, 100);
+    let cropped = artwork(50, 150, 230);
+    let plain = side(&[], &board_picture, 1.0);
+    assert!(!regions(&plain, &side(&[], &smoothed, 1.0), &IN_PLACE, None).is_empty());
+    let board = Side {
+        pictures: &[at(15.0, 15.0, 34.0, 34.0)],
+        ..plain
+    };
+    let compare = |shot| regions(&board, &side(&[], shot, 1.0), &IN_PLACE, None);
+    assert!(compare(&smoothed).is_empty());
+    assert_eq!(compare(&different).len(), 1);
+    assert!(!compare(&cropped).is_empty());
+}
+
 /// Whether a shot of <now> differs in <cells> from a board of <board> where a
 /// base shot of <base> did not, all of them 32 pt square at two pixels to the
 /// point, each given as its white squares, with the scroll views
@@ -531,11 +591,8 @@ fn new_since_in(
         side(&[], &base, 2.0),
         side(&[], &now, 2.0),
     );
-    let placed = |shot| Placed {
-        shot,
-        placement: Placement::Measured(&IN_PLACE),
-        mask: None,
-    };
+    let mask = Mask::default();
+    let placed = |shot| Placed::new(shot, Placement::Measured(&IN_PLACE), &mask);
     differs_more(
         &board,
         &placed(&now),
@@ -602,11 +659,8 @@ fn content_past_the_end_of_the_base_s_picture_is_new() {
         side(&[], &base, 2.0),
         side(&[], &now, 2.0),
     );
-    let placed = |shot| Placed {
-        shot,
-        placement: Placement::Measured(&IN_PLACE),
-        mask: None,
-    };
+    let mask = Mask::default();
+    let placed = |shot| Placed::new(shot, Placement::Measured(&IN_PLACE), &mask);
     assert!(differs_more(
         &board,
         &placed(&now),
@@ -722,11 +776,8 @@ fn a_difference_where_the_base_s_shot_was_the_system_s_material_is_not_new() {
             height: 32.0,
         };
         let lower = one_moved(&board, whole, (0.0, 12.0));
-        let placed = |shot, placement| Placed {
-            shot,
-            placement: Placement::Measured(placement),
-            mask: None,
-        };
+        let mask = Mask::default();
+        let placed = |shot, placement| Placed::new(shot, Placement::Measured(placement), &mask);
         differs_more(
             &board,
             &placed(&now, &IN_PLACE),
