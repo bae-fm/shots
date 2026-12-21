@@ -322,6 +322,8 @@ pub(crate) enum What {
     /// top to bottom, in points.
     LineBreaks {
         element: Element,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
         board: Vec<f64>,
         shot: Vec<f64>,
     },
@@ -494,8 +496,13 @@ impl From<&Warning> for What {
                 dw: tenth(*dw),
                 dh: tenth(*dh),
             },
-            Warning::LineBreaks { entry, breaks } => Self::LineBreaks {
+            Warning::LineBreaks {
+                entry,
+                label,
+                breaks,
+            } => Self::LineBreaks {
                 element: entry.into(),
+                label: label.clone(),
                 board: breaks.board.iter().map(|w| w.round()).collect(),
                 shot: breaks.shot.iter().map(|w| w.round()).collect(),
             },

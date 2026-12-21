@@ -13,7 +13,7 @@
 use crate::backend;
 use crate::names::Platform;
 use crate::render::chrome::DrawPage;
-use crate::shots::{Bounds, Cover, Element, Role, TextStyle, WindowShape, words};
+use crate::shots::{Bounds, Cover, Element, LabelText, Role, TextStyle, WindowShape, words};
 use chromiumoxide::cdp::browser_protocol::accessibility::{
     AxNode, AxNodeId, AxPropertyName, AxValue, AxValueSourceType, EnableParams, GetFullAxTreeParams,
 };
@@ -486,6 +486,14 @@ fn element(
         } else {
             None
         },
+        label_texts: match &geometry.node {
+            DomNode::Element(element) => element
+                .labels
+                .as_ref()
+                .filter(|labels| labels.texts.iter().any(|text| text.lines.len() > 1))
+                .map(|labels| labels.texts.clone()),
+            DomNode::Text { .. } => None,
+        },
         parent,
         focused: node.focused.then_some(true),
         selection: None,
@@ -575,6 +583,7 @@ pub(crate) enum DomNode {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub(crate) struct DomElement {
+    labels: Option<LabelMeasurement>,
     placeholder: Option<String>,
     /// What a text field holds, from the DOM: an input's value, or a
     /// `role=textbox` element's text without its `aria-hidden` descendants.
@@ -589,6 +598,12 @@ pub(crate) struct DomElement {
     current: bool,
     /// The element is a password input.
     secret: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct LabelMeasurement {
+    texts: Vec<LabelText>,
+    skipped: Vec<(String, String)>,
 }
 
 /// JavaScript that defines `flatParent`, the element above a node in the
@@ -647,7 +662,9 @@ macro_rules! clipping_js {
 }
 pub(crate) use clipping_js;
 
-const GEOMETRY: &str = concat!(
+macro_rules! geometry_js {
+    ($labels:expr, $measure_labels:literal) => {
+concat!(
     r#"function({frame, halfRule}, boxingGlyphs, boxedByLine) {
   // The nearest component above a DOM node in React's tree: the first fiber
   // up from the node's own (or its nearest ancestor's) whose type is one.
@@ -719,7 +736,9 @@ const GEOMETRY: &str = concat!(
       else element.style.removeProperty('pointer-events');
     }
   };
-  const isText = this.nodeType === 3;
+"#,
+    $labels,
+    r#"  const isText = this.nodeType === 3;
   let rect;
   if (isText) {
     const range = document.createRange();
@@ -804,6 +823,7 @@ const GEOMETRY: &str = concat!(
         ? element.getAttribute('aria-label') || null : null,
     } : {
       node: 'element',
+      labels: "#, $measure_labels, r#",
       placeholder: typeof this.placeholder === 'string' && this.placeholder
         ? this.placeholder : null,
       field_value: (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') ? this.value
@@ -824,6 +844,13 @@ const GEOMETRY: &str = concat!(
     cover,
   };
 }"#
+)
+    };
+}
+const GEOMETRY: &str = geometry_js!("", "null");
+const GEOMETRY_WITH_LABELS: &str = geometry_js!(
+    include_str!("control_labels.js"),
+    "controlLabels(this, bounds)"
 );
 
 /// `rgb(r, g, b)` or `rgba(r, g, b, a)` as `#RRGGBBAA`; anything else is not
@@ -1198,13 +1225,16 @@ async fn gather(
     for node in &tree.result.nodes {
         let mut raw = raw(node);
         if !raw.ignored && !STRUCTURE.contains(&raw.chrome_role.as_str()) {
-            let boxing = glyph.filter(|_| ink_boxed(Role::for_node(&raw, platform)));
+            let role = Role::for_node(&raw, platform);
+            let boxing = glyph.filter(|_| ink_boxed(role));
             match measure(
                 page,
                 node,
                 &clipping_argument,
                 boxing,
                 backend::of(platform).allowances().spanning_title_box,
+                role.has_visible_labels()
+                    && raw.name.as_ref().is_some_and(|n| !n.text.trim().is_empty()),
             )
             .await?
             {
@@ -1223,6 +1253,13 @@ async fn gather(
                         raw.selected = Some(true);
                     }
                     if let DomNode::Element(element) = &geometry.node {
+                        if let Some(labels) = &element.labels {
+                            for (words, why) in &labels.skipped {
+                                crate::log::note(format_args!(
+                                    "line breaks of “{words}” not compared: {why}"
+                                ));
+                            }
+                        }
                         // Chrome gives an empty field its placeholder as its
                         // accessibility value; the DOM holds what is typed.
                         if matches!(raw.chrome_role.as_str(), "textbox" | "searchbox") {
@@ -1335,6 +1372,7 @@ async fn measure(
     clipping: &CallArgument,
     boxing_glyphs: Option<&str>,
     boxed_by_line: bool,
+    reads_labels: bool,
 ) -> Result<Result<Measurement, &'static str>, ReadError> {
     let Some(backend) = node.backend_dom_node_id else {
         return Ok(Err("the accessibility node describes no DOM node"));
@@ -1350,7 +1388,11 @@ async fn measure(
     let Some(object_id) = resolved.result.object.object_id else {
         return Ok(Err("Chrome resolved no object for its DOM node"));
     };
-    let mut call = CallFunctionOnParams::new(GEOMETRY);
+    let mut call = CallFunctionOnParams::new(if reads_labels {
+        GEOMETRY_WITH_LABELS
+    } else {
+        GEOMETRY
+    });
     call.object_id = Some(object_id);
     call.arguments = Some(vec![
         clipping.clone(),

@@ -25,7 +25,7 @@ pub(crate) struct Breaks {
 /// The lines of a text of the font <size> inside <area>, as their ink's
 /// bounds ([`Inked::lines`]), with each run of rows lower than
 /// [`MARK_HEIGHT`] joined to the line below it, or above it for the last.
-fn lines(
+pub(super) fn lines(
     ink: &Inked,
     area: Bounds,
     background: Background<'_>,
@@ -66,19 +66,25 @@ pub(crate) fn breaks(
     (shot_ink, shot_area, shot_background): (&Inked, Bounds, Background<'_>),
     size: f64,
 ) -> Result<Option<Breaks>, Unmeasured> {
-    let widths = |lines: Vec<Bounds>| lines.iter().map(|line| line.width).collect::<Vec<_>>();
-    let board = widths(lines(board_ink, board_area, board_background, size)?);
-    let shot = widths(lines(shot_ink, shot_area, shot_background, size)?);
+    let board = lines(board_ink, board_area, board_background, size)?;
+    let shot = lines(shot_ink, shot_area, shot_background, size)?;
+    Ok(changed(&board, &shot, size))
+}
+
+pub(super) fn changed(board: &[Bounds], shot: &[Bounds], size: f64) -> Option<Breaks> {
     if board.len() < 2 || board.len() != shot.len() {
-        return Ok(None);
+        return None;
     }
+    let widths = |lines: &[Bounds]| lines.iter().map(|line| line.width).collect::<Vec<_>>();
+    let board = widths(board);
+    let shot = widths(shot);
     let scale = board.iter().sum::<f64>() / shot.iter().sum::<f64>();
     let word = (WORD_WIDTH * size).max(INK_TOLERANCE);
     let moved = board
         .iter()
         .zip(&shot)
         .any(|(board, shot)| (board - shot * scale).abs() > word);
-    Ok(moved.then_some(Breaks { board, shot }))
+    moved.then_some(Breaks { board, shot })
 }
 
 #[cfg(test)]

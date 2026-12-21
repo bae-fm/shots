@@ -7,9 +7,9 @@
 
 use super::cover;
 use super::ink::{Background, Ink, Unmeasured, edges, inked};
-use super::lines;
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
+use super::{labels, lines};
 use crate::backend;
 use crate::names::Platform;
 use crate::shots::{Bounds, Element, Role};
@@ -358,6 +358,15 @@ pub(crate) fn drawn_places(
     );
     let (mut moves, mut warnings) = (Vec::new(), Vec::new());
     for (b, s) in pairs {
+        if let Some(texts) = &board.elements[b.index].label_texts {
+            labels::warn(
+                platform,
+                (&board_ink, b),
+                (&shot_ink, s),
+                texts,
+                &mut warnings,
+            );
+        }
         if let Some(over) =
             cover::over(platform, board, shot, b, s).filter(|over| over.is_drawn_over())
         {
@@ -438,6 +447,7 @@ pub(crate) fn drawn_places(
             ) {
                 Ok(Some(breaks)) => warnings.push(Warning::LineBreaks {
                     entry: b.clone(),
+                    label: None,
                     breaks,
                 }),
                 Ok(None) => {}

@@ -215,17 +215,20 @@ impl What {
             (
                 Self::LineBreaks {
                     element,
+                    label,
                     board,
                     shot,
                 },
                 Self::LineBreaks {
                     element: now,
+                    label: now_label,
                     board: now_board,
                     shot: now_shot,
                 },
             ) => {
                 // As many lines, each no farther from its board width.
                 element == now
+                    && label == now_label
                     && board.len() == now_board.len()
                     && shot.len() == now_shot.len()
                     && board

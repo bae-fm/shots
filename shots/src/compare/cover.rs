@@ -5,7 +5,7 @@ use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, PictureSide, Side};
 use crate::backend::{self, Reading};
 use crate::names::Platform;
-use crate::shots::{Cover, Element};
+use crate::shots::{Bounds, Cover, Element};
 use std::fmt;
 
 /// Why a matched pair's box holds pixels that are not the element's own.
@@ -94,15 +94,23 @@ pub(crate) fn over(
 /// nothing over them (`Reading::column_role`). See [`draw_order`] for windows
 /// that the reader lists before the page.
 pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> Option<usize> {
+    covering_area(platform, list, entry, entry.bounds(list), EDGE_TOLERANCE)
+}
+
+pub(super) fn covering_area(
+    platform: Platform,
+    list: &[Element],
+    entry: &Entry,
+    at: Bounds,
+    tolerance: f64,
+) -> Option<usize> {
     let reading = backend::of(platform).reading();
-    let at = entry.bounds(list);
     let own = |index: usize| index == entry.index || entry.folded.contains(&index);
     let last = entry
         .folded
         .iter()
         .fold(entry.index, |last, i| last.max(*i));
     let part_of_entry = |index: usize| chain(list, Some(index)).into_iter().any(own);
-    let tolerance = EDGE_TOLERANCE;
     let (window, _) = draw_order(&reading, list, entry.index);
     (0..list.len()).find(|&index| {
         let over = list[index].bounds;
@@ -114,6 +122,18 @@ pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> O
             && draw_order(&reading, list, index) > (window, last)
             && !part_of_entry(index)
     })
+}
+
+/// Whether the element at <index> descends from <parent> in the element list.
+pub(super) fn descends_from(list: &[Element], index: usize, parent: usize) -> bool {
+    let mut at = list[index].parent;
+    while let Some(ancestor) = at {
+        if ancestor <= parent {
+            return ancestor == parent;
+        }
+        at = list[ancestor].parent;
+    }
+    false
 }
 
 /// Whether a window of <board>'s list hides <entry> of <list>, one side's

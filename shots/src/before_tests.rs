@@ -440,12 +440,12 @@ fn worse_by(warnings: &[usize]) -> Against {
     }
 }
 
-/// A before run that checked `s`, whose board and shot hold the texts
-/// `Albums` and `Songs`, with the warnings <warnings>.
+/// A before run that checked `s`, with the warnings <warnings>.
 fn warned(warnings: serde_json::Value) -> Before {
     let elements = serde_json::json!([
         {"role": "text", "words": "Albums"},
         {"role": "text", "words": "Songs"},
+        {"role": "button", "words": "Sync This library is only on this Mac."},
     ]);
     let records: Vec<serde_json::Value> = warnings
         .as_array()
@@ -471,6 +471,35 @@ fn warned(warnings: serde_json::Value) -> Before {
 
 fn what(value: serde_json::Value) -> What {
     serde_json::from_value(value).unwrap()
+}
+
+fn label_wrap(label: &str) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "line-breaks",
+        "element": {"role": "button", "words": "Sync This library is only on this Mac."},
+        "label": label, "board": [138.0, 25.0], "shot": [114.0, 49.0]
+    })
+}
+
+#[test]
+fn control_label_wrap_counts_a_new_warning_on_a_seen_button() {
+    let before = warned(serde_json::json!([]));
+    let wrap = what(label_wrap("This library is only on this Mac."));
+    assert_eq!(before.against("s", &[], &[wrap], None), worse_by(&[0]));
+}
+
+#[test]
+fn control_label_wrap_compares_prior_widths_for_the_same_label() {
+    let note = label_wrap("This library is only on this Mac.");
+    let before = warned(serde_json::json!([note.clone()]));
+    assert_eq!(
+        before.against("s", &[], &[what(note)], None),
+        Against::Held { old_board: false }
+    );
+    assert_eq!(
+        before.against("s", &[], &[what(label_wrap("Sync"))], None),
+        worse_by(&[0])
+    );
 }
 
 fn moved(words: &str, dx: f64, dy: f64) -> serde_json::Value {

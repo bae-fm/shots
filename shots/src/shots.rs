@@ -328,6 +328,13 @@ impl Role {
         !matches!(self, Self::Text | Self::Image | Self::Other)
     }
 
+    pub(crate) fn has_visible_labels(self) -> bool {
+        matches!(
+            self,
+            Self::Button | Self::Link | Self::Tab | Self::Toggle | Self::Radio | Self::Popup
+        )
+    }
+
     /// Roles whose value the board reader keeps (render/read.rs): a toggle's
     /// `on` or `off`, a field's text, a pop-up's choice, a slider's and a
     /// progress bar's number. The comparison reads no value of another role,
@@ -379,6 +386,17 @@ pub(crate) struct TextStyle {
     pub(crate) color: Option<String>,
 }
 
+/// A visible label inside a named board control. Its area and line boxes
+/// lie in the control's coordinate space, in points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LabelText {
+    pub(crate) words: String,
+    pub(crate) size: f64,
+    pub(crate) area: Bounds,
+    pub(crate) lines: Vec<Bounds>,
+}
+
 /// One element of a shot's accessibility tree, in the tree's order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -406,6 +424,9 @@ pub(crate) struct Element {
     pub(crate) selection: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) text: Option<TextStyle>,
+    /// The board's visible labels when it can compare a multiline label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) label_texts: Option<Vec<LabelText>>,
     /// The index in the list of the element that holds this one.
     pub(crate) parent: Option<usize>,
     /// On a board, the design-system component that draws the element: the

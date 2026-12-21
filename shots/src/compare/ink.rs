@@ -169,8 +169,8 @@ pub(crate) struct Inked<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum Background<'a> {
     Ring,
-    /// The column samples of the text of <entry>, outside the boxes of the
-    /// texts that are not part of the entry ([`Entry::elements`]).
+    /// The column samples of a text or control label of <entry>, outside
+    /// the text boxes that belong to other entries.
     TextColumns {
         entry: &'a Entry,
         platform: Platform,
@@ -392,7 +392,10 @@ impl<'a> Inked<'a> {
             .iter()
             .enumerate()
             .filter(|(index, element)| {
-                !own.contains(index) && element.role == Role::Text && !element.bounds.is_empty()
+                !own.contains(index)
+                    && element.role == Role::Text
+                    && !element.bounds.is_empty()
+                    && !(entry.kind.is_control() && cover::descends_from(list, *index, entry.index))
             })
             .map(|(i, element)| (i, Rect::covered_by(picture, scale, element.bounds)))
             .filter(|(_, text)| {
@@ -436,6 +439,22 @@ impl<'a> Inked<'a> {
                 })
             })
             .collect()
+    }
+
+    /// Whether an area extends outside the picture or crosses masked pixels.
+    pub(super) fn cuts(&self, area: Bounds) -> bool {
+        let rect = Rect::covered_by(self.side.picture, self.side.scale, area);
+        rect.is_empty()
+            || self.hidden.iter().any(|hidden| {
+                rect.left < hidden.right
+                    && rect.right > hidden.left
+                    && rect.top < hidden.bottom
+                    && rect.bottom > hidden.top
+            })
+            || area.x < 0.0
+            || area.y < 0.0
+            || (area.x + area.width) * self.side.scale > f64::from(self.side.picture.width)
+            || (area.y + area.height) * self.side.scale > f64::from(self.side.picture.height)
     }
 
     /// Calls <visit> with each shown pixel of <area>, row by row, that differs

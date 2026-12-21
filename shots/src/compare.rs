@@ -13,6 +13,7 @@ mod families;
 pub(crate) mod geometry;
 mod glass;
 mod ink;
+mod labels;
 mod lines;
 pub(crate) mod normalize;
 pub(crate) mod regions;
@@ -602,6 +603,8 @@ pub(crate) enum Warning {
     /// width on each side shows.
     LineBreaks {
         entry: Entry,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
         breaks: lines::Breaks,
     },
     Colour {
@@ -1104,7 +1107,11 @@ impl Warning {
                     "heavier"
                 }
             ),
-            Self::LineBreaks { entry, breaks } => {
+            Self::LineBreaks {
+                entry,
+                label,
+                breaks,
+            } => {
                 let widths = |widths: &[f64]| {
                     let points: Vec<String> =
                         widths.iter().map(|w| format!("{}", w.round())).collect();
@@ -1114,9 +1121,12 @@ impl Warning {
                         None => String::new(),
                     }
                 };
+                let words = label
+                    .as_ref()
+                    .map_or_else(|| quoted_words(entry), |label| format!("“{label}”"));
                 format!(
                     "{} breaks its lines at other words in the shot: they are {} pt wide on the board and {} pt in the shot",
-                    quoted_words(entry),
+                    words,
                     widths(&breaks.board),
                     widths(&breaks.shot)
                 )
