@@ -677,7 +677,7 @@ impl Warning {
 /// two shots read ([`ink::edges`]) within one pixel, or both shots draw the
 /// same pixels wherever either has it, as under a sheet that hides it. Its
 /// boxes take no part, since they may move around a drawing that stays.
-fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
+fn unchanged(platform: Platform, board: &Entry, now: &Matched, base: &Matched) -> bool {
     fn boxed<'a>(board: &Entry, matched: &'a Matched) -> Option<(&'a Entry, Bounds)> {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
         Some((shot, shot.bounds(matched.side.elements)))
@@ -699,8 +699,8 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
     let in_place = match (
-        now_ink.ink(area, ink::Background::for_role(here_entry)),
-        base_ink.ink(area, ink::Background::for_role(there_entry)),
+        now_ink.ink(area, ink::Background::for_role(here_entry, platform)),
+        base_ink.ink(area, ink::Background::for_role(there_entry, platform)),
     ) {
         (Ok(Some(here)), Ok(Some(there))) => {
             let (here, there) = ink::edges(&here, &there);
@@ -761,7 +761,7 @@ pub(crate) fn since_base(
                 since.new_regions.insert(at);
             }
             Warning::Moved { entry, .. } | Warning::Resized { entry, .. }
-                if unchanged(entry, now, base) =>
+                if unchanged(platform, entry, now, base) =>
             {
                 since.unchanged.insert(at);
             }

@@ -2,7 +2,8 @@ use super::*;
 use crate::compare::Side;
 use crate::compare::ink::tests::{WHITE, at, painted};
 use crate::compare::ink::{Background, inked};
-use crate::compare::normalize::Entry;
+use crate::compare::normalize::{entries, tests::element};
+use crate::names::Platform;
 use crate::shots::{Picture, Role};
 
 /// A picture 600 by 120 points that draws each of <lines>, a left edge and a
@@ -29,28 +30,22 @@ const AREA: Bounds = Bounds {
 /// The breaks of a 22 pt text whose board draws <board> and whose shot draws
 /// <shot>, both read in [`AREA`].
 fn breaks_of(board: &Picture, shot: &Picture) -> Option<Breaks> {
+    let mut text = element(Role::Text, Some("Message"), None);
+    text.bounds = AREA;
+    let elements = [text];
     let side = |picture| Side {
-        elements: &[],
+        elements: &elements,
         picture,
         scale: 2.0,
         unshot: &[],
     };
     let (board_side, shot_side) = (side(board), side(shot));
     let (board_ink, shot_ink) = inked(&board_side, &shot_side);
-    let entry = Entry {
-        index: 0,
-        folded: Vec::new(),
-        kind: Role::Text,
-        words: String::new(),
-        value: String::new(),
-        enabled: None,
-        selected: false,
-        focused: None,
-        selection: None,
-    };
+    let entries = entries(&elements);
+    let background = Background::for_role(&entries[0], Platform::Mac);
     breaks(
-        (&board_ink, AREA, Background::TextColumns { entry: &entry }),
-        (&shot_ink, AREA, Background::TextColumns { entry: &entry }),
+        (&board_ink, AREA, background),
+        (&shot_ink, AREA, background),
         22.0,
     )
     .expect("the area is read")

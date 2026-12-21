@@ -3,7 +3,7 @@
 
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, PictureSide, Side};
-use crate::backend;
+use crate::backend::{self, Reading};
 use crate::names::Platform;
 use crate::shots::{Cover, Element};
 use std::fmt;
@@ -91,12 +91,8 @@ pub(crate) fn over(
 /// measure. A list holds an element after the elements under it, and each
 /// parent before its children (`Shot::problems`), except a table's column,
 /// which a Mac tree lists after the rows whose cells it holds and which draws
-/// nothing over them (`Reading::column_role`). On Android the reader lists
-/// each window (a menu or a dialog, a tree of its own whose root's native role
-/// says so, as the board reader writes it) before the page it opens over, the
-/// outer window before the windows inside it (`render::read::build`): a window
-/// covers the page's texts wherever it is listed, a later window covers an
-/// earlier one, and the page, lying under every window, covers none of theirs.
+/// nothing over them (`Reading::column_role`). See [`draw_order`] for windows
+/// that the reader lists before the page.
 pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> Option<usize> {
     let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
@@ -107,25 +103,16 @@ pub(super) fn covering(platform: Platform, list: &[Element], entry: &Entry) -> O
         .fold(entry.index, |last, i| last.max(*i));
     let part_of_entry = |index: usize| chain(list, Some(index)).into_iter().any(own);
     let tolerance = EDGE_TOLERANCE;
-    let is_window =
-        |top: usize| !reading.shot_lists_windows && (reading.window_role)(&list[top].native);
-    let tree = root(list, entry.index);
-    let drawn_over = |index: usize| {
-        if index > last {
-            !is_window(tree) || root(list, index) == tree || is_window(root(list, index))
-        } else {
-            !is_window(tree) && is_window(root(list, index))
-        }
-    };
+    let (window, _) = draw_order(&reading, list, entry.index);
     (0..list.len()).find(|&index| {
         let over = list[index].bounds;
-        drawn_over(index)
-            && !(reading.column_role)(&list[index].native)
-            && !part_of_entry(index)
-            && over.x + over.width > at.x + tolerance
+        over.x + over.width > at.x + tolerance
             && over.x < at.x + at.width - tolerance
             && over.y + over.height > at.y + tolerance
             && over.y < at.y + at.height - tolerance
+            && !(reading.column_role)(&list[index].native)
+            && draw_order(&reading, list, index) > (window, last)
+            && !part_of_entry(index)
     })
 }
 
@@ -199,14 +186,21 @@ fn root(list: &[Element], index: usize) -> usize {
         .expect("a chain holds its start")
 }
 
+/// Elements draw in list order within the page and within the windows.
+/// When the reader lists window trees before the page, those trees still
+/// draw above it.
+pub(super) fn draw_order(reading: &Reading, list: &[Element], index: usize) -> (bool, usize) {
+    let window =
+        reading.windows_before_page && (reading.window_role)(&list[root(list, index)].native);
+    (window, index)
+}
+
 /// The nearest dialog that draws the element at <index>.
 pub(super) fn dialog_layer(list: &[Element], index: usize) -> Option<usize> {
-    chain(list, (index < list.len()).then_some(index))
-        .into_iter()
-        .find(|&i| {
-            matches!(
-                list[i].native.as_str(),
-                "dialog" | "alertdialog" | "AXSheet"
-            )
-        })
+    chain(list, Some(index)).into_iter().find(|&i| {
+        matches!(
+            list[i].native.as_str(),
+            "dialog" | "alertdialog" | "AXSheet"
+        )
+    })
 }

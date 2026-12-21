@@ -870,8 +870,18 @@ fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
         clips: &[],
     };
     let entry = &pairs[0].0;
-    assert!(!unchanged(entry, &matched(&now), &matched(&base)));
-    assert!(unchanged(entry, &matched(&now), &matched(&now)));
+    assert!(!unchanged(
+        Platform::Android,
+        entry,
+        &matched(&now),
+        &matched(&base)
+    ));
+    assert!(unchanged(
+        Platform::Android,
+        entry,
+        &matched(&now),
+        &matched(&now)
+    ));
 }
 
 /// An element of <role> with <words> at (<x>, <y>), <width> by <height>, under

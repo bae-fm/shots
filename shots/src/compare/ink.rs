@@ -7,6 +7,8 @@ use super::caret::carets;
 use super::colour::{Contrast, Lab, Rgb, background_of, pixel};
 use super::cover;
 use super::normalize::Entry;
+use crate::backend;
+use crate::names::Platform;
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 use std::fmt;
@@ -172,14 +174,15 @@ pub(super) enum Background<'a> {
     /// texts that are not part of the entry ([`Entry::elements`]).
     TextColumns {
         entry: &'a Entry,
+        platform: Platform,
     },
 }
 
 impl<'a> Background<'a> {
     /// The background for <entry>, an entry of the side that is measured.
-    pub(super) fn for_role(entry: &'a Entry) -> Self {
+    pub(super) fn for_role(entry: &'a Entry, platform: Platform) -> Self {
         if entry.kind == Role::Text {
-            Self::TextColumns { entry }
+            Self::TextColumns { entry, platform }
         } else {
             Self::Ring
         }
@@ -350,6 +353,7 @@ impl<'a> Inked<'a> {
     fn text_columns(
         &self,
         entry: &Entry,
+        platform: Platform,
         rect: Rect,
         contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
     ) -> Vec<Option<[Rgb; 2]>> {
@@ -362,8 +366,11 @@ impl<'a> Inked<'a> {
         let list = self.side.elements;
         let scale = self.side.scale;
         let own = entry.elements(list);
-        let dialog = cover::dialog_layer(list, entry.index)
-            .map(|i| (i, Rect::of(picture, scale, list[i].bounds)));
+        let reading = backend::of(platform).reading();
+        let dialog = cover::dialog_layer(list, entry.index).map(|i| {
+            let order = cover::draw_order(&reading, list, i);
+            (order, Rect::of(picture, scale, list[i].bounds))
+        });
         let text_boxes: Vec<_> = list
             .iter()
             .enumerate()
@@ -377,11 +384,16 @@ impl<'a> Inked<'a> {
                     && text.top <= below
                     && text.bottom > above
             })
+            .map(|(i, text)| {
+                let cover = dialog
+                    .filter(|(order, _)| cover::draw_order(&reading, list, i) < *order)
+                    .map(|(_, bounds)| bounds);
+                (text, cover)
+            })
             .collect();
         let sample = |x, y| {
-            let glyph_box = text_boxes.iter().any(|&(i, text)| {
-                text.holds(x, y)
-                    && !dialog.is_some_and(|(layer, bounds)| i < layer && bounds.holds(x, y))
+            let glyph_box = text_boxes.iter().any(|&(text, cover)| {
+                text.holds(x, y) && !cover.is_some_and(|bounds| bounds.holds(x, y))
             });
             (self.is_shown(x, y) && !glyph_box)
                 .then(|| pixel(picture, x, y).expect("the picture contains the sample pixel"))
@@ -462,7 +474,9 @@ impl<'a> Inked<'a> {
         };
         let columns = match background {
             Background::Ring => Vec::new(),
-            Background::TextColumns { entry } => self.text_columns(entry, rect, &mut contrast),
+            Background::TextColumns { entry, platform } => {
+                self.text_columns(entry, platform, rect, &mut contrast)
+            }
         };
         let distance = rect.height() + 1;
         for (x, y, colour) in pixels {

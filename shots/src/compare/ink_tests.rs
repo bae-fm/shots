@@ -198,6 +198,7 @@ fn a_hidden_area_is_left_out_of_the_ink_and_the_background() {
 
 #[test]
 fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
+    let area = at(5.0, 5.0, 90.0, 20.0);
     let picture = painted(
         100.0,
         30.0,
@@ -208,16 +209,85 @@ fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
             (at(20.0, 10.0, 10.0, 10.0), WHITE),
         ],
     );
-    let side = side(&[], &picture, &[]);
+    let mut text = element(Role::Text, Some("Label"), None);
+    text.bounds = area;
+    let elements = [text];
+    let side = side(&elements, &picture, &[]);
     let inked = Inked::new(&side, &[at(75.0, 4.5, 5.0, 0.5)]);
     assert_eq!(
         inked.ink(
-            at(5.0, 5.0, 90.0, 20.0),
-            Background::TextColumns {
-                entry: &text_entry(0, &[])
-            }
+            area,
+            Background::for_role(&text_entry(0, &[]), Platform::Mac)
         ),
         Ok(Some(solid(at(20.0, 5.0, 60.0, 20.0))))
+    );
+}
+
+#[test]
+fn an_android_dialog_samples_its_surface_over_page_text() {
+    use crate::compare::normalize::entries;
+    use crate::render::read::{Name, Origin, Raw, build};
+    use crate::shots::Cover;
+
+    let node = |id: &str, role: &str, words: &str, bounds, children: Vec<String>| Raw {
+        id: id.into(),
+        chrome_role: role.into(),
+        name: Some(Name {
+            text: words.into(),
+            origin: Origin::Given,
+        }),
+        children,
+        geometry: Some(
+            serde_json::from_value(serde_json::json!({
+                "bounds": bounds,
+                "node": if role == "dialog" { "element" } else { "text" },
+                "current": false,
+                "secret": false,
+                "in_selected": false,
+                "cover": Cover::Clear,
+            }))
+            .unwrap(),
+        ),
+        ..Raw::default()
+    };
+    let area = at(5.0, 5.0, 20.0, 10.0);
+    let raw = [
+        Raw {
+            id: "page".into(),
+            chrome_role: "RootWebArea".into(),
+            children: vec!["under".into(), "dialog".into()],
+            ..Raw::default()
+        },
+        node(
+            "under",
+            "StaticText",
+            "Page text",
+            at(19.0, 3.0, 4.0, 3.0),
+            vec![],
+        ),
+        node(
+            "dialog",
+            "dialog",
+            "Alert",
+            at(1.0, 1.0, 28.0, 18.0),
+            vec!["message".into()],
+        ),
+        node("message", "StaticText", "Dialog text", area, vec![]),
+    ];
+    let elements = build(&raw, Platform::Android).unwrap();
+    let entries = entries(&elements);
+    let entry = entries.iter().find(|e| e.words == "Dialog text").unwrap();
+    let glyph = at(9.0, 8.0, 6.0, 4.0);
+    let picture = painted(
+        30.0,
+        20.0,
+        2.0,
+        &[(at(19.0, 1.0, 4.0, 18.0), [90, 90, 90]), (glyph, WHITE)],
+    );
+    assert_eq!(
+        Inked::new(&side(&elements, &picture, &[]), &[])
+            .ink(area, Background::for_role(entry, Platform::Android)),
+        Ok(Some(solid(glyph)))
     );
 }
 
@@ -248,9 +318,7 @@ fn the_measured_text_box_does_not_hide_its_own_column_samples() {
         inked.ink(
             // The area the other side's taller box grows this one to.
             at(0.0, 24.3, 10.0, 1.4),
-            Background::TextColumns {
-                entry: &text_entry(0, &[])
-            }
+            Background::for_role(&text_entry(0, &[]), Platform::Mac)
         ),
         Ok(Some(solid(glyph)))
     );
@@ -288,9 +356,7 @@ fn the_texts_folded_into_the_measured_text_do_not_hide_its_column_samples() {
     assert_eq!(
         inked.ink(
             at(0.0, 24.3, 10.0, 1.4),
-            Background::TextColumns {
-                entry: &text_entry(0, &[1])
-            }
+            Background::for_role(&text_entry(0, &[1]), Platform::Mac)
         ),
         Ok(Some(solid(glyph)))
     );
@@ -309,9 +375,7 @@ fn the_inner_half_of_a_selectable_text_does_not_hide_its_column_samples() {
     assert_eq!(
         inked.ink(
             at(0.0, 24.3, 10.0, 1.4),
-            Background::TextColumns {
-                entry: &text_entry(0, &[])
-            }
+            Background::for_role(&text_entry(0, &[]), Platform::Mac)
         ),
         Ok(Some(solid(glyph)))
     );
@@ -319,6 +383,7 @@ fn the_inner_half_of_a_selectable_text_does_not_hide_its_column_samples() {
 
 #[test]
 fn text_ink_leaves_out_the_shade_between_two_samples() {
+    let area = at(0.0, 1.0, 10.0, 0.5);
     let glyph = at(3.0, 1.0, 2.0, 0.5);
     let picture = painted(
         10.0,
@@ -331,14 +396,15 @@ fn text_ink_leaves_out_the_shade_between_two_samples() {
             (glyph, WHITE),
         ],
     );
-    let side = side(&[], &picture, &[]);
+    let mut text = element(Role::Text, Some("Label"), None);
+    text.bounds = area;
+    let elements = [text];
+    let side = side(&elements, &picture, &[]);
     let inked = Inked::new(&side, &[]);
     assert_eq!(
         inked.ink(
-            at(0.0, 1.0, 10.0, 0.5),
-            Background::TextColumns {
-                entry: &text_entry(0, &[])
-            }
+            area,
+            Background::for_role(&text_entry(0, &[]), Platform::Mac)
         ),
         Ok(Some(solid(glyph)))
     );
