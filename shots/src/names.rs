@@ -50,35 +50,40 @@ impl Name {
     }
 
     fn parse_with(text: &str, find: impl Fn(&str) -> Option<App>) -> Result<Self, NameError> {
-        let invalid = |why| NameError::Invalid(text.to_string(), why);
-        let segments: Vec<&str> = text.split('.').collect();
-        if !segments.iter().all(|s| is_segment(s)) {
-            return Err(invalid("every segment is lower-case words joined by '-'"));
-        }
-        let app = find(segments[0]).ok_or_else(|| {
-            invalid(
+        let (word, area, screen, state) = Self::parts(text)?;
+        let app = find(word).ok_or_else(|| {
+            NameError::Invalid(
+                text.to_string(),
                 "it starts with no app (an app line of .shots, or mac, ios, android, gpui, web)",
             )
         })?;
-        match segments[1..] {
-            ["component", thing, state] => Ok(Self::Component(ComponentName {
+        match (area, state) {
+            ("component", Some(state)) => Ok(Self::Component(ComponentName {
                 app,
-                thing: thing.to_string(),
+                thing: screen.to_string(),
                 state: state.to_string(),
             })),
-            ["component", ..] => Err(invalid("a component is component.<thing>.<state>")),
-            [area, screen] => Ok(Self::Screen(ScreenName {
+            _ => Ok(Self::Screen(ScreenName {
                 app,
                 area: area.to_string(),
                 screen: screen.to_string(),
-                state: None,
+                state: state.map(str::to_owned),
             })),
-            [area, screen, state] => Ok(Self::Screen(ScreenName {
-                app,
-                area: area.to_string(),
-                screen: screen.to_string(),
-                state: Some(state.to_string()),
-            })),
+        }
+    }
+
+    // Exact selections have the same shape as names, before the run knows
+    // which platform the repo assigns to the app.
+    fn parts(text: &str) -> Result<(&str, &str, &str, Option<&str>), NameError> {
+        let invalid = |why| NameError::Invalid(text.to_string(), why);
+        let segments: Vec<_> = text.split('.').collect();
+        if !segments.iter().all(|s| is_segment(s)) {
+            return Err(invalid("every segment is lower-case words joined by '-'"));
+        }
+        match segments[..] {
+            [app, area, screen, state] => Ok((app, area, screen, Some(state))),
+            [_, "component", ..] => Err(invalid("a component is component.<thing>.<state>")),
+            [app, area, screen] => Ok((app, area, screen, None)),
             _ => Err(invalid("a screen is <area>.<screen>[.<state>]")),
         }
     }
@@ -152,19 +157,25 @@ pub struct Prefix {
 impl Prefix {
     pub fn parse(text: &str) -> Result<Self, NameError> {
         let invalid = |why| NameError::Invalid(text.to_string(), why);
-        let (app, rest) = text
-            .split_once('.')
-            .ok_or_else(|| invalid("a prefix is an app and a dot at least"))?;
+        let app = match text.strip_prefix('=') {
+            Some(name) => Name::parts(name)?.0,
+            None => {
+                let (app, rest) = text
+                    .split_once('.')
+                    .ok_or_else(|| invalid("a prefix is an app and a dot at least"))?;
+                if !rest
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
+                {
+                    return Err(invalid(
+                        "a prefix is lower-case words joined by '-' and '.'",
+                    ));
+                }
+                app
+            }
+        };
         if !boards::app_build::is_app_name(app) {
             return Err(invalid("it starts with no app name"));
-        }
-        if !rest
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
-        {
-            return Err(invalid(
-                "a prefix is lower-case words joined by '-' and '.'",
-            ));
         }
         Ok(Self {
             text: text.to_string(),
@@ -180,7 +191,11 @@ impl Prefix {
 
     /// The name of the app the prefix starts with.
     pub fn app(&self) -> &str {
-        self.text.split('.').next().unwrap_or_default()
+        self.text
+            .trim_start_matches('=')
+            .split_once('.')
+            .expect("a selection names an app and a dot")
+            .0
     }
 
     pub fn matches(&self, name: &Name) -> bool {

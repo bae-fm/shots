@@ -339,3 +339,14 @@ fn gpui_capture_selects_the_exact_scene_or_the_prefix() {
         "gpui.library.albums.empty"
     ));
 }
+
+#[test]
+fn gpui_capture_parses_an_exact_selection_for_its_app() {
+    let selection = Prefix::parse("=gpui.library.albums").unwrap();
+    assert_eq!(selection.app(), "gpui");
+    assert_eq!(selection.as_str(), "=gpui.library.albums");
+    let apps = Apps::default();
+    assert!(selection.matches(&Name::parse("gpui.library.albums", &apps).unwrap()));
+    assert!(!selection.matches(&Name::parse("gpui.library.albums.empty", &apps).unwrap()));
+    assert!(Prefix::parse("=gpui.library.").is_err());
+}
