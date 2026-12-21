@@ -1,5 +1,5 @@
 {
-  "checksum": "a4c9bd18a08992fc03480f6cbcbf1eca7cc50ff9dc0bb51f6fad6f169cf35462",
+  "checksum": "2d19e022336b587cae9c88b0cdfb232e90f4309ae11b8a7ef40aada081370e1e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1375,7 +1375,9 @@
       "version": "0.2.17"
     },
     "crc32fast 1.5.4": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -2382,7 +2384,8 @@
             "id": "version_check 0.9.5",
             "target": "version_check"
           }
-        ]
+        ],
+        "use_cc_toolchain": 0
       },
       "common_attrs": {
         "crate_features": [
@@ -2430,7 +2433,9 @@
       "version": "0.14.7"
     },
     "getrandom 0.3.4": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "std"
@@ -2542,7 +2547,9 @@
       "version": "0.3.4"
     },
     "getrandom 0.4.3": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "deps": {
           "common": [
@@ -2837,7 +2844,9 @@
       "version": "0.1.5"
     },
     "httparse 1.10.1": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -3225,7 +3234,9 @@
       "version": "2.4.0"
     },
     "icu_normalizer_data 2.4.0": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "edition": "2024",
         "extra_deps": [
@@ -3326,7 +3337,9 @@
       "version": "2.4.0"
     },
     "icu_properties_data 2.4.0": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "edition": "2024",
         "extra_deps": [
@@ -3743,7 +3756,9 @@
       "version": "0.3.106"
     },
     "libc 0.2.191": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -4123,7 +4138,8 @@
             "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
-        ]
+        ],
+        "use_cc_toolchain": 0
       },
       "common_attrs": {
         "crate_features": [
@@ -4421,7 +4437,9 @@
       "version": "0.2.21"
     },
     "proc-macro2 1.0.107": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -4499,7 +4517,9 @@
       "version": "0.1.28"
     },
     "quote 1.0.47": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -5032,7 +5052,9 @@
       "version": "0.13.5"
     },
     "rustix 1.1.6": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -5171,7 +5193,9 @@
       "version": "1.0.23"
     },
     "serde 1.0.229": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -5229,7 +5253,9 @@
       "version": "1.0.229"
     },
     "serde_core 1.0.229": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -5330,7 +5356,9 @@
       "version": "1.0.229"
     },
     "serde_json 1.0.154": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -6121,7 +6149,9 @@
       "version": "3.27.0"
     },
     "thiserror 2.0.21": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "default",
@@ -8114,7 +8144,9 @@
       "version": "0.8.4"
     },
     "zerocopy 0.8.63": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "crate_features": [
           "simd"
@@ -8461,7 +8493,9 @@
       "version": "0.6.8"
     },
     "zmij 1.0.23": {
-      "build_script_attrs": {},
+      "build_script_attrs": {
+        "use_cc_toolchain": 0
+      },
       "common_attrs": {
         "edition": "2021",
         "extra_deps": [

@@ -15,6 +15,7 @@ CONFIGS = [
         # A name of this module's own, so that a workspace that takes it
         # (bae, builds) keeps its `crates`.
         universe="shots_crates",
+        universe_folder=".",
     ),
 ]
 
@@ -25,18 +26,14 @@ RUST_TEST_LOAD = "//bazel:rust_test.bzl"
 DOC_TESTS = False
 
 
-def importable_crate_universe(generator):
-    # App repos use shots' Rust programs through the shots Bazel module.
-    # Keep their dependencies available when shots is not the root module.
-    module = generator["crates_module"]()
-    extension = 'use_extension("@rules_rust//crate_universe:extensions.bzl", "crate"'
-    dev_extension = extension + ", dev_dependency = True)"
-    if module.count(dev_extension) != 1:
-        raise ValueError("The BUILD generator changed how it declares the crate universe.")
-    return {"bazel/crates.MODULE.bazel": module.replace(dev_extension, extension + ")")}
+# App repos build shots' Rust programs through the shots Bazel module and
+# need the programs' dependencies.
+CRATE_UNIVERSE_DEV_DEPENDENCY = False
 
-
-EXTRA_FILES = importable_crate_universe
+# harness.rs embeds these sources through a macro.
+MEMBER_COMPILE_DATA = {
+    "shots": [":android_harness", ":mac_harness", ":ios_host", ":ios_shared", ":ios_tests"],
+}
 
 # The whole test run of the shots checker takes minutes.
 TEST_SIZES = {"shots": "large"}

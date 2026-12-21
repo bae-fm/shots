@@ -2,7 +2,8 @@
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 
-# The third-party crates of cargo test --workspace on this Mac.
+# The third-party crates of cargo test --workspace on this Mac;
+# and of every configuration's build tools.
 crate.from_cargo(
     name = "shots_crates",
     cargo_lockfile = "//:Cargo.lock",
@@ -17,3 +18,130 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "shots_crates")
+
+# Build script toolchains and shared build tools for shots_crates.
+crate.annotation(
+    crate = "crc32fast",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.5.4",
+)
+
+crate.annotation(
+    crate = "generic-array",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.14.7",
+)
+
+crate.annotation(
+    crate = "getrandom",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.3.4",
+)
+
+crate.annotation(
+    crate = "getrandom",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.4.3",
+)
+
+crate.annotation(
+    crate = "httparse",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.10.1",
+)
+
+crate.annotation(
+    crate = "icu_normalizer_data",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "2.4.0",
+)
+
+crate.annotation(
+    crate = "icu_properties_data",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "2.4.0",
+)
+
+crate.annotation(
+    crate = "libc",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.2.191",
+)
+
+crate.annotation(
+    crate = "num-traits",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.2.19",
+)
+
+crate.annotation(
+    crate = "proc-macro2",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.107",
+)
+
+crate.annotation(
+    crate = "quote",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.47",
+)
+
+crate.annotation(
+    crate = "rustix",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.1.6",
+)
+
+crate.annotation(
+    crate = "serde",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.229",
+)
+
+crate.annotation(
+    crate = "serde_core",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.229",
+)
+
+crate.annotation(
+    crate = "serde_json",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.154",
+)
+
+crate.annotation(
+    crate = "thiserror",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "2.0.21",
+)
+
+crate.annotation(
+    crate = "zerocopy",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.8.63",
+)
+
+crate.annotation(
+    crate = "zmij",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "1.0.23",
+)

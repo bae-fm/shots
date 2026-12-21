@@ -258,8 +258,8 @@ http_file(
     name = "bazel_build_gen",
     dev_dependency = True,
     downloaded_file_path = "gen.py",
-    sha256 = "7616efd8bc2e8bc7cee1fe1cf16dff68b3091b6722e2fadd566d688d020b2808",
-    url = "https://raw.githubusercontent.com/bae-fm/coven/7d9e66ebb588a53ca415cbe42c47766dd802f92f/tools/bazel-build-gen/gen.py",
+    sha256 = "0b698944cc6fc1f29965ac9bae9f4e7f1a8b1aecc960a48db887bd7b95e8e663",
+    url = "https://raw.githubusercontent.com/bae-fm/coven/0dc9e951c2052078b7cc6a07b31d39f6c630009c/tools/bazel-build-gen/gen.py",
 )
 
 # The JDK that runs ktlint.

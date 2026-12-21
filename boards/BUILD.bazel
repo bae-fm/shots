@@ -27,7 +27,10 @@ rust_library(
     crate_root = "src/lib.rs",
     edition = "2024",
     version = "0.1.0",
-    compile_data = glob(["**"], exclude = ["BUILD.bazel", "**/*.rs"]),
+    compile_data = [
+        "runtime/b795ee21261f2e7da1b10cb25b4a4cfa275d1b96165f89396f1fed426e191844.js",
+        "runtime/c4929939a4fa0ff409afd395a75cd87a7a7412d26bf4cf34d7292a94c05ea482.js",
+    ],
     rustc_env = {"CARGO_PKG_NAME": "boards"},
     rustc_flags = [],
     crate_features = [],
