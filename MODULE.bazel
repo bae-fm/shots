@@ -102,15 +102,13 @@ register_toolchains(
 
 # A crate may compile on a platform other than the one that links it and runs
 # its build script. The patch gives each its own exec group, and records rustc's
-# link where the compiling platform has no C toolchain for the target. A second
-# patch builds each doc test on the Mac, where it runs, and a third (also in
-# bae) gives a compile that does not link only the files it reads.
+# link where the compiling platform has no C toolchain for the target. The
+# other patch limits a compile without linking to the files it reads.
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,
     patches = [
         "//bazel/patches:rules_rust-exec-groups.patch",
-        "//bazel/patches:rules_rust-doc-tests-run-on-the-mac.patch",
         "//bazel/patches:rules_rust-compiles-stage-what-they-read.patch",
     ],
 )
@@ -260,8 +258,8 @@ http_file(
     name = "bazel_build_gen",
     dev_dependency = True,
     downloaded_file_path = "gen.py",
-    sha256 = "3a2e7b966f5473dd351a8e025461c0483a9f9ac78d387d915a1596f03a1309a0",
-    url = "https://raw.githubusercontent.com/bae-fm/coven/c2a2a331e68ef5a18786fb0befcb50abc35b4b14/tools/bazel-build-gen/gen.py",
+    sha256 = "7616efd8bc2e8bc7cee1fe1cf16dff68b3091b6722e2fadd566d688d020b2808",
+    url = "https://raw.githubusercontent.com/bae-fm/coven/7d9e66ebb588a53ca415cbe42c47766dd802f92f/tools/bazel-build-gen/gen.py",
 )
 
 # The JDK that runs ktlint.

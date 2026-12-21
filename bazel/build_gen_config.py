@@ -21,6 +21,23 @@ CONFIGS = [
 # Every test target runs through bazel/rust_tests.py.
 RUST_TEST_LOAD = "//bazel:rust_test.bzl"
 
+# The crates' doc comments contain no Rust examples.
+DOC_TESTS = False
+
+
+def importable_crate_universe(generator):
+    # App repos use shots' Rust programs through the shots Bazel module.
+    # Keep their dependencies available when shots is not the root module.
+    module = generator["crates_module"]()
+    extension = 'use_extension("@rules_rust//crate_universe:extensions.bzl", "crate"'
+    dev_extension = extension + ", dev_dependency = True)"
+    if module.count(dev_extension) != 1:
+        raise ValueError("The BUILD generator changed how it declares the crate universe.")
+    return {"bazel/crates.MODULE.bazel": module.replace(dev_extension, extension + ")")}
+
+
+EXTRA_FILES = importable_crate_universe
+
 # The whole test run of the shots checker takes minutes.
 TEST_SIZES = {"shots": "large"}
 

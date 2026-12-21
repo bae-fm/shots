@@ -3,7 +3,7 @@
 load("//bazel:check_srcs.bzl", "check_srcs")
 load("//bazel:rust_test.bzl", "rust_test")
 load("@rules_rust//cargo:defs.bzl", "extract_cargo_lints")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_doc_test", "rust_library")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -202,13 +202,6 @@ rust_test(
     ],
     lint_config = ":lints",
     size = "large",
-)
-
-rust_doc_test(
-    name = "doc_tests",
-    crate = ":shots",
-    deps = [],
-    size = "medium",
 )
 
 rust_test(
