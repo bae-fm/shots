@@ -148,11 +148,16 @@ fn design_system(root: &Path, volume: &Path, into: &Path) -> Result<(), String> 
 /// The scenes <names> of the repo at <root>, by its settings.
 pub(crate) fn parse_names(root: &Path, names: &[String]) -> Result<(Settings, Vec<Name>), String> {
     let settings = Settings::load(root).map_err(|e| e.to_string())?;
-    let parsed = names
+    let parsed = parse_names_by(&settings, names)?;
+    Ok((settings, parsed))
+}
+
+/// The scenes <names>, by <settings>.
+fn parse_names_by(settings: &Settings, names: &[String]) -> Result<Vec<Name>, String> {
+    names
         .iter()
         .map(|name| Name::parse(name, &settings.apps).map_err(|e| e.to_string()))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((settings, parsed))
+        .collect()
 }
 
 /// Copies the file <relative> of <root> to the same place in <into>; with
@@ -195,6 +200,7 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
 /// Prepares each of <groups> from the repo at <root>. The settings, the
 /// previews, the canvas and the design system are read once.
 fn prepare_groups(root: &Path, design_system: &Path, groups: &[Group]) -> Result<(), String> {
+    let settings = Settings::load(root).map_err(|e| e.to_string())?;
     let previews = Previews::of(root)?;
     let canvas_path = root.join(boards::CANVAS);
     let canvas: serde_json::Value = serde_json::from_slice(
@@ -207,20 +213,23 @@ fn prepare_groups(root: &Path, design_system: &Path, groups: &[Group]) -> Result
     };
     let design = DesignSystem::read(design_system, None)?;
     for group in groups {
-        prepare_group(root, &previews, &canvas, all_frames, &design, group)?;
+        prepare_group(
+            root, &settings, &previews, &canvas, all_frames, &design, group,
+        )?;
     }
     Ok(())
 }
 
 fn prepare_group(
     root: &Path,
+    settings: &Settings,
     previews: &Previews,
     canvas: &serde_json::Value,
     all_frames: &serde_json::Map<String, serde_json::Value>,
     design: &DesignSystem,
     Group { names, into }: &Group,
 ) -> Result<(), String> {
-    let (_, names) = parse_names(root, names)?;
+    let names = parse_names_by(settings, names)?;
     // A repo with no settings draws with the defaults, and one with no
     // runtime record with the newest runtime copy (runtime.rs), so the
     // folder lacks them as the repo does.
