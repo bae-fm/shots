@@ -19,6 +19,22 @@ for a root module: its toolchains and test-only dependencies are
 `shots-harness <platform> --into <folder>` writes the harness sources of a
 platform into a folder, which an app's tests compile.
 
+## GPUI scenes
+
+A GPUI app supplies its own Rust harness. The checker reads the two crates
+under the folder that `shots-declared gpui` names. In `shots/src`, call
+`shot("gpui.library.albums", ...)` for a screen. In `component-shots/src`,
+call `component("gpui.component.window.window", ...)` for a preview row.
+Use the full component name in snake case for the module name. For example,
+`GpuiWindow` uses `gpui_window.rs`. The checker reads the first argument
+as a string literal and skips test functions and test modules.
+
+The app selects the preview variant with `shots-body-class` and marks
+window shapes, focus and text selections with `shots-window`, `shots-focus`
+and `shots-selection`. The harness writes a PNG and JSON pair with the
+`@gpui` suffix. Each image dimension in pixels equals the corresponding
+dimension in points times the scale, rounded to the nearest pixel.
+
 ## Element lists
 
 A shot's element list and a board's list the elements that a screen reader
@@ -34,6 +50,11 @@ reaches in the scene's frame, in the order it reads them:
   covered, so the comparison does not take the pixels of its box as its own.
 - When a modal view hides the screen from the element reader, the list
   contains the modal view's elements.
+- On GPUI, the list gives the page first, followed by the menus and dialogs
+  in paint order. Each overlay starts a tree with the native role `menu`,
+  `dialog` or `alertdialog`. Caption buttons use the button role. Fields
+  report focus and selected text. Secure fields use bullets. Sliders and
+  progress bars report numeric values as strings.
 - On Android, the list gives a menu in a separate window before the screen's
   elements.
 - On iOS, the links inside a text, which VoiceOver reaches through the text's

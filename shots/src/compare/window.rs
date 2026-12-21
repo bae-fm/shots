@@ -1,9 +1,10 @@
-//! What a macOS window's own frame draws that the picture comparison leaves
-//! to a shape check: the outer corners and the three buttons.
+//! The window's outer corners and, on macOS, the traffic lights.
+//! GPUI draws caption buttons as ordinary controls.
 
 use super::buttons::{Buttons, Fills};
 use super::corners::Corners;
 use super::{PictureSide, Side};
+use crate::backend::WindowFrame;
 use crate::shots::WindowShape;
 
 pub(super) struct Window {
@@ -16,10 +17,16 @@ pub(super) struct Window {
 impl Window {
     /// The window both pictures draw, when the shot is a native window. The
     /// board's corners are those of `window`, the window its page draws.
-    pub(super) fn of(board: &Side, shot: &Side, window: Option<&WindowShape>) -> Option<Self> {
-        let corners = Corners::of(board, shot, window)?;
-        let buttons = Buttons::of(board, shot, &corners);
-        let buttons = (!buttons.differ()).then_some(buttons);
+    pub(super) fn of(
+        board: &Side,
+        shot: &Side,
+        window: Option<&WindowShape>,
+        frame: WindowFrame,
+    ) -> Option<Self> {
+        let corners = Corners::of(board, shot, window, frame)?;
+        let buttons = (frame == WindowFrame::TrafficLights)
+            .then(|| Buttons::of(board, shot, &corners))
+            .filter(|buttons| !buttons.differ());
         Some(Self { corners, buttons })
     }
 

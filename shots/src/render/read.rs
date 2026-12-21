@@ -10,7 +10,7 @@
 //! node's box is the range of its words, not its parent's), whether any part
 //! of the box is visible, and for text its computed font.
 
-use crate::backend;
+use crate::backend::{self, WindowOrder};
 use crate::names::Platform;
 use crate::render::chrome::DrawPage;
 use crate::shots::{Bounds, Cover, Element, LabelText, Role, TextStyle, WindowShape, words};
@@ -191,33 +191,29 @@ pub(crate) fn build(raw: &[Raw], platform: Platform) -> Result<Vec<Element>, Rea
     };
     let mut elements = Vec::new();
     let mut windows = VecDeque::new();
-    if backend::of(platform).reading().windows_before_page {
-        for window in windows_in_tree_order(first, &by_id, platform)? {
+    let page = (first, None, false, false);
+    let order = backend::of(platform).reading().window_order;
+    if order == WindowOrder::WithParent {
+        windows.push_back(page);
+        while let Some(window) = windows.pop_front() {
+            read(&mut elements, &by_id, platform, window, &mut windows)?;
+        }
+    } else {
+        // Independent window roots, in the order they overlay one another.
+        let mut roots = windows_in_tree_order(first, &by_id, platform)?;
+        if order == WindowOrder::BeforePage {
+            roots.push(first);
+        } else {
+            roots.insert(0, first);
+        }
+        for root in roots {
             read(
                 &mut elements,
                 &by_id,
                 platform,
-                (window, None, false, false),
+                (root, None, false, false),
                 &mut windows,
             )?;
-        }
-        read(
-            &mut elements,
-            &by_id,
-            platform,
-            (first, None, false, false),
-            &mut windows,
-        )?;
-    } else {
-        read(
-            &mut elements,
-            &by_id,
-            platform,
-            (first, None, false, false),
-            &mut windows,
-        )?;
-        while let Some(window) = windows.pop_front() {
-            read(&mut elements, &by_id, platform, window, &mut windows)?;
         }
     }
     Ok(elements)
@@ -230,7 +226,7 @@ fn windows_in_tree_order<'a>(
     platform: Platform,
 ) -> Result<Vec<&'a Raw>, ReadError> {
     let mut nodes = pre_order(root, by_id)?;
-    nodes.retain(|node| is_window(node, platform));
+    nodes.retain(|node| node.id != root.id && is_window(node, platform));
     Ok(nodes)
 }
 

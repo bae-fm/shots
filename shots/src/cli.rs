@@ -44,7 +44,7 @@ pub(crate) enum Action {
         #[arg(long, conflicts_with_all = ["before", "base"])]
         empty_before: Option<String>,
         /// The folder the app's shots test wrote its shots into, which a mac,
-        /// ios or android app needs.
+        /// ios, android or gpui app needs.
         #[arg(long)]
         taken: Option<PathBuf>,
         /// The folder to write the shots and the report into, instead of
@@ -132,8 +132,7 @@ pub(crate) enum Action {
     /// component preview from either revision.
     Draws(DrawsArgs),
     /// List each design-system component's preview rows whose shot its
-    /// capture file (Components/<Component>.<extension> under the app's
-    /// declare folder) does not declare, and each capture file with no
+    /// capture file does not declare, and each capture file with no
     /// preview. A component, or a row (`Component.row`), that
     /// `shots-design-only` names for an app is left out there and counted.
     /// The listing fails nothing.

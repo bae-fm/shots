@@ -327,9 +327,15 @@ fn drawn(elements: &[Element], width: f64, height: f64) -> Picture {
     ink::tests::painted(width, height, 1.0, &boxes)
 }
 
-/// The Mac warnings of the lists <board> and <shot>, each element drawing its
+/// The warnings of the lists <board> and <shot>, each element drawing its
 /// box on a picture <width> by <height> points.
-fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) -> Vec<String> {
+fn drawn_warnings(
+    platform: Platform,
+    board: &[Element],
+    shot: &[Element],
+    width: f64,
+    height: f64,
+) -> Vec<String> {
     let (board_picture, shot_picture) = (drawn(board, width, height), drawn(shot, width, height));
     let board = Side {
         elements: board,
@@ -347,8 +353,8 @@ fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) 
         animated: &[],
         pictures: &[],
     };
-    let found = compare_sides(Platform::Android, &board, &shot, &[], false);
-    warnings(Platform::Mac, &board, &shot, None, &[], &found)
+    let found = compare_sides(platform, &board, &shot, &[], false);
+    warnings(platform, &board, &shot, None, &[], &found)
         .differences
         .iter()
         .map(Warning::sentence)
@@ -381,7 +387,7 @@ fn moved_buttons(moves: impl Fn(usize) -> (f64, f64)) -> Vec<String> {
             e
         })
         .collect();
-    drawn_warnings(&board, &shot, 120.0, 200.0)
+    drawn_warnings(Platform::Mac, &board, &shot, 120.0, 200.0)
 }
 
 #[test]
@@ -420,7 +426,7 @@ fn a_move_within_the_tolerance_is_not_reported() {
     let mut shot = board.clone();
     // One pixel to the point: a move of whole pixels within the tolerance.
     shot.bounds.x += 1.0;
-    assert!(drawn_warnings(&[board], &[shot], 120.0, 60.0).is_empty());
+    assert!(drawn_warnings(Platform::Mac, &[board], &[shot], 120.0, 60.0).is_empty());
 }
 
 fn field(words: &str) -> Element {
@@ -1548,4 +1554,51 @@ fn an_android_menu_compares_the_colour_under_its_top_edge() {
         &[],
     );
     assert!(!found.is_empty());
+}
+
+#[test]
+fn gpui_capture_reports_a_displaced_caption_button() {
+    let mut board = button("Close");
+    board.bounds = Bounds {
+        x: 64.0,
+        y: 12.0,
+        width: 24.0,
+        height: 24.0,
+    };
+    let mut shot = board.clone();
+    shot.bounds.x += 8.0;
+    assert_eq!(
+        drawn_warnings(Platform::Gpui, &[board], &[shot], 120.0, 60.0),
+        ["“Close” moved 8 pt right in the shot"]
+    );
+}
+
+#[test]
+fn gpui_capture_reports_focus_and_selection() {
+    let board = [focus_field("Email", Some(true), Some("dan"))];
+    let shot = [focus_field("Email", Some(false), None)];
+    let compared = compare(Platform::Gpui, &board, &shot, Slots::NONE, true);
+    assert_eq!(compared.findings.len(), 2);
+}
+
+#[test]
+fn gpui_capture_keeps_the_top_menu_visible_above_a_dialog() {
+    let mut menu = element(Role::Other, None, None);
+    menu.native = "menu".to_owned();
+    let board = [
+        button("Behind"),
+        dialog(),
+        menu.clone(),
+        element(Role::Button, Some("Open"), Some(2)),
+    ];
+    let shot = [dialog(), menu];
+    let compared = compare(Platform::Gpui, &board, &shot, Slots::NONE, false);
+    assert_eq!(
+        compared
+            .findings
+            .iter()
+            .map(Finding::sentence)
+            .collect::<Vec<_>>(),
+        ["Shot is missing the button “Open”"]
+    );
 }

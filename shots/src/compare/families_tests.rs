@@ -34,3 +34,9 @@ fn a_family_no_platform_renames_matches_only_itself() {
     assert!(same_design("Inter", "inter"));
     assert!(!same_design("Inter", "Roboto"));
 }
+
+#[test]
+fn gpui_capture_recognizes_the_variable_face() {
+    assert!(same_design("Inter", "Inter Variable"));
+    assert!(!same_design("Inter", "Inter Display"));
+}

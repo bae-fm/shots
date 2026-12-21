@@ -1808,3 +1808,28 @@ async fn a_text_gives_the_family_of_the_face_chrome_drew_it_in() {
         Some("Roboto")
     );
 }
+
+#[test]
+fn gpui_capture_lists_overlays_above_the_page_in_tree_order() {
+    let raw = [
+        node("1", "list", &["2", "3"]),
+        given(node("2", "dialog", &["4"]), "Sheet"),
+        named(node("3", "button", &[]), "Page"),
+        node("4", "menu", &["5"]),
+        named(node("5", "button", &[]), "Open"),
+    ];
+    let elements = build(&raw, Platform::Gpui).unwrap();
+    assert_eq!(order(&elements), ["list", "Page", "Sheet", "menu", "Open"]);
+    assert_eq!(elements[2].parent, None);
+    assert_eq!(elements[3].parent, None);
+    assert_eq!(elements[4].parent, Some(3));
+}
+
+#[test]
+fn gpui_capture_masks_a_password_on_the_board() {
+    let mut field = given(node("1", "textbox", &[]), "Password");
+    field.secret = true;
+    field.value = Some("test".to_owned());
+    let elements = build(&[field], Platform::Gpui).unwrap();
+    assert_eq!(elements[0].value.as_deref(), Some("••••"));
+}

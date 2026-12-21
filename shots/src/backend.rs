@@ -4,10 +4,17 @@
 //! is read to compare with its shots, and what the comparison allows. No other
 //! module matches on `Platform`; each asks the platform's backend (`of`).
 
-use crate::declared::{Declared, DeclaredError};
+use crate::declared::{DeclarationFolders, Declared, DeclaredError};
 use crate::harness::Harness;
 use crate::names::{App, Platform};
 use std::path::Path;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowOrder {
+    BeforePage,
+    AfterPage,
+    WithParent,
+}
 
 /// How the board reader reads a board for a platform.
 #[derive(Clone, Copy)]
@@ -25,10 +32,7 @@ pub(crate) struct Reading {
     /// tree lists after the table's rows and which holds the rows' own cells:
     /// it draws nothing over them.
     pub(crate) column_role: fn(&str) -> bool,
-    /// Whether the windows read before the page (as TalkBack moves into a
-    /// window that opens) rather than after it, in the order the page opens
-    /// them.
-    pub(crate) windows_before_page: bool,
+    pub(crate) window_order: WindowOrder,
     /// Whether a button that opens a menu or list reads as a pop-up. Compose
     /// cannot say that of a button.
     pub(crate) menu_button_is_popup: bool,
@@ -72,6 +76,12 @@ pub(crate) enum Glass {
     Alert,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowFrame {
+    TrafficLights,
+    CaptionButtons,
+}
+
 /// What the comparison allows a platform's shots.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Allowances {
@@ -92,8 +102,9 @@ pub(crate) struct Allowances {
     /// Whether a title text's box spans the title bar, so that a board's text
     /// box is the line it sits on.
     pub(crate) spanning_title_box: bool,
-    /// Whether the checker measures the window's shape and buttons separately.
-    pub(crate) window_picture: bool,
+    /// Maximum rounding difference between the logical size at scale and the PNG.
+    pub(crate) picture_pixels: f64,
+    pub(crate) window_frame: Option<WindowFrame>,
     /// The glass faces whose tint and rims the checker measures separately.
     pub(crate) glass: Option<Glass>,
     /// What the platform's shot puts between the texts of a board's run of
@@ -119,6 +130,17 @@ pub(crate) trait Backend {
     /// The shots of <app> that one harness file or fixture declares, read
     /// from its source with no build.
     fn declared_in(&self, file: &Path, app: &App) -> Result<Vec<Declared>, DeclaredError>;
+    fn folders(&self) -> DeclarationFolders {
+        DeclarationFolders::Together {
+            components: "Components",
+        }
+    }
+    fn component_stem(&self, name: &str) -> String {
+        name.to_owned()
+    }
+    fn is_source(&self, stem: &str) -> bool {
+        !stem.ends_with("Test") && !stem.ends_with("Tests")
+    }
     /// The extension of the files that declare shots: a harness's source
     /// files, or a fixture's.
     fn declaring_extension(&self) -> &'static str;
@@ -135,6 +157,7 @@ pub(crate) fn of(platform: Platform) -> &'static dyn Backend {
         Platform::Mac => &Mac,
         Platform::Ios => &Ios,
         Platform::Android => &Android,
+        Platform::Gpui => &Gpui,
         Platform::Web => &Web,
     }
 }
@@ -142,6 +165,7 @@ pub(crate) fn of(platform: Platform) -> &'static dyn Backend {
 struct Mac;
 struct Ios;
 struct Android;
+struct Gpui;
 struct Web;
 
 impl Backend for Mac {
@@ -165,7 +189,7 @@ impl Backend for Mac {
             window_role: |role| role == "menu",
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |role| role == "AXColumn",
-            windows_before_page: false,
+            window_order: WindowOrder::WithParent,
             menu_button_is_popup: true,
             shot_lists_windows: true,
             // Mac comparisons keep whether the field is filled, because
@@ -189,7 +213,8 @@ impl Backend for Mac {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: true,
-            window_picture: true,
+            picture_pixels: 1.0,
+            window_frame: Some(WindowFrame::TrafficLights),
             glass: Some(Glass::Alert),
             text_joints: SWIFTUI_JOINTS,
         }
@@ -223,7 +248,7 @@ impl Backend for Ios {
             window_role: |role| matches!(role, "menu" | "dialog"),
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
-            windows_before_page: true,
+            window_order: WindowOrder::BeforePage,
             // SwiftUI's `Menu` reads as a button on iOS.
             menu_button_is_popup: false,
             // The iOS harness lists none of the screen under a window, so
@@ -273,7 +298,7 @@ impl Backend for Android {
             window_role: |role| matches!(role, "menu" | "dialog"),
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
-            windows_before_page: true,
+            window_order: WindowOrder::BeforePage,
             menu_button_is_popup: false,
             // The Android harness records no window in its list (it writes
             // Compose roles, never menu or dialog).
@@ -294,9 +319,59 @@ impl Backend for Android {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            window_picture: false,
+            picture_pixels: 1.0,
+            window_frame: None,
             glass: None,
             text_joints: &[" "],
+        }
+    }
+}
+
+impl Backend for Gpui {
+    fn file_word(&self) -> &'static str {
+        "gpui"
+    }
+    fn holds_capture_code(&self) -> bool {
+        true
+    }
+    fn declaring_extension(&self) -> &'static str {
+        "rs"
+    }
+    fn folders(&self) -> DeclarationFolders {
+        DeclarationFolders::Crates {
+            screens: "shots/src",
+            components: "component-shots/src",
+        }
+    }
+    fn component_stem(&self, name: &str) -> String {
+        boards::component_key::rust_module(name)
+    }
+    fn is_source(&self, stem: &str) -> bool {
+        !matches!(stem, "test" | "tests") && !stem.ends_with("_test") && !stem.ends_with("_tests")
+    }
+    fn declared_in(&self, file: &Path, app: &App) -> Result<Vec<Declared>, DeclaredError> {
+        crate::declared::declared_in_rust(file, app)
+    }
+    fn harness(&self) -> Option<&'static Harness> {
+        None
+    }
+    fn reading(&self) -> Reading {
+        let overlay = |role: &str| matches!(role, "menu" | "dialog" | "alertdialog");
+        Reading {
+            window_order: WindowOrder::AfterPage,
+            window_role: overlay,
+            hiding_role: overlay,
+            menu_button_is_popup: true,
+            shot_reads_fonts: true,
+            shot_reads_text_selection: true,
+            ..Web.reading()
+        }
+    }
+    fn allowances(&self) -> Allowances {
+        Allowances {
+            picture_pixels: 0.0,
+            window_frame: Some(WindowFrame::CaptionButtons),
+            ..Web.allowances()
         }
     }
 }
@@ -322,7 +397,7 @@ impl Backend for Web {
             window_role: |_| false,
             hiding_role: |_| false,
             column_role: |_| false,
-            windows_before_page: false,
+            window_order: WindowOrder::WithParent,
             menu_button_is_popup: false,
             shot_lists_windows: true,
             secure_value: plain_bullets,
@@ -338,7 +413,8 @@ impl Backend for Web {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            window_picture: false,
+            picture_pixels: 1.0,
+            window_frame: None,
             glass: None,
             text_joints: &[" "],
         }

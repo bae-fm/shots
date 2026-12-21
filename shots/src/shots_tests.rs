@@ -344,3 +344,37 @@ fn a_selectable_texts_outer_half_reads_with_its_inner_halfs_style() {
         );
     }
 }
+
+fn gpui_capture_list() -> String {
+    LIST.replace("mac.welcome.a", "gpui.welcome.a")
+        .replace("macos", "gpui")
+}
+
+#[test]
+fn gpui_capture_reads_the_pair_in_points() {
+    let temp = tempfile::tempdir().unwrap();
+    let name = Name::parse("gpui.welcome.a", &Apps::default()).unwrap();
+    write_pair(temp.path(), &name, &gpui_capture_list(), 800, 380);
+    let shot = crate::capture::read_scene(temp.path(), &name).unwrap();
+    assert_eq!(shot.list.elements[2].bounds.x, 300.0);
+    assert_eq!(shot.list.elements[2].parent, Some(1));
+}
+
+#[test]
+fn gpui_capture_requires_the_exact_pixel_scale() {
+    let temp = tempfile::tempdir().unwrap();
+    let name = Name::parse("gpui.welcome.a", &Apps::default()).unwrap();
+    write_pair(temp.path(), &name, &gpui_capture_list(), 799, 380);
+    assert!(crate::capture::read_scene(temp.path(), &name).is_err());
+}
+
+#[test]
+fn gpui_capture_rejects_a_parent_after_its_child() {
+    let list = gpui_capture_list().replacen("\"parent\": null", "\"parent\": 1", 1);
+    assert!(
+        ElementList::parse(&list)
+            .unwrap_err()
+            .to_string()
+            .contains("parent")
+    );
+}

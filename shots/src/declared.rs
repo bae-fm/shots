@@ -1,11 +1,6 @@
-//! The shots the harnesses declare, read from their source in the folder the
-//! app's `shots-declared` line gives each app: on android, the first
-//! argument of each Kotlin `shot("…")` and `component("…")` call; on mac,
-//! each Swift string literal of board form; on web, the name of each fixture
-//! file `<name>.json`. The folder's `Components` folder holds each
-//! design-system component's capture file (component_files.rs), whose shots
-//! are read the same way. Reading source needs no build of the app, so the
-//! commit hook can run it.
+//! The app's shots-declared folder gives the root of its declarations.
+//! Rust and Kotlin use the first argument of shot and component calls,
+//! Swift uses board name literals and web uses fixture filenames.
 
 use crate::backend;
 use crate::names::{App, Name, NameError, Platform};
@@ -26,6 +21,8 @@ pub(crate) enum DeclaredError {
         "{0}: a scene that takes the keyboard focus is written `ShotScene(id: \"<board name>\", …, takesFocus: true) {{ … }}` so the tool can tell it takes the focus"
     )]
     FocusScene(PathBuf),
+    #[error("{0}: {1}")]
+    Rust(PathBuf, syn::Error),
     #[error("{0}: the file's name is not UTF-8")]
     NotUtf8(PathBuf),
     #[error("{first} and {second} both declare {name}; one file declares each shot")]
@@ -61,10 +58,30 @@ pub struct Marks {
     pub takes_focus: bool,
 }
 
-/// The folder under a declare folder that holds each design-system
-/// component's capture file (component_files.rs). Its files declare shots as
-/// the declare folder's own do.
-pub const COMPONENTS: &str = "Components";
+/// Paths relative to the app's shots-declared folder. A single harness
+/// can omit its component subfolder. Separate crates supply both roots.
+#[derive(Clone, Copy)]
+pub enum DeclarationFolders {
+    Together {
+        components: &'static str,
+    },
+    Crates {
+        screens: &'static str,
+        components: &'static str,
+    },
+}
+
+impl DeclarationFolders {
+    pub fn components(self) -> &'static str {
+        match self {
+            Self::Together { components } | Self::Crates { components, .. } => components,
+        }
+    }
+}
+
+pub fn declaration_folders(platform: Platform) -> DeclarationFolders {
+    backend::of(platform).folders()
+}
 
 /// The name of the file at <path> without its extension.
 fn stem(path: &Path) -> Result<&str, DeclaredError> {
@@ -84,17 +101,23 @@ pub(crate) struct HarnessFile {
 /// harness's extension that is no test of the harness: a test writes its own
 /// boards and declares none.
 fn harness_files(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile>, DeclaredError> {
-    harness_among(files(directory)?, platform)
+    let folder = match declaration_folders(platform) {
+        DeclarationFolders::Together { .. } => directory.to_owned(),
+        DeclarationFolders::Crates { screens, .. } => directory.join(screens),
+    };
+    harness_among(files(&folder)?, platform)
 }
 
-/// The harness files of <platform> in the `Components` folder of the declare
-/// folder <declare_folder>, which hold the components' capture files; none
-/// when it has no `Components` folder.
+/// Source files in the component folder, including registry modules.
 pub(crate) fn capture_files(
     declare_folder: &Path,
     platform: Platform,
 ) -> Result<Vec<HarnessFile>, DeclaredError> {
-    let path = declare_folder.join(COMPONENTS);
+    let folders = declaration_folders(platform);
+    let path = declare_folder.join(folders.components());
+    if matches!(folders, DeclarationFolders::Crates { .. }) {
+        return harness_among(files(&path)?, platform);
+    }
     match files(&path) {
         // A dangling link means a folder is missing, not that the app has no components.
         Err(DeclaredError::Read(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -120,7 +143,7 @@ fn harness_among(
             continue;
         }
         let stem = stem(&path)?.to_string();
-        if !stem.ends_with("Test") && !stem.ends_with("Tests") {
+        if backend::of(platform).is_source(&stem) {
             harness.push(HarnessFile { path, stem });
         }
     }
@@ -128,10 +151,9 @@ fn harness_among(
 }
 
 /// Every shot the harnesses in <folders> (each app's declare folder,
-/// relative to <root>) declare, in name order. A declare folder's files and
-/// those of its `Components` folder declare shots. A file may write a shot's
-/// name more than once; two files that declare one shot fail the read, since
-/// both would write its picture.
+/// relative to <root>) declare, in name order. The Swift reader can see
+/// several references to one scene in a file. Rust calls register distinct
+/// scenes even within a single file.
 pub(crate) fn read(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declared>, DeclaredError> {
     if folders.is_empty() {
         return Err(DeclaredError::NoHarness);
@@ -146,7 +168,6 @@ pub(crate) fn read(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declare
         }
     }
     all.sort_by(|a, b| a.name.cmp(&b.name).then(a.file.cmp(&b.file)));
-    all.dedup_by(|a, b| a.name == b.name && a.file == b.file);
     if let Some(pair) = all.windows(2).find(|pair| pair[0].name == pair[1].name) {
         return Err(DeclaredError::Twice {
             name: pair[0].name.to_string(),
@@ -196,6 +217,10 @@ pub(crate) fn declared_in_kotlin(path: &Path, app: &App) -> Result<Vec<Declared>
     named(path, app, kotlin(&read_source(path)?))
 }
 
+#[path = "rust_scenes.rs"]
+mod rust_scenes;
+pub(crate) use rust_scenes::declared_in_rust;
+
 fn read_source(path: &Path) -> Result<String, DeclaredError> {
     std::fs::read_to_string(path).map_err(|e| DeclaredError::Read(path.to_path_buf(), e))
 }
@@ -205,8 +230,10 @@ fn named(
     app: &App,
     found: Vec<(String, Marks)>,
 ) -> Result<Vec<Declared>, DeclaredError> {
+    let mut seen = std::collections::BTreeSet::new();
     found
         .into_iter()
+        .filter(|(text, _)| seen.insert(text.clone()))
         .map(|(text, marks)| {
             Ok(Declared {
                 name: Name::parse_in(&text, app)

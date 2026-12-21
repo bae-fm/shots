@@ -673,11 +673,9 @@ fn mask_for(
     unread_glass: &mut Vec<UnreadGlass>,
 ) -> Mask {
     let allowances = backend::of(platform).allowances();
-    let window = if allowances.window_picture {
-        window::Window::of(board, shot, window)
-    } else {
-        None
-    };
+    let window = allowances
+        .window_frame
+        .and_then(|frame| window::Window::of(board, shot, window, frame));
     let glass = allowances.glass.map_or_else(Vec::new, |glass| {
         glass::Menu::matching(glass, board, shot, materials, unread_glass)
     });

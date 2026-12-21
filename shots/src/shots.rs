@@ -53,8 +53,11 @@ impl Shot {
         }
         let wide = (list.size.width * list.scale).round();
         let high = (list.size.height * list.scale).round();
-        if (wide - f64::from(self.picture.width)).abs() > 1.0
-            || (high - f64::from(self.picture.height)).abs() > 1.0
+        let tolerance = crate::backend::of(name.platform())
+            .allowances()
+            .picture_pixels;
+        if (wide - f64::from(self.picture.width)).abs() > tolerance
+            || (high - f64::from(self.picture.height)).abs() > tolerance
         {
             problems.push(format!(
                 "its picture is {}x{} pixels, not the list's {wide}x{high}",
@@ -138,7 +141,7 @@ pub(crate) struct ElementList {
     pub(crate) states_selection: bool,
     /// The box each scroll view shows its content in, past which the picture
     /// draws none of it. A scroll view's element can be smaller, since it
-    /// leaves out the insets the content scrolls through. Only Mac shots
+    /// leaves out the insets the content scrolls through. Mac and GPUI shots
     /// write it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) clips: Vec<Bounds>,
@@ -212,7 +215,7 @@ pub(crate) fn platform<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Pla
     let word = String::deserialize(deserializer)?;
     crate::backend::from_file_word(&word).ok_or_else(|| {
         serde::de::Error::custom(format!(
-            "'{word}' is no platform (macos, ios, android, web)"
+            "'{word}' is no platform (macos, ios, android, gpui, web)"
         ))
     })
 }

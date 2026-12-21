@@ -37,7 +37,7 @@ mod web_picture;
 pub use crate::board_sizes::entries as size_entries;
 pub use crate::capture::takes_scene;
 use crate::cli::{Action, Cli, Selection};
-pub use crate::declared::{COMPONENTS as CAPTURE_FOLDER, Declared, declared_scenes};
+pub use crate::declared::{DeclarationFolders, Declared, declaration_folders, declared_scenes};
 use crate::names::{App, Platform};
 pub use crate::names::{ComponentName, Name, NameError, Prefix, ScreenName, selects};
 pub use crate::recheck::{ReportInputs, stage_reference};
@@ -75,6 +75,7 @@ pub struct CheckerVersions {
     pub mac: String,
     pub ios: String,
     pub android: String,
+    pub gpui: String,
     pub web: String,
     pub comparison: String,
 }
@@ -93,6 +94,7 @@ impl CheckerVersions {
             Platform::Mac => &self.mac,
             Platform::Ios => &self.ios,
             Platform::Android => &self.android,
+            Platform::Gpui => &self.gpui,
             Platform::Web => &self.web,
         }
     }
@@ -123,6 +125,7 @@ fn own_versions() -> Result<CheckerVersions, String> {
         mac: version.clone(),
         ios: version.clone(),
         android: version.clone(),
+        gpui: version.clone(),
         web: version.clone(),
         comparison: version,
     })
@@ -161,7 +164,7 @@ impl Selection {
                 .map(|name| {
                     settings.app(name).ok_or_else(|| {
                         format!(
-                            "{name} is no app: .shots names an app with an `app` line, and mac, ios, android and web need none"
+                            "{name} is no app: .shots names an app with an `app` line, and mac, ios, android, gpui and web need none"
                         )
                     })
                 })
@@ -777,6 +780,7 @@ mod tests {
             mac: "m".to_string(),
             ios: "i".to_string(),
             android: "a".to_string(),
+            gpui: "g".to_string(),
             web: "w".to_string(),
             comparison: "k".to_string(),
         };

@@ -56,7 +56,9 @@ impl Name {
             return Err(invalid("every segment is lower-case words joined by '-'"));
         }
         let app = find(segments[0]).ok_or_else(|| {
-            invalid("it starts with no app (an app line of .shots, or mac, ios, android, web)")
+            invalid(
+                "it starts with no app (an app line of .shots, or mac, ios, android, gpui, web)",
+            )
         })?;
         match segments[1..] {
             ["component", thing, state] => Ok(Self::Component(ComponentName {
@@ -128,12 +130,15 @@ impl Name {
     }
 }
 
-/// Whether the prefix <prefix> selects the scene <name>: the scene starts with
+/// An exact capture request starts with `=`. For a prefix, the scene starts with
 /// the prefix, or the prefix is the scene's name and a trailing dot, so
 /// `mac.welcome.` selects the scene `mac.welcome` as well as every scene under
 /// it.
 pub fn selects(prefix: &str, name: &str) -> bool {
-    name.starts_with(prefix) || prefix.strip_suffix('.') == Some(name)
+    match prefix.strip_prefix('=') {
+        Some(exact) => exact == name,
+        None => name.starts_with(prefix) || prefix.strip_suffix('.') == Some(name),
+    }
 }
 
 /// The start of board names a run is limited to: `mac.welcome.` is the Mac

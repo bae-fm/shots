@@ -1,8 +1,9 @@
-//! The outer cutouts of a macOS window, in each picture's own frame.
+//! The outer cutouts of a window, in each picture's own frame.
 
 use std::cmp::Ordering;
 
 use super::{PictureSide, Side, rgba};
+use crate::backend::WindowFrame;
 use crate::shots::WindowShape;
 
 /// The corner search reaches past macOS's 23.5 pt curve.
@@ -33,7 +34,12 @@ impl Corners {
     /// shots drawn into a rectangular image have opaque corners. The board's
     /// corners are those of `window`, the window its page draws; a board with
     /// no window read has none to compare.
-    pub(super) fn of(board: &Side, shot: &Side, window: Option<&WindowShape>) -> Option<Self> {
+    pub(super) fn of(
+        board: &Side,
+        shot: &Side,
+        window: Option<&WindowShape>,
+        frame: WindowFrame,
+    ) -> Option<Self> {
         let window = window?;
         let scale = board.scale.min(shot.scale);
         let limit = [board, shot]
@@ -58,8 +64,15 @@ impl Corners {
         });
         let cutouts = std::array::from_fn(|corner| {
             let shot = &shot[corner];
-            (shot.at(0, 0)[3] < HALF_ALPHA && shot.at(limit - 1, limit - 1)[3] == 255)
-                .then(|| Cutout::read(&board[corner], shot, limit))
+            let board = &board[corner];
+            // A GPUI window also needs a shape check when its shot lost
+            // the rounded corner and the outermost pixel became opaque.
+            let rounded = shot.at(0, 0)[3] < HALF_ALPHA
+                || (frame == WindowFrame::CaptionButtons
+                    && !board.covers(0, 0, 0.5)
+                    && board.covers(limit - 1, limit - 1, 0.5));
+            (rounded && shot.at(limit - 1, limit - 1)[3] == 255)
+                .then(|| Cutout::read(board, shot, limit))
         });
         cutouts.iter().any(Option::is_some).then_some(Self {
             scale,

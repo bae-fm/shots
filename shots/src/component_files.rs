@@ -1,6 +1,6 @@
 //! Each design-system component's capture file. A component that has a
 //! preview keeps the code that captures it on a platform in one file,
-//! `Components/<Component>.<extension>` under the app's declare folder
+//! in the component folder of the app's harness or its Rust component crate
 //! (the `shots-declared` line), which declares one shot for each row of the
 //! component's preview, named `<app>.component.<thing>.<state>`. A
 //! component whose name starts with a platform (`MacRow`) is that platform's;
@@ -13,7 +13,7 @@
 //! web keeps no capture files and the listing leaves it out.
 
 use crate::backend;
-use crate::declared::{self, COMPONENTS, Declared};
+use crate::declared::{self, DeclarationFolders, Declared};
 use crate::names::{App, Name, Previews};
 use crate::settings::{Settings, split_design_only};
 use std::path::{Path, PathBuf};
@@ -119,16 +119,14 @@ pub(crate) fn list(
     settings: &Settings,
     declared: &[Declared],
 ) -> Result<Listing, String> {
-    // Each app whose harness declares shots in source, with the extension of
-    // its files and its declare folder.
-    let apps: Vec<(&App, &str, &Path)> = settings
+    let apps: Vec<(&App, &dyn backend::Backend, &Path)> = settings
         .declared
         .iter()
         .filter_map(|(app, folder)| {
             let backend = backend::of(app.platform);
             backend
                 .holds_capture_code()
-                .then(|| (app, backend.declaring_extension(), Path::new(folder)))
+                .then(|| (app, backend, Path::new(folder)))
         })
         .collect();
     let relative = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_path_buf();
@@ -145,7 +143,7 @@ pub(crate) fn list(
     for (name, key) in &previews.components {
         let states = preview_rows(root, name, settings)?;
         let preview = root.join(boards::preview::preview_path(name));
-        for (app, extension, folder) in &apps {
+        for (app, backend, folder) in &apps {
             if !key.applies_to(app.platform) {
                 continue;
             }
@@ -158,7 +156,11 @@ pub(crate) fn list(
                 design_only += 1;
                 continue;
             }
-            let file = folder.join(COMPONENTS).join(format!("{name}.{extension}"));
+            let stem = backend.component_stem(name);
+            let extension = backend.declaring_extension();
+            let file = folder
+                .join(backend.folders().components())
+                .join(format!("{stem}.{extension}"));
             let path = root.join(&file);
             let mut rows = Vec::new();
             for state in &states {
@@ -187,19 +189,32 @@ pub(crate) fn list(
     components.sort_by(|a, b| a.name.cmp(&b.name).then(a.app.cmp(&b.app)));
 
     let mut strays = Vec::new();
-    for (app, _, folder) in &apps {
+    for (app, backend, folder) in &apps {
+        let by_stem: std::collections::BTreeMap<_, _> = previews
+            .components
+            .iter()
+            .map(|(name, key)| (backend.component_stem(name), (name, key)))
+            .collect();
         for file in
             declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?
         {
+            if matches!(backend.folders(), DeclarationFolders::Crates { .. })
+                && !declared.iter().any(|scene| scene.file == file.path)
+            {
+                continue;
+            }
             let stem = file.stem;
-            let why = match previews.components.iter().find(|(name, _)| *name == stem) {
-                Some((_, key)) => match key.other_owner(app.platform) {
+            let why = match by_stem.get(&stem) {
+                Some((name, key)) => match key.other_owner(app.platform) {
                     Some(owner) => format!(
-                        "{stem} is a component of {owner}, not of {}",
+                        "{name} is a component of {owner}, not of {}",
                         app.platform.word()
                     ),
                     None => continue,
                 },
+                None if matches!(backend.folders(), DeclarationFolders::Crates { .. }) => {
+                    format!("No component with a preview uses the Rust module {stem}.")
+                }
                 None => format!(
                     "no folder {}/{stem} holds a preview.html",
                     boards::preview::COMPONENTS

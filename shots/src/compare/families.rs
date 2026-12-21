@@ -13,7 +13,8 @@
 ///   monospaced system face `.AppleSystemUIFontMonospaced`, which boards
 ///   draw from the `SF Mono` files (`boards::fonts`).
 pub(crate) fn design(name: &str) -> &str {
-    const SAME: [(&str, &str); 7] = [
+    const SAME: [(&str, &str); 8] = [
+        ("Inter Variable", "Inter"),
         ("sans-serif", "Roboto"),
         ("serif", "Noto Serif"),
         ("monospace", "Droid Sans Mono"),

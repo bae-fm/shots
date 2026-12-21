@@ -31,9 +31,9 @@
 //!   (`{shot}` stands for the shot's name), run from the repo's top
 //!   (capture/web.rs).
 //! - `shots-declared <app> <folder>`: the folder of the harness source
-//!   that declares the app's shots (declared.rs), whose `Components`
-//!   folder holds each design-system component's capture file
-//!   (component_files.rs).
+//!   that declares the app's shots (declared.rs). GPUI uses shots/src
+//!   and component-shots/src below it. Swift and Kotlin use the folder
+//!   itself and Components below it.
 //! - `shots-preview <row> <name> <cell>`: the CSS selectors of a component
 //!   preview's rows, of a row's state name, and of the part of a row that
 //!   draws the state (render/preview.rs).

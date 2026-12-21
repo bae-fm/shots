@@ -378,3 +378,110 @@ fn a_repo_with_no_component_shots_to_keep_says_so() {
         ["Each preview row has its shot in its component's capture file."]
     );
 }
+
+fn gpui_capture_sources(root: &Path, source: &str) -> Settings {
+    write(
+        root,
+        "app/shots/src/lib.rs",
+        r#"fn scenes() { shot("gpui.library.albums", albums); }"#,
+    );
+    write(root, "app/component-shots/src/gpui_window.rs", source);
+    write(
+        root,
+        "design/system/components/GpuiWindow/preview.html",
+        "W('Window', frame)",
+    );
+    Settings::parse("shots-declared gpui app\nshots-preview-calls W\n").unwrap()
+}
+
+#[test]
+fn gpui_capture_reads_both_crates_and_finds_the_window_row() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(
+        root,
+        r##"
+        fn scenes() -> Vec<Scene> {
+            /* component("gpui.component.window.hidden", frame) */
+            vec![component(
+                "gpui.component.window.window",
+                frame,
+            )] // component("gpui.component.window.comment", frame)
+        }
+        #[cfg(test)] mod tests { fn helper() { component("bad"); } }
+        #[test] fn test_scene() { component("bad"); }
+    "##,
+    );
+    write(root, "app/component-shots/src/lib.rs", "mod gpui_window;");
+    write(
+        root,
+        "app/component-shots/src/helper.rs",
+        r##"const EXAMPLE: &str = r#"component("bad")"#;"##,
+    );
+    write(
+        root,
+        "app/component-shots/src/window_tests.rs",
+        "fn fake() { component(name); }",
+    );
+    write(root, "app/src/lib.rs", "fn helper() { shot(name); }");
+    let declared = declared::read(root, &settings.declared).unwrap();
+    assert_eq!(declared.len(), 2);
+    let screen = declared
+        .iter()
+        .find(|d| matches!(d.name, Name::Screen(_)))
+        .unwrap();
+    assert_eq!(screen.name.to_string(), "gpui.library.albums");
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &declared).unwrap();
+    assert!(!found.has_gaps(), "{found:?}");
+    let [window] = &found.components[..] else {
+        panic!("{found:?}")
+    };
+    assert_eq!(
+        window.file,
+        Path::new("app/component-shots/src/gpui_window.rs")
+    );
+    assert_eq!(window.rows[0].place, Place::File);
+    assert_eq!(
+        window.rows[0].shot.file_name("png"),
+        "gpui.component.window.window@gpui.png"
+    );
+}
+
+#[test]
+fn gpui_capture_lists_a_missing_row() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    let declared = declared::read(root, &settings.declared).unwrap();
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &declared).unwrap();
+    assert_eq!(found.components[0].rows[0].place, Place::Nowhere);
+}
+
+#[test]
+fn gpui_capture_rejects_a_repeat_in_one_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = gpui_capture_sources(
+        temp.path(),
+        r#"fn scenes() {
+        component("gpui.component.window.window", frame);
+        component("gpui.component.window.window", frame);
+    }"#,
+    );
+    assert!(matches!(
+        declared::read(temp.path(), &settings.declared),
+        Err(declared::DeclaredError::Twice { .. })
+    ));
+}
+
+#[test]
+fn gpui_capture_reports_the_file_of_a_nonliteral_declaration() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = gpui_capture_sources(temp.path(), "fn scenes() { component(id, frame); }");
+    let error = declared::read(temp.path(), &settings.declared)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("gpui_window.rs") && error.contains("literal"),
+        "{error}"
+    );
+}

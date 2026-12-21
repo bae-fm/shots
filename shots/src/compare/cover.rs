@@ -3,7 +3,7 @@
 
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, PictureSide, Side};
-use crate::backend::{self, Reading};
+use crate::backend::{self, Reading, WindowOrder};
 use crate::names::Platform;
 use crate::shots::{Bounds, Cover, Element};
 use std::fmt;
@@ -156,6 +156,18 @@ pub(crate) fn under_window(
 ) -> Option<usize> {
     let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
+    if reading.window_order == WindowOrder::AfterPage {
+        // GPUI lists the overlay roots in paint order on both sides. A
+        // dialog underneath a menu cannot hide a missing menu command.
+        let overlays = |elements: &[Element], index: usize| {
+            elements[index].parent.is_none() && (reading.hiding_role)(&elements[index].native)
+        };
+        let layer = (0..=entry.index).filter(|&i| overlays(list, i)).count();
+        return (0..board.len())
+            .filter(|&i| overlays(board, i))
+            .skip(layer)
+            .find(|&i| at.middle_within(board[i].bounds));
+    }
     let outside = |window: usize| match side {
         PictureSide::Board => root(list, entry.index) != window,
         PictureSide::Shot => {
@@ -210,8 +222,8 @@ fn root(list: &[Element], index: usize) -> usize {
 /// When the reader lists window trees before the page, those trees still
 /// draw above it.
 pub(super) fn draw_order(reading: &Reading, list: &[Element], index: usize) -> (bool, usize) {
-    let window =
-        reading.windows_before_page && (reading.window_role)(&list[root(list, index)].native);
+    let window = reading.window_order == WindowOrder::BeforePage
+        && (reading.window_role)(&list[root(list, index)].native);
     (window, index)
 }
 

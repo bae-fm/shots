@@ -1177,3 +1177,23 @@ fn no_colour_or_area_inside_the_system_s_material_warns_and_a_moved_row_still_do
     assert_eq!(colours_or_areas(&within), 0, "{within:?}");
     assert!(within.iter().any(|w| matches!(w, Warning::Moved { .. })));
 }
+
+#[test]
+fn gpui_capture_compares_the_window_corners() {
+    let pair = compare_window(
+        "gpui.component.window.window",
+        window_picture(2, 16, [255, 255, 255, 255], false),
+        window_picture(2, 24, [0, 0, 0, 0], false),
+    );
+    assert_eq!(pair.warnings, [Warning::WindowCorners]);
+}
+
+#[test]
+fn gpui_capture_reports_a_square_corner_on_a_rounded_window() {
+    let pair = compare_window(
+        "gpui.component.window.window",
+        window_picture(2, 16, [255, 255, 255, 255], false),
+        window_picture(2, 0, [0, 0, 0, 0], false),
+    );
+    assert!(pair.warnings.contains(&Warning::WindowCorners));
+}

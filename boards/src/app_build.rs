@@ -19,18 +19,20 @@ pub enum Platform {
     Mac,
     Ios,
     Android,
+    Gpui,
     Web,
 }
 
 impl Platform {
     /// Every platform.
-    pub const ALL: [Platform; 4] = [Self::Mac, Self::Ios, Self::Android, Self::Web];
+    pub const ALL: [Platform; 5] = [Self::Mac, Self::Ios, Self::Android, Self::Gpui, Self::Web];
 
     pub fn parse(word: &str) -> Option<Self> {
         match word {
             "mac" => Some(Self::Mac),
             "ios" => Some(Self::Ios),
             "android" => Some(Self::Android),
+            "gpui" => Some(Self::Gpui),
             "web" => Some(Self::Web),
             _ => None,
         }
@@ -42,6 +44,7 @@ impl Platform {
             Self::Mac => "mac",
             Self::Ios => "ios",
             Self::Android => "android",
+            Self::Gpui => "gpui",
             Self::Web => "web",
         }
     }
@@ -53,6 +56,7 @@ impl Platform {
             Self::Mac => "Mac",
             Self::Ios => "Ios",
             Self::Android => "Android",
+            Self::Gpui => "Gpui",
             Self::Web => "Web",
         }
     }
@@ -126,7 +130,7 @@ impl Apps {
                 return Err(bad("names its app and nothing else"));
             };
             let platform = Platform::parse(platform)
-                .ok_or_else(|| bad("names a platform other than mac, ios, android or web"))?;
+                .ok_or_else(|| bad("names a platform other than mac, ios, android, gpui or web"))?;
             if words.next().is_some() {
                 return Err(bad("gives more than an app and its platform"));
             }

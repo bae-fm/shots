@@ -120,7 +120,7 @@ fn an_app_line_that_is_wrong_is_an_error() {
         ("app windows", "names its app and nothing else"),
         (
             "app windows tv",
-            "names a platform other than mac, ios, android or web",
+            "names a platform other than mac, ios, android, gpui or web",
         ),
         (
             "app windows web x",

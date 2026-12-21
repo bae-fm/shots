@@ -40,6 +40,7 @@ fn versions(boards: &str) -> CheckerVersions {
         mac: String::new(),
         ios: String::new(),
         android: String::new(),
+        gpui: String::new(),
         web: String::new(),
         comparison: String::new(),
     }

@@ -327,3 +327,15 @@ fn a_shot_file_of_no_known_app_is_still_a_candidate_of_the_app() {
     let stray = Name::from_file_name(&mac, &Apps::default(), "macc.welcome.a@macos.png");
     assert!(stray.unwrap().is_err());
 }
+
+#[test]
+fn gpui_capture_selects_the_exact_scene_or_the_prefix() {
+    let name = "gpui.library.albums";
+    assert!(selects("gpui.library.", name));
+    assert!(selects("gpui.library.albums.", name));
+    assert!(selects("=gpui.library.albums", name));
+    assert!(!selects(
+        "=gpui.library.albums",
+        "gpui.library.albums.empty"
+    ));
+}

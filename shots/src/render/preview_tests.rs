@@ -634,3 +634,45 @@ async fn an_ios_row_whose_cell_holds_nothing_fails() {
         "{message}"
     );
 }
+
+#[tokio::test]
+async fn gpui_capture_draws_the_desktop_variant_in_the_full_cell() {
+    let root = fixture::tree(&[]);
+    let html = PREVIEW
+        .replace("</style>", "body.bae-g .row-cell{width:360px}</style>")
+        .replace(
+            "'Never'",
+            "document.body.classList.contains('bae-g') ? 'Close' : 'Other'",
+        );
+    fixture::write(
+        root.path(),
+        "design/system/components/GpuiWindow/preview.html",
+        &html,
+    );
+    let settings = Settings::parse("shots-body-class gpui bae-g\nshots-window gpui .bae-g.bae-m-window, .bae-g.bae-m-mainwin\nshots-focus gpui .bae-m-input-focused\nshots-selection gpui .bae-m-selection").unwrap();
+    let row = fixture::with_browser(root.path(), async |server, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        let platform = Platform::Gpui;
+        render_row(
+            &page,
+            "GpuiWindow",
+            "nested-off",
+            &server.preview_url("GpuiWindow"),
+            platform,
+            Marks {
+                rows: rows(),
+                board: settings.markers(&App::named_for(platform)),
+            },
+        )
+        .await
+        .unwrap()
+    })
+    .await;
+    assert_eq!(row.size.width, 360.0);
+    assert!(
+        row.read
+            .elements
+            .iter()
+            .any(|e| e.label.as_deref() == Some("Close"))
+    );
+}

@@ -59,6 +59,11 @@ impl ComponentKey {
     }
 }
 
+/// The Rust module name of a component, including its platform prefix.
+pub fn rust_module(name: &str) -> String {
+    words(name).join("_")
+}
+
 /// The words of a PascalCase name, in lower case. A capital starts a word
 /// after a small letter or a digit, and after a capital when a small letter
 /// follows it, so a run of capitals is one word: `QRScanner` is `qr`,
