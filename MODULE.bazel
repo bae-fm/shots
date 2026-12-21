@@ -115,6 +115,15 @@ single_version_override(
     ],
 )
 
+# A step that runs Python links the files of the interpreter's tree. The patch
+# leaves out the parts that no step imports (headers, pip, Tcl/Tk and the tools
+# beside them), so a step links 606 files of it instead of 1,650.
+single_version_override(
+    module_name = "rules_python",
+    patch_strip = 1,
+    patches = ["//bazel/patches:rules_python-interpreter-without-what-steps-never-import.patch"],
+)
+
 # rust-toolchain.toml's channel, pinned by checksum.
 RUST_SHA256S = {
     "cargo-1.100.1-aarch64-apple-darwin.tar.xz": "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f",
