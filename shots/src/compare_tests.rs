@@ -1282,6 +1282,16 @@ fn sizes_that_differ_by_rounding_do_not_warn() {
 /// The board marks the menu. The app draws the glass itself, so UIKit
 /// supplies no system menu frame. Both pictures have a one-point rim.
 fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds]) -> Vec<Warning> {
+    menu_warnings_with_materials(platform, &[], changes, unshot, &[])
+}
+
+fn menu_warnings_with_materials(
+    platform: Platform,
+    board_changes: &[(Bounds, Rgb)],
+    shot_changes: &[(Bounds, Rgb)],
+    unshot: &[Bounds],
+    materials: &[Bounds],
+) -> Vec<Warning> {
     use ink::tests::{at, painted};
     let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0));
     let shapes = [
@@ -1289,8 +1299,8 @@ fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds
         (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
         (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
     ];
-    let board = painted(96.0, 80.0, 2.0, &shapes);
-    let shot = painted(96.0, 80.0, 2.0, &[&shapes[..], changes].concat());
+    let board = painted(96.0, 80.0, 2.0, &[&shapes[..], board_changes].concat());
+    let shot = painted(96.0, 80.0, 2.0, &[&shapes[..], shot_changes].concat());
     warnings(
         platform,
         &Side {
@@ -1306,9 +1316,21 @@ fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds
             unshot,
         },
         None,
-        &[],
+        materials,
         &[],
     )
+}
+
+#[test]
+fn ios_menu_glass_keeps_a_missing_corner_icon_the_colour_of_the_rim() {
+    let found = menu_warnings_with_materials(
+        Platform::Ios,
+        &[(ink::tests::at(9.0, 9.0, 14.0, 14.0), [83, 80, 88])],
+        &[],
+        &[],
+        &[],
+    );
+    assert!(found.iter().any(|warning| matches!(warning, Warning::Region(_))));
 }
 
 #[test]

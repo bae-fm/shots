@@ -86,12 +86,12 @@ impl Face {
             && self.bottom.matches(&other.bottom)
     }
 
-    fn background(&self, bounds: Bounds, (x, y): (f64, f64), colour: Rgb) -> bool {
+    fn background(&self, bounds: Bounds, (_, y): (f64, f64), colour: Rgb) -> bool {
         if !is_foreground(self.tint, colour) {
             return true;
         }
-        // The rim curves around the corners. Its colour in the middle
-        // of a menu could instead be an icon or a separator.
+        // Rim colour identifies the straight edge here. Inside the menu it
+        // can also be an icon or a separator, even near a corner.
         let top = y - bounds.y;
         let bottom = bounds.height - top;
         let (distance, rim) = if top < bottom {
@@ -99,10 +99,9 @@ impl Face {
         } else {
             (bottom, &self.bottom)
         };
-        let side = (x - bounds.x).min(bounds.x + bounds.width - x);
         distance < REGION_CELL
             && (!is_foreground(rim.inside, colour)
-                || ((distance < 1.0 || side < REGION_CELL) && !is_foreground(rim.edge, colour)))
+                || (distance <= 1.0 && !is_foreground(rim.edge, colour)))
     }
 }
 
