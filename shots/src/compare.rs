@@ -11,6 +11,7 @@ mod corners;
 mod cover;
 mod families;
 pub(crate) mod geometry;
+mod glass;
 mod ink;
 mod lines;
 pub(crate) mod normalize;
@@ -639,19 +640,28 @@ pub(crate) enum Warning {
     WindowButtons(buttons::Fills),
 }
 
-/// The window the picture comparison reads inside, when the platform's shots
-/// draw one.
-fn window_of(
+/// What the checker measures separately from the picture grid.
+enum Mask {
+    Window(window::Window),
+    Glass(Vec<glass::Menu>),
+}
+
+fn mask_for(
     platform: Platform,
     board: &Side,
     shot: &Side,
     window: Option<&WindowShape>,
-) -> Option<window::Window> {
-    backend::of(platform)
-        .allowances()
-        .window_corners
-        .then(|| window::Window::of(board, shot, window))
-        .flatten()
+    materials: &[Bounds],
+) -> Option<Mask> {
+    match backend::of(platform).allowances().picture_feature? {
+        backend::PictureFeature::Window => {
+            window::Window::of(board, shot, window).map(Mask::Window)
+        }
+        backend::PictureFeature::GlassMenus => {
+            let menus = glass::Menu::matching(board, shot, materials);
+            (!menus.is_empty()).then_some(Mask::Glass(menus))
+        }
+    }
 }
 
 /// Each pair's move and the geometry warnings of the pairs, from what each
@@ -771,18 +781,18 @@ pub(crate) fn since_base(
             &matched.pairs,
         );
         let placement = regions::Measured::of(board, &moves);
-        let window = window_of(platform, board, &matched.side, window);
-        (placement, window)
+        let mask = mask_for(platform, board, &matched.side, window, matched.materials);
+        (placement, mask)
     };
     let (now_at, base_at) = (place(now), place(base));
     fn placed<'a>(
         matched: &'a Matched<'a>,
-        (placement, window): &'a (regions::Measured, Option<window::Window>),
+        (placement, mask): &'a (regions::Measured, Option<Mask>),
     ) -> regions::Placed<'a> {
         regions::Placed {
             shot: &matched.side,
             placement: regions::Placement::Measured(placement),
-            window: window.as_ref(),
+            mask: mask.as_ref(),
         }
     }
     let (now_placed, base_placed) = (placed(now, &now_at), placed(base, &base_at));
@@ -844,15 +854,14 @@ pub(crate) fn warnings(
     found.extend(colour::pairs(platform, board, shot, &outside, &moves));
     found.extend(weight::warnings(platform, board, shot, &outside));
     found.extend(picture_size(board, shot));
-    let window = window_of(platform, board, shot, window);
-    if window.as_ref().is_some_and(window::Window::corners_differ) {
-        found.push(Warning::WindowCorners);
-    }
-    if let Some(fills) = window
-        .as_ref()
-        .and_then(window::Window::button_fills_differ)
-    {
-        found.push(Warning::WindowButtons(fills));
+    let mask = mask_for(platform, board, shot, window, materials);
+    if let Some(Mask::Window(window)) = &mask {
+        if window.corners_differ() {
+            found.push(Warning::WindowCorners);
+        }
+        if let Some(fills) = window.button_fills_differ() {
+            found.push(Warning::WindowButtons(fills));
+        }
     }
     let unshot: Vec<Bounds> = shot.unshot.iter().chain(materials).copied().collect();
     let shot = &Side {
@@ -861,7 +870,7 @@ pub(crate) fn warnings(
     };
     let placement = regions::Measured::of(board, &moves);
     found.extend(
-        regions::regions(board, shot, &placement, window.as_ref())
+        regions::regions(board, shot, &placement, mask.as_ref())
             .into_iter()
             .map(Warning::Region),
     );

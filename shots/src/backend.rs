@@ -64,6 +64,13 @@ pub(crate) enum RowBoard {
     Contents,
 }
 
+/// The part of a picture whose appearance depends on the platform.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PictureFeature {
+    Window,
+    GlassMenus,
+}
+
 /// What the comparison allows a platform's shots.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Allowances {
@@ -84,8 +91,8 @@ pub(crate) struct Allowances {
     /// Whether a title text's box spans the title bar, so that a board's text
     /// box is the line it sits on.
     pub(crate) spanning_title_box: bool,
-    /// Whether the shots draw a window whose corners are compared.
-    pub(crate) window_corners: bool,
+    /// What the checker measures separately from the picture grid.
+    pub(crate) picture_feature: Option<PictureFeature>,
     /// What the platform's shot puts between the texts of a board's run of
     /// texts that it reads as one text: a space where one text of the app
     /// draws what the board draws as several, or where Compose merges texts,
@@ -179,7 +186,7 @@ impl Backend for Mac {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: true,
-            window_corners: true,
+            picture_feature: Some(PictureFeature::Window),
             text_joints: SWIFTUI_JOINTS,
         }
     }
@@ -234,6 +241,7 @@ impl Backend for Ios {
             // app's in SF: they differ by up to half a point for a glyph.
             board_font_advance_points: Some(0.5),
             sheet_omits_cancel: true,
+            picture_feature: Some(PictureFeature::GlassMenus),
             text_joints: SWIFTUI_JOINTS,
             ..Web.allowances()
         }
@@ -282,7 +290,7 @@ impl Backend for Android {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            window_corners: false,
+            picture_feature: None,
             text_joints: &[" "],
         }
     }
@@ -325,7 +333,7 @@ impl Backend for Web {
             board_font_advance_points: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
-            window_corners: false,
+            picture_feature: None,
             text_joints: &[" "],
         }
     }

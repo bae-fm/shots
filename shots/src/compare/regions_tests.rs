@@ -528,7 +528,7 @@ fn new_since_in(
     let placed = |shot| Placed {
         shot,
         placement: Placement::Measured(&IN_PLACE),
-        window: None,
+        mask: None,
     };
     differs_more(
         &board,
@@ -599,7 +599,7 @@ fn content_past_the_end_of_the_base_s_picture_is_new() {
     let placed = |shot| Placed {
         shot,
         placement: Placement::Measured(&IN_PLACE),
-        window: None,
+        mask: None,
     };
     assert!(differs_more(
         &board,
@@ -719,7 +719,7 @@ fn a_difference_where_the_base_s_shot_was_the_system_s_material_is_not_new() {
         let placed = |shot, placement| Placed {
             shot,
             placement: Placement::Measured(placement),
-            window: None,
+            mask: None,
         };
         differs_more(
             &board,

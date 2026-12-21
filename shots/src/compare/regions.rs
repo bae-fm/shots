@@ -4,12 +4,12 @@
 //! cell whose mean difference passes the tolerance is marked, and neighbouring
 //! marked cells merge into rectangles.
 
+use super::Mask;
 use super::colour::{Lab, Rgb, delta_e, pixel};
 use super::components::components;
 use super::geometry::Move;
 use super::ink::hidden;
 use super::normalize::entries_in;
-use super::window::Window;
 use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
 use crate::shots::{Bounds, Picture, Role};
 use serde::{Deserialize, Serialize};
@@ -201,25 +201,26 @@ impl Measured {
 }
 
 /// The pixels of the two pictures at the point `point` of the board's frame,
-/// as (column, row) of each picture: none where the window leaves the point
+/// as (column, row) of each picture: none where the mask leaves the point
 /// out. The shot draws the point where `placement` puts it.
 fn pixels_at(
     board: &Side,
     shot: &Side,
     placement: Placement,
-    window: Option<&Window>,
+    mask: Option<&Mask>,
     point: (f64, f64),
 ) -> Option<[(i64, i64); 2]> {
     let there = placement.shot_point(point);
-    if window.is_some_and(|window| {
-        !window.compares(PictureSide::Board, board, point.0, point.1)
-            || !window.compares(PictureSide::Shot, shot, there.0, there.1)
-    }) {
-        return None;
-    }
     let at =
         |scale: f64, (x, y): (f64, f64)| ((x * scale).floor() as i64, (y * scale).floor() as i64);
-    Some([at(board.scale, point), at(shot.scale, there)])
+    let pixels = [at(board.scale, point), at(shot.scale, there)];
+    if let Some(Mask::Window(window)) = mask
+        && (!window.compares(PictureSide::Board, board, point.0, point.1)
+            || !window.compares(PictureSide::Shot, shot, there.0, there.1))
+    {
+        return None;
+    }
+    Some(pixels)
 }
 
 /// The colours of the two pictures at the pixels `pixels_at` gives, when both
@@ -229,6 +230,23 @@ fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb
         pixel(board.picture, b.0, b.1)?,
         pixel(shot.picture, s.0, s.1)?,
     ))
+}
+
+/// Matching glass counts as equal, so the foreground of a menu
+/// contributes as much to a cell's mean as it would on a solid fill.
+fn glass_at(
+    mask: Option<&Mask>,
+    placement: Placement,
+    point: (f64, f64),
+    colours: (Rgb, Rgb),
+) -> bool {
+    let Some(Mask::Glass(menus)) = mask else {
+        return false;
+    };
+    let there = placement.shot_point(point);
+    menus
+        .iter()
+        .any(|menu| menu.background(point, there, colours))
 }
 
 /// How far each channel of `colour` lies outside the range of that channel
@@ -313,14 +331,15 @@ fn cell_delta(
     placement: Placement,
     x: f64,
     y: f64,
-    window: Option<&Window>,
+    mask: Option<&Mask>,
 ) -> Option<f64> {
     let steps = REGION_CELL as usize;
     let (last_column, last_row) = (
         f64::from(board.picture.width) / board.scale - 1.0,
         f64::from(board.picture.height) / board.scale - 1.0,
     );
-    let rim = |at: f64, last: f64| window.is_some() && (at < 1.0 || at >= last);
+    let rim =
+        |at: f64, last: f64| matches!(mask, Some(Mask::Window(_))) && (at < 1.0 || at >= last);
     let (mut total, mut count) = (0.0, 0_u32);
     let (mut held_total, mut rows, mut columns) = (
         0.0,
@@ -330,13 +349,17 @@ fn cell_delta(
     for (dy, row) in rows.iter_mut().enumerate() {
         for (dx, column) in columns.iter_mut().enumerate() {
             let point = (x + dx as f64 + 0.5, y + dy as f64 + 0.5);
-            let Some(pixels) = pixels_at(board, shot, placement, window, point) else {
+            let Some(pixels) = pixels_at(board, shot, placement, mask, point) else {
                 continue;
             };
             let Some(colours) = colours_of(board, shot, pixels) else {
                 continue;
             };
-            let delta = delta_e(Lab::of(colours.0), Lab::of(colours.1));
+            let delta = if glass_at(mask, placement, point, colours) {
+                0.0
+            } else {
+                delta_e(Lab::of(colours.0), Lab::of(colours.1))
+            };
             let unheld = if delta == 0.0 {
                 0.0
             } else {
@@ -396,11 +419,11 @@ fn apart_within(
 }
 
 /// A shot placed against the board: `placement` says where it draws each
-/// point of the board's frame, and `window` is the window both pictures draw.
+/// point of the board's frame, and `mask` leaves out what the checker measures separately.
 pub(super) struct Placed<'a> {
     pub(super) shot: &'a Side<'a>,
     pub(super) placement: Placement<'a>,
-    pub(super) window: Option<&'a Window>,
+    pub(super) mask: Option<&'a Mask>,
 }
 
 /// A scroll view of both shots: the box each shows its content in.
@@ -440,8 +463,18 @@ impl Placed<'_> {
     /// shot's value lies outside the board's range within one point of the
     /// board's pixel. None where the comparison reads no pixel.
     fn difference(&self, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
-        let [board_pixel, shot_pixel] =
-            pixels_at(board, self.shot, self.placement, self.window, point)?;
+        let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
+        if matches!(self.mask, Some(Mask::Glass(_)))
+            && glass_at(
+                self.mask,
+                self.placement,
+                point,
+                colours_of(board, self.shot, pixels)?,
+            )
+        {
+            return Some([0; 3]);
+        }
+        let [board_pixel, shot_pixel] = pixels;
         apart_within(
             (board.picture, board_pixel, one_point(board)),
             (self.shot.picture, shot_pixel, one_point(self.shot)),
@@ -454,9 +487,9 @@ impl Placed<'_> {
     /// board's frame, where content that moved with its element is, and at
     /// the same place of the picture, where content that did not move is.
     fn change(&self, other: &Placed, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
-        let [_, here] = pixels_at(board, self.shot, self.placement, self.window, point)?;
+        let [_, here] = pixels_at(board, self.shot, self.placement, self.mask, point)?;
         let read = |placement| {
-            let [_, there] = pixels_at(board, other.shot, placement, other.window, point)?;
+            let [_, there] = pixels_at(board, other.shot, placement, other.mask, point)?;
             apart((self.shot.picture, here), (other.shot.picture, there))
         };
         [read(other.placement), read(self.placement)]
@@ -600,7 +633,7 @@ fn moved_by(
     };
     let content = points(board, cells).filter_map(|point| {
         let difference = now.difference(board, point)?;
-        let [_, here] = pixels_at(board, now.shot, now.placement, now.window, point)?;
+        let [_, here] = pixels_at(board, now.shot, now.placement, now.mask, point)?;
         let read = |at: (i64, i64)| {
             let change = apart((now.shot.picture, here), (base.shot.picture, at))?;
             Some((at, change))
@@ -700,7 +733,7 @@ pub(super) fn regions(
     board: &Side,
     shot: &Side,
     placement: &Measured,
-    window: Option<&Window>,
+    mask: Option<&Mask>,
 ) -> Vec<Region> {
     let left_out: Vec<Bounds> = texts(board, |_| (0.0, 0.0))
         .into_iter()
@@ -719,7 +752,7 @@ pub(super) fn regions(
             if left_out.iter().any(|b| meets(*b, x, y)) {
                 continue;
             }
-            *cell = cell_delta(board, shot, Placement::Measured(placement), x, y, window)
+            *cell = cell_delta(board, shot, Placement::Measured(placement), x, y, mask)
                 .filter(|d| *d > DELTA_E_TOLERANCE);
         }
     }
@@ -728,7 +761,7 @@ pub(super) fn regions(
         let placed = Placed {
             shot,
             placement,
-            window,
+            mask,
         };
         residual(board, &placed, cells)
     };

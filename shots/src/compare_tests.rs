@@ -1278,3 +1278,93 @@ fn sizes_that_differ_by_rounding_do_not_warn() {
     // The album-tile scenes differ by 0.34 pt.
     assert_eq!(size_sentence((160.0, 200.0), (160.5, 200.0)), None);
 }
+
+/// The board marks the menu. The app draws the glass itself, so UIKit
+/// supplies no system menu frame. Both pictures have a one-point rim.
+fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)]) -> Vec<Warning> {
+    use ink::tests::{at, painted};
+    let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0));
+    let shapes = [
+        (menu.bounds, [41, 41, 49]),
+        (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
+        (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
+    ];
+    let board = painted(96.0, 80.0, 2.0, &shapes);
+    let shot = painted(96.0, 80.0, 2.0, &[&shapes[..], changes].concat());
+    warnings(
+        platform,
+        &Side {
+            elements: &[menu],
+            picture: &board,
+            scale: 2.0,
+            unshot: &[],
+        },
+        &Side {
+            elements: &[],
+            picture: &shot,
+            scale: 2.0,
+            unshot: &[],
+        },
+        None,
+        &[],
+        &[],
+    )
+}
+
+#[test]
+fn ios_menu_glass_can_reflect_a_button_and_fade_at_a_corner() {
+    use ink::tests::at;
+    let found = menu_warnings(
+        Platform::Ios,
+        &[
+            (at(8.0, 9.0, 80.0, 12.0), [54, 40, 53]),
+            (at(8.0, 71.0, 16.0, 1.0), [41, 41, 49]),
+        ],
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn ios_menu_glass_with_another_tint_warns() {
+    let found = menu_warnings(
+        Platform::Ios,
+        &[(ink::tests::at(8.0, 9.0, 80.0, 62.0), [56, 56, 64])],
+    );
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn ios_menu_glass_without_a_bottom_rim_warns() {
+    let found = menu_warnings(
+        Platform::Ios,
+        &[(ink::tests::at(8.0, 71.0, 80.0, 1.0), [41, 41, 49])],
+    );
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn ios_menu_glass_keeps_an_icon_in_the_picture_comparison() {
+    let found = menu_warnings(
+        Platform::Ios,
+        &[(ink::tests::at(16.0, 12.0, 10.0, 10.0), ink::tests::WHITE)],
+    );
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn ios_menu_glass_keeps_an_icon_the_colour_of_the_rim() {
+    let found = menu_warnings(
+        Platform::Ios,
+        &[(ink::tests::at(32.0, 32.0, 16.0, 16.0), [83, 80, 88])],
+    );
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn an_android_menu_compares_the_colour_under_its_top_edge() {
+    let found = menu_warnings(
+        Platform::Android,
+        &[(ink::tests::at(8.0, 9.0, 80.0, 12.0), [54, 40, 53])],
+    );
+    assert!(!found.is_empty());
+}
