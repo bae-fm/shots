@@ -312,7 +312,7 @@ fn shot_is_cancelless_sheet(shot: &[Element]) -> bool {
 /// Compares the entries left in the two lists, folding a run of the board's
 /// texts joined with one of `joints`. With `reads_selection`, both lists
 /// state their fields' text selections. An
-/// element that a window the board lists hides on its side
+/// element that a window hides on its side
 /// ([`cover::under_window`]) is neither missing nor extra: its picture does
 /// not show it.
 fn compare_kept(
@@ -363,7 +363,7 @@ fn compare_kept(
             return true;
         };
         crate::log::note(format_args!(
-            "{:?} “{}” of the {side:?} side is not reported: the board's window at element \
+            "{:?} “{}” of the {side:?} side is not reported: the window at element \
              {window} hides it",
             entry.kind, entry.words
         ));

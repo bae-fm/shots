@@ -1602,3 +1602,24 @@ fn gpui_capture_keeps_the_top_menu_visible_above_a_dialog() {
         ["Shot is missing the button “Open”"]
     );
 }
+
+#[test]
+fn gpui_capture_reports_an_extra_menu_item_when_the_shot_lacks_the_dialog_below() {
+    let mut menu = element(Role::Other, None, None);
+    menu.native = "menu".to_owned();
+    let board = [dialog(), menu.clone()];
+    let shot = [
+        button("Behind"),
+        menu,
+        element(Role::Button, Some("Open"), Some(1)),
+    ];
+    let compared = compare(Platform::Gpui, &board, &shot, Slots::NONE, false);
+    assert_eq!(
+        compared
+            .findings
+            .iter()
+            .map(Finding::sentence)
+            .collect::<Vec<_>>(),
+        ["Shot has the button “Open”, which the board does not"]
+    );
+}

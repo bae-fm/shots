@@ -136,8 +136,9 @@ pub(super) fn descends_from(list: &[Element], index: usize, parent: usize) -> bo
     chain(list, list[index].parent).contains(&parent)
 }
 
-/// Whether a window of <board>'s list hides <entry> of <list>, one side's
-/// list, so that its picture cannot show the element: the board lists a tree
+/// GPUI reports overlays in paint order on each side. Other platforms
+/// use the board's windows to decide what the picture can show.
+/// The board lists a tree
 /// whose root's role hides the page under the window's box
 /// (`Reading::hiding_role`), the window's box holds the middle of the entry's
 /// box, and the entry lies outside the window. On the board, an entry lies
@@ -157,16 +158,11 @@ pub(crate) fn under_window(
     let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
     if reading.window_order == WindowOrder::AfterPage {
-        // GPUI lists the overlay roots in paint order on both sides. A
-        // dialog underneath a menu cannot hide a missing menu command.
-        let overlays = |elements: &[Element], index: usize| {
-            elements[index].parent.is_none() && (reading.hiding_role)(&elements[index].native)
-        };
-        let layer = (0..=entry.index).filter(|&i| overlays(list, i)).count();
-        return (0..board.len())
-            .filter(|&i| overlays(board, i))
-            .skip(layer)
-            .find(|&i| at.middle_within(board[i].bounds));
+        return (entry.index + 1..list.len()).find(|&i| {
+            list[i].parent.is_none()
+                && (reading.hiding_role)(&list[i].native)
+                && at.middle_within(list[i].bounds)
+        });
     }
     let outside = |window: usize| match side {
         PictureSide::Board => root(list, entry.index) != window,
