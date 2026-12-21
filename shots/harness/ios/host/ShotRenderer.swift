@@ -192,14 +192,19 @@ enum ShotRenderer {
     ) throws {
         guard shown.tall else { return }
         var drawn = false
-        let picture = UIGraphicsImageRenderer(size: shown.frame.size)
-            .image {
-                context in
-                drawn = shown.window.drawHierarchy(
-                    in: shown.window.bounds,
-                    afterScreenUpdates: true
-                )
-            }
+        let format = UIGraphicsImageRendererFormat()
+        format.preferredRange = .standard
+        let picture = UIGraphicsImageRenderer(
+            size: shown.frame.size,
+            format: format
+        )
+        .image {
+            context in
+            drawn = shown.window.drawHierarchy(
+                in: shown.window.bounds,
+                afterScreenUpdates: true
+            )
+        }
         guard drawn else { throw ShotError.incompleteDraw(id) }
         guard let data = picture.pngData() else {
             throw ShotError.pngEncodingFailed(id)
