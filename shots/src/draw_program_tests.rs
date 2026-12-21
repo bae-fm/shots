@@ -128,3 +128,46 @@ fn a_part_two_screens_of_the_group_mount_is_prepared_from_read_only_files() {
         );
     }
 }
+
+/// Every file under <folder>, by its path in the folder, with its contents.
+fn files(folder: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(root: &Path, folder: &Path, found: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, found);
+            } else {
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                found.insert(relative, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut found = std::collections::BTreeMap::new();
+    walk(folder, folder, &mut found);
+    found
+}
+
+#[test]
+fn two_groups_prepared_by_one_run_have_the_files_that_two_runs_give() {
+    let root = repo();
+    let design_system = root.path().join("built");
+    system("tokens", "css", "js").write(&design_system).unwrap();
+    let alone = [
+        prepared(root.path(), &["mac.a.b"]),
+        prepared(root.path(), &["mac.c.d"]),
+    ];
+    let together = tempfile::tempdir().unwrap();
+    let groups = [
+        Group {
+            names: vec!["mac.a.b".to_string()],
+            into: together.path().join("first"),
+        },
+        Group {
+            names: vec!["mac.c.d".to_string()],
+            into: together.path().join("second"),
+        },
+    ];
+    prepare_groups(root.path(), &design_system, &groups).unwrap();
+    assert_eq!(files(&groups[0].into), files(alone[0].path()));
+    assert_eq!(files(&groups[1].into), files(alone[1].path()));
+}

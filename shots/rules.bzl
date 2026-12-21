@@ -77,19 +77,64 @@ _Drawings = provider(fields = {
     "names": "The scenes the folder contains.",
 })
 
-def _draw_impl(ctx):
-    design_system = ctx.file.design_system
-    prepared = ctx.actions.declare_directory(ctx.label.name + ".inputs")
+_Prepared = provider(fields = {
+    "folders": "The folder of each group, by the name of the group's shots_draw target.",
+})
+
+def _prepare_impl(ctx):
+    folders = {}
+    groups = []
+    for group, names in ctx.attr.groups.items():
+        folder = ctx.actions.declare_directory(group + ".inputs")
+        folders[group] = folder
+        groups.append({"names": names, "into": folder.path})
+    params = ctx.actions.declare_file(ctx.label.name + ".groups.json")
+    ctx.actions.write(params, json.encode(groups))
     ctx.actions.run(
         executable = ctx.executable._draw,
-        arguments = ["prepare", "--root", ".", "--design-system", design_system.path] +
-                    _names(ctx.attr.names) + ["--into", prepared.path],
-        inputs = ctx.files.inputs + [design_system],
-        outputs = [prepared],
+        arguments = ["prepare-groups", "--root", ".", "--design-system", ctx.file.design_system.path, "--groups", params.path],
+        inputs = ctx.files.inputs + [ctx.file.design_system, params],
+        outputs = folders.values(),
         exec_group = _MAC,
         mnemonic = "ShotsPrepare",
         progress_message = "Gathering what the boards of %{label} are drawn from",
     )
+    return [DefaultInfo(files = depset(folders.values())), _Prepared(folders = folders)]
+
+shots_prepare = rule(
+    implementation = _prepare_impl,
+    doc = """The folder each group of scenes is drawn from, written by one step.
+
+    A group's folder, `<group>.inputs`, has what the pictures of the group's
+    scenes depend on, so an edit elsewhere in the design leaves the folder,
+    and the group's cached pictures, as they were. A `shots_draw` target
+    named like the group takes its folder from this target.""",
+    attrs = {
+        "design_system": attr.label(allow_single_file = True, mandatory = True),
+        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
+        "groups": attr.string_list_dict(mandatory = True, doc = "The scenes of each group, by the name of the group's shots_draw target."),
+        "_draw": _program("shots-draw"),
+    },
+    exec_groups = _EXEC_GROUPS,
+)
+
+def _draw_impl(ctx):
+    if ctx.attr.prepared:
+        prepared = ctx.attr.prepared[_Prepared].folders[ctx.label.name]
+    else:
+        if not ctx.file.design_system:
+            fail("%s needs `prepared`, or `design_system` and `inputs` to gather its own folder" % ctx.label)
+        prepared = ctx.actions.declare_directory(ctx.label.name + ".inputs")
+        ctx.actions.run(
+            executable = ctx.executable._draw,
+            arguments = ["prepare", "--root", ".", "--design-system", ctx.file.design_system.path] +
+                        _names(ctx.attr.names) + ["--into", prepared.path],
+            inputs = ctx.files.inputs + [ctx.file.design_system],
+            outputs = [prepared],
+            exec_group = _MAC,
+            mnemonic = "ShotsPrepare",
+            progress_message = "Gathering what the boards of %{label} are drawn from",
+        )
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run(
         executable = ctx.executable._draw,
@@ -107,8 +152,9 @@ _shots_draw = rule(
     implementation = _draw_impl,
     doc = "The rule of `shots_draw`, which gives its drawing action its cores.",
     attrs = {
-        "design_system": attr.label(allow_single_file = True, mandatory = True),
-        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
+        "design_system": attr.label(allow_single_file = True, doc = "The built design system, for a target without `prepared`."),
+        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots, for a target without `prepared`."),
+        "prepared": attr.label(providers = [_Prepared], doc = "The shots_prepare target whose folder for this target's group the drawing reads. Without it, the target gathers its own folder."),
         "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
         "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
@@ -122,12 +168,14 @@ def shots_draw(name, **kwargs):
 
     A step first copies what the pictures depend on into a folder, so an edit
     elsewhere in the design leaves the drawing's inputs, and its cached
-    pictures, as they were. The drawing action asks its worker for
+    pictures, as they were. With `prepared`, a `shots_prepare` target writes
+    the folders of many groups in one step; without it, the target writes its
+    own. The drawing action asks its worker for
     `_DRAWING_CORES` cores.
 
     Args:
       name: The target's name.
-      **kwargs: The attributes of the rule: `design_system`, `inputs`, `names`, `scale` and `volume`.
+      **kwargs: The attributes of the rule: `design_system`, `inputs`, `names`, `prepared`, `scale` and `volume`.
     """
     _shots_draw(
         name = name,

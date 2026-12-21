@@ -12,6 +12,10 @@
 //!   design system. The step reads every design file of the repo, and a draw
 //!   reads only its folder, so an edit to one board changes the folder of its
 //!   group alone and Bazel draws that group alone again.
+//! - `prepare-groups` does the same for several groups in one run, which
+//!   reads the repo's design files once and writes one folder for each
+//!   group; the folders have the contents that one `prepare` run for each
+//!   group gives.
 //! - `draw` draws the boards of a prepared folder at one scale, each picture
 //!   with its element list and hash (verify.rs `Boards::Drawn` reads them).
 //!
@@ -62,6 +66,17 @@ enum Step {
         #[arg(long)]
         into: PathBuf,
     },
+    /// Copy what the pictures of each group of scenes depend on, as `prepare`
+    /// does for one group, into the group's own folder. --groups is a JSON
+    /// file: a list of {"names": [scene, ...], "into": folder}.
+    PrepareGroups {
+        #[arg(long)]
+        root: PathBuf,
+        #[arg(long)]
+        design_system: PathBuf,
+        #[arg(long)]
+        groups: PathBuf,
+    },
     /// Draw the boards of the named scenes from the folder `prepare` wrote,
     /// at --scale pixels per point, into the folder --into.
     Draw {
@@ -94,6 +109,11 @@ pub fn main(args: &[String]) -> bool {
             names,
             into,
         } => prepare(&root, &design_system, &names, &into),
+        Step::PrepareGroups {
+            root,
+            design_system,
+            groups,
+        } => read_groups(&groups).and_then(|groups| prepare_groups(&root, &design_system, &groups)),
         Step::Draw {
             root,
             volume,
@@ -151,9 +171,56 @@ fn copy(root: &Path, into: &Path, relative: &str, optional: bool) -> Result<(), 
         .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))
 }
 
+/// A group of scenes and the folder to prepare for it.
+#[derive(serde::Deserialize)]
+pub(crate) struct Group {
+    pub(crate) names: Vec<String>,
+    pub(crate) into: PathBuf,
+}
+
+fn read_groups(file: &Path) -> Result<Vec<Group>, String> {
+    let text = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    serde_json::from_slice(&text)
+        .map_err(|e| format!("{} does not list groups: {e}", file.display()))
+}
+
 fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> Result<(), String> {
-    let (_, names) = parse_names(root, names)?;
+    let group = Group {
+        names: names.to_vec(),
+        into: into.to_path_buf(),
+    };
+    prepare_groups(root, design_system, std::slice::from_ref(&group))
+}
+
+/// Prepares each of <groups> from the repo at <root>. The settings, the
+/// previews, the canvas and the design system are read once.
+fn prepare_groups(root: &Path, design_system: &Path, groups: &[Group]) -> Result<(), String> {
     let previews = Previews::of(root)?;
+    let canvas_path = root.join(boards::CANVAS);
+    let canvas: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&canvas_path)
+            .map_err(|e| format!("cannot read {}: {e}", canvas_path.display()))?,
+    )
+    .map_err(|e| format!("{} is not valid canvas.json: {e}", canvas_path.display()))?;
+    let Some(all_frames) = canvas["boards"].as_object() else {
+        return Err(format!("{} lists no boards", canvas_path.display()));
+    };
+    let design = DesignSystem::read(design_system, None)?;
+    for group in groups {
+        prepare_group(root, &previews, &canvas, all_frames, &design, group)?;
+    }
+    Ok(())
+}
+
+fn prepare_group(
+    root: &Path,
+    previews: &Previews,
+    canvas: &serde_json::Value,
+    all_frames: &serde_json::Map<String, serde_json::Value>,
+    design: &DesignSystem,
+    Group { names, into }: &Group,
+) -> Result<(), String> {
+    let (_, names) = parse_names(root, names)?;
     // A repo with no settings draws with the defaults, and one with no
     // runtime record with the newest runtime copy (runtime.rs), so the
     // folder lacks them as the repo does.
@@ -173,7 +240,7 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
             }
             Name::Component(component) => {
                 files.insert(boards::preview::preview_path(
-                    &component.component(&previews),
+                    &component.component(previews),
                 ));
             }
         }
@@ -183,15 +250,6 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
     }
     // The canvas's design system and the frames of the group's screens: the
     // frames of other boards change no picture of the group.
-    let canvas_path = root.join(boards::CANVAS);
-    let canvas: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(&canvas_path)
-            .map_err(|e| format!("cannot read {}: {e}", canvas_path.display()))?,
-    )
-    .map_err(|e| format!("{} is not valid canvas.json: {e}", canvas_path.display()))?;
-    let Some(all_frames) = canvas["boards"].as_object() else {
-        return Err(format!("{} lists no boards", canvas_path.display()));
-    };
     let frames: serde_json::Map<String, serde_json::Value> = all_frames
         .iter()
         .filter(|(file, _)| {
@@ -211,7 +269,7 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
     }
     std::fs::write(&canvas_into, reduced.to_string())
         .map_err(|e| format!("cannot write {}: {e}", canvas_into.display()))?;
-    DesignSystem::read(design_system, None)?.write(&into.join(DESIGN_SYSTEM))
+    design.write(&into.join(DESIGN_SYSTEM))
 }
 
 fn draw(
