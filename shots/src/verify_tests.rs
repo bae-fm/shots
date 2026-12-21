@@ -495,6 +495,7 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
             pairs: Vec::new(),
             findings: vec![finding],
             warnings: Vec::new(),
+            unread_glass: Vec::new(),
         },
         against,
         failing: Default::default(),
@@ -837,9 +838,14 @@ type Screen<'a> = (Picture, &'a [(u32, u32)]);
 
 /// A board with nothing on it.
 fn blank() -> Screen<'static> {
-    static BLANK: std::sync::LazyLock<Picture> =
-        std::sync::LazyLock::new(|| blocks_picture(&[]));
-    (Picture { pixels: BLANK.pixels.clone(), ..*BLANK }, &[])
+    static BLANK: std::sync::LazyLock<Picture> = std::sync::LazyLock::new(|| blocks_picture(&[]));
+    (
+        Picture {
+            pixels: BLANK.pixels.clone(),
+            ..*BLANK
+        },
+        &[],
+    )
 }
 
 /// The pair of the board <board>, whose hash is <hash>, and a shot of <shot>,

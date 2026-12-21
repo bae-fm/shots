@@ -4,9 +4,36 @@
 //! without comparing the colours the glass picks up from behind it.
 
 use super::colour::{Lab, Rgb, delta_e, is_foreground};
-use super::ink::{Inked, inked};
-use super::{DELTA_E_TOLERANCE, REGION_CELL, Side};
+use super::ink::{Inked, Unmeasured, inked};
+use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side};
 use crate::shots::{Bounds, Cover};
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct UnreadGlass {
+    picture: PictureSide,
+    sample: Bounds,
+    reason: Unmeasured,
+}
+
+impl UnreadGlass {
+    pub(crate) fn sentence(&self) -> String {
+        let picture = match self.picture {
+            PictureSide::Board => "board",
+            PictureSide::Shot => "shot",
+        };
+        let Bounds {
+            x,
+            y,
+            width,
+            height,
+        } = self.sample;
+        format!(
+            "The checker compared the glass menu as a picture because the {width:.1} by \
+             {height:.1} pt {picture} sample at ({x:.1}, {y:.1}) {}.",
+            self.reason
+        )
+    }
+}
 
 pub(super) struct Menu {
     bounds: Bounds,
@@ -15,7 +42,12 @@ pub(super) struct Menu {
 }
 
 impl Menu {
-    pub(super) fn matching(board: &Side, shot: &Side, system: &[Bounds]) -> Vec<Self> {
+    pub(super) fn matching(
+        board: &Side,
+        shot: &Side,
+        system: &[Bounds],
+        unread: &mut Vec<UnreadGlass>,
+    ) -> Vec<Self> {
         let pictures = std::cell::LazyCell::new(|| {
             let (board, shot) = inked(board, shot);
             (
@@ -30,13 +62,20 @@ impl Menu {
             .map(|e| e.bounds)
             .filter(|bounds| !system.iter().any(|area| bounds.middle_within(*area)))
             .filter_map(|bounds| {
-                let board = Face::read(&pictures.0, bounds)?;
-                let shot = Face::read(&pictures.1, bounds)?;
-                board.matches(&shot).then_some(Self {
-                    bounds,
-                    board,
-                    shot,
-                })
+                let pair = Face::read(&pictures.0, bounds, PictureSide::Board).and_then(|board| {
+                    Face::read(&pictures.1, bounds, PictureSide::Shot).map(|shot| (board, shot))
+                });
+                match pair {
+                    Ok((board, shot)) => board.matches(&shot).then_some(Self {
+                        bounds,
+                        board,
+                        shot,
+                    }),
+                    Err(sample) => {
+                        unread.push(sample);
+                        None
+                    }
+                }
             })
             .collect()
     }
@@ -63,7 +102,7 @@ struct Face {
 }
 
 impl Face {
-    fn read(side: &Inked, bounds: Bounds) -> Option<Self> {
+    fn read(side: &Inked, bounds: Bounds, picture: PictureSide) -> Result<Self, UnreadGlass> {
         // The straight middle of each edge carries the highlight. At
         // the corners iOS fades it into the page. Compare the highlight
         // against the local glass, a few points in from the edge.
@@ -73,14 +112,21 @@ impl Face {
             width: bounds.width / 2.0,
             height: 1.0,
         };
-        let rim = |y, inset| {
-            Some(Rim {
-                edge: median(side, strip(y))?,
-                inside: median(side, strip(y + inset))?,
+        let sample = |sample| {
+            median(side, sample).map_err(|reason| UnreadGlass {
+                picture,
+                sample,
+                reason,
             })
         };
-        Some(Self {
-            tint: median(side, bounds)?,
+        let rim = |y, inset| -> Result<Rim, UnreadGlass> {
+            Ok(Rim {
+                edge: sample(strip(y))?,
+                inside: sample(strip(y + inset))?,
+            })
+        };
+        Ok(Self {
+            tint: sample(bounds)?,
             top: rim(bounds.y, 3.0)?,
             bottom: rim(bounds.y + bounds.height - 1.0, -3.0)?,
         })
@@ -130,19 +176,15 @@ impl Rim {
 
 /// The median of each channel keeps a reflection or a line of text
 /// covering less than half the area from deciding the colour.
-fn median(side: &Inked, bounds: Bounds) -> Option<Lab> {
-    // Without a visible sample we cannot establish that the glass
-    // matches, so the picture comparison keeps the menu.
-    let Ok(colours) = side.shown(bounds) else {
-        return None;
-    };
+fn median(side: &Inked, bounds: Bounds) -> Result<Lab, Unmeasured> {
+    let colours = side.shown(bounds)?;
     let mut channels = std::array::from_fn(|_| Vec::with_capacity(colours.len()));
     for rgb in colours {
         for (channel, value) in channels.iter_mut().zip(rgb) {
             channel.push(value);
         }
     }
-    Some(Lab::of(channels.map(|mut values| {
+    Ok(Lab::of(channels.map(|mut values| {
         let middle = values.len() / 2;
         *values.select_nth_unstable(middle).1
     })))

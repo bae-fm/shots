@@ -39,6 +39,7 @@ fn checked(name: &str, findings: Vec<Finding>, warnings: Vec<Warning>) -> Checke
             pairs: Vec::new(),
             findings,
             warnings,
+            unread_glass: Vec::new(),
         },
         against: None,
         failing: Default::default(),

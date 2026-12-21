@@ -76,6 +76,7 @@ fn outcome(dir: &Path, words: &str) -> Outcome {
             pairs: vec![(2, 2)],
             findings,
             warnings,
+            unread_glass: Vec::new(),
         },
         against: Some(crate::before::Against::New),
         failing: Default::default(),

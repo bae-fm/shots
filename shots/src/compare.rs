@@ -26,6 +26,7 @@ use crate::names::Platform;
 use crate::shots::{Bounds, Element, Picture, Role, Size, WindowShape};
 use align::Step;
 use colour::{Rgb, hex};
+pub(crate) use glass::UnreadGlass;
 use normalize::{Entry, entries_in, fold_merged};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -664,13 +665,14 @@ fn mask_for(
     shot: &Side,
     window: Option<&WindowShape>,
     materials: &[Bounds],
+    unread_glass: &mut Vec<UnreadGlass>,
 ) -> Option<Mask> {
     match backend::of(platform).allowances().picture_feature? {
         backend::PictureFeature::Window => {
             window::Window::of(board, shot, window).map(Mask::Window)
         }
         backend::PictureFeature::GlassMenus => {
-            let menus = glass::Menu::matching(board, shot, materials);
+            let menus = glass::Menu::matching(board, shot, materials, unread_glass);
             (!menus.is_empty()).then_some(Mask::Glass(menus))
         }
     }
@@ -793,7 +795,16 @@ pub(crate) fn since_base(
             &matched.pairs,
         );
         let placement = regions::Measured::of(board, &moves);
-        let mask = mask_for(platform, board, &matched.side, window, matched.materials);
+        // The scene report describes the current comparison. This pass
+        // measures masks to attribute its existing warnings to the base.
+        let mask = mask_for(
+            platform,
+            board,
+            &matched.side,
+            window,
+            matched.materials,
+            &mut Vec::new(),
+        );
         (placement, mask)
     };
     let (now_at, base_at) = (place(now), place(base));
@@ -834,7 +845,12 @@ pub(crate) fn since_base(
     since
 }
 
-/// The warnings for the matched `pairs` of two sides.
+pub(crate) struct Warnings {
+    pub(crate) differences: Vec<Warning>,
+    pub(crate) unread_glass: Vec<UnreadGlass>,
+}
+
+/// The warnings for the matched elements of two sides.
 pub(crate) fn warnings(
     platform: Platform,
     board: &Side,
@@ -842,7 +858,7 @@ pub(crate) fn warnings(
     window: Option<&WindowShape>,
     materials: &[Bounds],
     compared: &Comparison,
-) -> Vec<Warning> {
+) -> Warnings {
     let pairs = &compared.pairs;
     let (moves, mut found) = geometry_of(platform, board, shot, materials, pairs);
     found.extend(geometry::fonts(
@@ -867,7 +883,8 @@ pub(crate) fn warnings(
     found.extend(colour::pairs(platform, board, shot, &outside, &moves));
     found.extend(weight::warnings(platform, board, shot, &outside));
     found.extend(picture_size(board, shot));
-    let mask = mask_for(platform, board, shot, window, materials);
+    let mut unread_glass = Vec::new();
+    let mask = mask_for(platform, board, shot, window, materials, &mut unread_glass);
     if let Some(Mask::Window(window)) = &mask {
         if window.corners_differ() {
             found.push(Warning::WindowCorners);
@@ -883,11 +900,20 @@ pub(crate) fn warnings(
     };
     let placement = regions::Measured::of(board, &moves);
     found.extend(
-        regions::regions(board, shot, &compared.text_indices, &placement, mask.as_ref())
-            .into_iter()
-            .map(Warning::Region),
+        regions::regions(
+            board,
+            shot,
+            &compared.text_indices,
+            &placement,
+            mask.as_ref(),
+        )
+        .into_iter()
+        .map(Warning::Region),
     );
-    found
+    Warnings {
+        differences: found,
+        unread_glass,
+    }
 }
 
 /// The aspects in which a matched pair differs. A field's focus differs where

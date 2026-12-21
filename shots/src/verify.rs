@@ -290,6 +290,8 @@ pub(crate) struct Analysis {
     pub(crate) pairs: Vec<(usize, usize)>,
     pub(crate) findings: Vec<Finding>,
     pub(crate) warnings: Vec<Warning>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unread_glass: Vec<compare::UnreadGlass>,
 }
 
 impl Analysis {
@@ -430,6 +432,9 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &shot.list.materials,
         &result,
     );
+    for note in &warnings.unread_glass {
+        crate::log::note(format_args!("{name} — {}", note.sentence()));
+    }
     Analysis {
         pairs: result
             .pairs
@@ -438,7 +443,8 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
             .collect(),
         seen: Seen::of(&result.board, &result.shot),
         findings: result.findings,
-        warnings,
+        warnings: warnings.differences,
+        unread_glass: warnings.unread_glass,
     }
 }
 

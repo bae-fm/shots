@@ -398,9 +398,7 @@ fn apart_within(
 ) -> [u8; 3] {
     let first_outside = outside_neighbourhood(second, there, second_reach, a);
     let second_outside = outside_neighbourhood(first, at, first_reach, b);
-    std::array::from_fn(|channel| {
-        first_outside[channel].max(second_outside[channel])
-    })
+    std::array::from_fn(|channel| first_outside[channel].max(second_outside[channel]))
 }
 
 /// A shot placed against the board: `placement` says where it draws each
@@ -726,7 +724,14 @@ pub(super) fn regions(
         .chain(shot_text.iter().flat_map(|&index| {
             let bounds = shot.elements[index].bounds;
             let (dx, dy) = placement.of_shot(index);
-            [bounds, Bounds { x: bounds.x - dx, y: bounds.y - dy, ..bounds }]
+            [
+                bounds,
+                Bounds {
+                    x: bounds.x - dx,
+                    y: bounds.y - dy,
+                    ..bounds
+                },
+            ]
         }))
         .chain(hidden(board))
         .chain(hidden(shot))

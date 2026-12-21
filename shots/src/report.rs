@@ -183,6 +183,14 @@ fn checked_row(pair: &Checked) -> String {
             pair.plain_warnings().map(Warning::sentence).collect(),
             "warnings",
         ),
+        (
+            pair.analysis
+                .unread_glass
+                .iter()
+                .map(compare::UnreadGlass::sentence)
+                .collect(),
+            "notes",
+        ),
     ] {
         if !items.is_empty() {
             put!(html, "<ul class=\"{class}\">");

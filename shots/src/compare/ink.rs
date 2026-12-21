@@ -135,7 +135,7 @@ pub(crate) fn hidden<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + '
 }
 
 /// Why the ink measure could not read an area of a picture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Unmeasured {
     /// The area covers no pixel of the picture: it lies outside the picture,
     /// or has no size.

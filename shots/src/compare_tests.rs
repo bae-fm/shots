@@ -343,17 +343,11 @@ fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) 
         unshot: &[],
     };
     let found = compare_sides(Platform::Android, &board, &shot, &[], false);
-    warnings(
-        Platform::Mac,
-        &board,
-        &shot,
-        None,
-        &[],
-        &found,
-    )
-    .iter()
-    .map(Warning::sentence)
-    .collect()
+    warnings(Platform::Mac, &board, &shot, None, &[], &found)
+        .differences
+        .iter()
+        .map(Warning::sentence)
+        .collect()
 }
 
 /// The sentences of the warnings of four buttons in a column, each drawing
@@ -1303,7 +1297,7 @@ fn sizes_that_differ_by_rounding_do_not_warn() {
 /// The board marks the menu. The app draws the glass itself, so UIKit
 /// supplies no system menu frame. Both pictures have a one-point rim.
 fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds]) -> Vec<Warning> {
-    menu_warnings_with_materials(platform, &[], changes, unshot, &[])
+    menu_warnings_with_materials(platform, &[], changes, unshot, &[]).differences
 }
 
 fn menu_warnings_with_materials(
@@ -1312,7 +1306,7 @@ fn menu_warnings_with_materials(
     shot_changes: &[(Bounds, Rgb)],
     unshot: &[Bounds],
     materials: &[Bounds],
-) -> Vec<Warning> {
+) -> Warnings {
     use ink::tests::{at, painted};
     use std::sync::LazyLock;
     static MENU: LazyLock<Element> =
@@ -1357,8 +1351,13 @@ fn ios_menu_glass_keeps_a_missing_corner_icon_the_colour_of_the_rim() {
         &[],
         &[],
         &[],
+    )
+    .differences;
+    assert!(
+        found
+            .iter()
+            .any(|warning| matches!(warning, Warning::Region(_)))
     );
-    assert!(found.iter().any(|warning| matches!(warning, Warning::Region(_))));
 }
 
 #[test]
@@ -1368,11 +1367,32 @@ fn ios_menu_glass_reads_the_rim_outside_overlapping_system_material() {
     let found = menu_warnings_with_materials(
         Platform::Ios,
         &[],
-        &[(material, [0, 0, 0]), (at(8.0, 9.0, 80.0, 12.0), [54, 40, 53])],
+        &[
+            (material, [0, 0, 0]),
+            (at(8.0, 9.0, 80.0, 12.0), [54, 40, 53]),
+        ],
         &[],
         &[material],
-    );
+    )
+    .differences;
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn ios_menu_glass_reports_why_a_rim_sample_is_unreadable() {
+    let rim = ink::tests::at(28.0, 8.0, 40.0, 1.0);
+    let found = menu_warnings_with_materials(Platform::Ios, &[], &[], &[], &[rim]);
+    assert_eq!(
+        found
+            .unread_glass
+            .iter()
+            .map(UnreadGlass::sentence)
+            .collect::<Vec<_>>(),
+        [
+            "The checker compared the glass menu as a picture because the 40.0 by 1.0 pt board sample at (28.0, 8.0) has every pixel hidden."
+        ],
+    );
+    assert!(found.differences.is_empty(), "{:?}", found.differences);
 }
 
 #[test]
