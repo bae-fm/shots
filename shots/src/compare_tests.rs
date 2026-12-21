@@ -1,6 +1,7 @@
 use super::*;
 use crate::compare::normalize::tests::element;
 use crate::shots::{Picture, Role, Size};
+use std::sync::LazyLock;
 
 const FRAME: Size = Size {
     width: 1000.0,
@@ -1294,39 +1295,34 @@ fn sizes_that_differ_by_rounding_do_not_warn() {
     assert_eq!(size_sentence((160.0, 200.0), (160.5, 200.0)), None);
 }
 
-/// The board marks the menu. The app draws the glass itself, so UIKit
-/// supplies no system menu frame. Both pictures have a one-point rim.
-fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds]) -> Vec<Warning> {
-    menu_warnings_with_materials(platform, &[], changes, unshot, &[]).differences
+static MENU: LazyLock<Element> =
+    LazyLock::new(|| placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0)));
+static MENU_BOARD: LazyLock<Picture> = LazyLock::new(|| menu_picture(&[]));
+
+fn menu_picture(changes: &[(Bounds, Rgb)]) -> Picture {
+    use ink::tests::{at, painted};
+    let shapes = [
+        (MENU.bounds, [41, 41, 49]),
+        (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
+        (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
+    ];
+    painted(96.0, 80.0, 2.0, &[&shapes[..], changes].concat())
 }
 
+fn menu_warnings(platform: Platform, changes: &[(Bounds, Rgb)], unshot: &[Bounds]) -> Vec<Warning> {
+    menu_warnings_with_materials(platform, &MENU_BOARD, changes, unshot, &[]).differences
+}
+
+/// The board marks the menu. The app draws the glass itself, so UIKit
+/// supplies no system menu frame. Both pictures have a one-point rim.
 fn menu_warnings_with_materials(
     platform: Platform,
-    board_changes: &[(Bounds, Rgb)],
+    board_picture: &Picture,
     shot_changes: &[(Bounds, Rgb)],
     unshot: &[Bounds],
     materials: &[Bounds],
 ) -> Warnings {
-    use ink::tests::{at, painted};
-    use std::sync::LazyLock;
-    static MENU: LazyLock<Element> =
-        LazyLock::new(|| placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 64.0)));
-    static SHAPES: LazyLock<[(Bounds, Rgb); 3]> = LazyLock::new(|| {
-        [
-            (MENU.bounds, [41, 41, 49]),
-            (at(8.0, 8.0, 80.0, 1.0), [83, 80, 88]),
-            (at(8.0, 71.0, 80.0, 1.0), [79, 79, 85]),
-        ]
-    });
-    static BOARD: LazyLock<Picture> = LazyLock::new(|| painted(96.0, 80.0, 2.0, &SHAPES[..]));
-    let altered_board;
-    let board_picture = if board_changes.is_empty() {
-        &*BOARD
-    } else {
-        altered_board = painted(96.0, 80.0, 2.0, &[&SHAPES[..], board_changes].concat());
-        &altered_board
-    };
-    let shot = painted(96.0, 80.0, 2.0, &[&SHAPES[..], shot_changes].concat());
+    let shot = menu_picture(shot_changes);
     let board = Side {
         elements: std::slice::from_ref(&*MENU),
         picture: board_picture,
@@ -1345,14 +1341,8 @@ fn menu_warnings_with_materials(
 
 #[test]
 fn ios_menu_glass_keeps_a_missing_corner_icon_the_colour_of_the_rim() {
-    let found = menu_warnings_with_materials(
-        Platform::Ios,
-        &[(ink::tests::at(10.0, 10.0, 14.0, 14.0), [83, 80, 88])],
-        &[],
-        &[],
-        &[],
-    )
-    .differences;
+    let board = menu_picture(&[(ink::tests::at(10.0, 10.0, 14.0, 14.0), [83, 80, 88])]);
+    let found = menu_warnings_with_materials(Platform::Ios, &board, &[], &[], &[]).differences;
     assert!(
         found
             .iter()
@@ -1366,7 +1356,7 @@ fn ios_menu_glass_reads_the_rim_outside_overlapping_system_material() {
     let material = at(36.0, 7.0, 24.0, 2.0);
     let found = menu_warnings_with_materials(
         Platform::Ios,
-        &[],
+        &MENU_BOARD,
         &[
             (material, [0, 0, 0]),
             (at(8.0, 9.0, 80.0, 12.0), [54, 40, 53]),
@@ -1381,7 +1371,7 @@ fn ios_menu_glass_reads_the_rim_outside_overlapping_system_material() {
 #[test]
 fn ios_menu_glass_reports_why_a_rim_sample_is_unreadable() {
     let rim = ink::tests::at(28.0, 8.0, 40.0, 1.0);
-    let found = menu_warnings_with_materials(Platform::Ios, &[], &[], &[], &[rim]);
+    let found = menu_warnings_with_materials(Platform::Ios, &MENU_BOARD, &[], &[], &[rim]);
     assert_eq!(
         found
             .unread_glass

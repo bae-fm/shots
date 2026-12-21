@@ -819,9 +819,7 @@ fn the_comparison_keeps_elements_with_area_inside_their_picture() {
     // The board is shorter. Links still shows at the foot of the shot.
     let mut board = cells_list(&[]);
     board.size.height = 60.0;
-    let mut picture = blank().0;
-    picture.height = 60;
-    picture.pixels.truncate(64 * 60 * 4);
+    let picture = blank_picture(60);
     let result = analyze(&name("android.library.person"), &board, &picture, &shot);
     assert_eq!(
         result
@@ -838,14 +836,15 @@ type Screen<'a> = (Picture, &'a [(u32, u32)]);
 
 /// A board with nothing on it.
 fn blank() -> Screen<'static> {
-    static BLANK: std::sync::LazyLock<Picture> = std::sync::LazyLock::new(|| blocks_picture(&[]));
-    (
-        Picture {
-            pixels: BLANK.pixels.clone(),
-            ..*BLANK
-        },
-        &[],
-    )
+    (blank_picture(64), &[])
+}
+
+fn blank_picture(height: u32) -> Picture {
+    Picture {
+        width: 64,
+        height,
+        pixels: GREY.repeat(64 * height as usize),
+    }
 }
 
 /// The pair of the board <board>, whose hash is <hash>, and a shot of <shot>,
