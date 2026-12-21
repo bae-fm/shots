@@ -52,3 +52,6 @@ Format files with `bazel run //:format -- <file>...`, which also rewrites the
 BUILD files from the Cargo manifests. Test a crate with `bazel test
 //shots:unit_tests` or `//boards:unit_tests`. `bazel test --config=check` runs
 the format and lint checks.
+
+bae runs the Android notice regression with its Compose test runner. From
+the bae checkout, run `builds bazel test //apps/bae-android/app:NoticeElementListTest`.
