@@ -53,5 +53,9 @@ BUILD files from the Cargo manifests. Test a crate with `bazel test
 //shots:unit_tests` or `//boards:unit_tests`. `bazel test --config=check` runs
 the format and lint checks.
 
-bae runs the Android notice regression with its Compose test runner. From
-the bae checkout, run `builds bazel test //apps/bae-android/app:NoticeElementListTest`.
+To test changes to the Android harness in bae, temporarily replace the `shots`
+Git override in bae's `MODULE.bazel` with a `local_path_override` whose `path`
+names your shots checkout. From the bae checkout, run `builds shots take bae`
+followed by a scene prefix that starts with `android.` and selects scenes that
+exercise your change. The command compares the screenshots and element lists
+with their boards.
