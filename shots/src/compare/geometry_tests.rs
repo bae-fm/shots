@@ -320,6 +320,37 @@ fn text_on_a_shaded_background_keeps_its_width() {
 }
 
 #[test]
+fn neighbouring_glyphs_in_the_sample_rows_leave_text_geometry_unchanged() {
+    let drawing = |y, height, above, below| Drawing {
+        elements: vec![
+            boxed(Role::Text, "Above", 25.0, 16.0, 15.0, 4.0),
+            sized_text("Two lines", (20.0, y, 80.0, height), 10.0),
+            boxed(Role::Text, "Below", 25.0, 50.0, 15.0, 4.0),
+        ],
+        picture: painted(
+            110.0,
+            60.0,
+            SCALE,
+            &[
+                (at(28.0, above, 8.0, 2.0), WHITE),
+                (at(40.0, 25.0, 20.0, 5.0), WHITE),
+                (at(40.0, 40.0, 15.0, 5.0), WHITE),
+                (at(28.0, below, 8.0, 2.0), WHITE),
+            ],
+        ),
+    };
+    let board = drawing(24.0, 22.0, 18.0, 50.0);
+    let shot = drawing(20.0, 30.0, 17.5, 50.5);
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
+    let text = moves.iter().find(|m| m.shot_index == 1).unwrap();
+    assert_eq!(text.shift, Some((0.0, 0.0)));
+    assert_eq!(
+        warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn a_track_drawn_thinner_is_resized() {
     let mut board = buttons();
     board.push(boxed(Role::Slider, "Position", 30.0, 200.0, 300.0, 6.0));

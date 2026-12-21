@@ -334,7 +334,8 @@ impl<'a> Inked<'a> {
     }
 
     /// The colours just above and below each column of text, where both
-    /// samples show and their contrast allows them to describe one surface.
+    /// samples show outside text boxes and their contrast allows them to
+    /// describe one surface.
     fn text_columns(
         &self,
         rect: Rect,
@@ -344,17 +345,29 @@ impl<'a> Inked<'a> {
         if rect.top == 0 || rect.bottom == i64::from(picture.height) {
             return Vec::new();
         }
+        let above = rect.top - 1;
+        let below = rect.bottom;
+        let text_boxes: Vec<Rect> = self
+            .side
+            .elements
+            .iter()
+            .filter(|element| element.role == Role::Text && !element.bounds.is_empty())
+            .map(|element| Rect::covered_by(picture, self.side.scale, element.bounds))
+            .filter(|text| {
+                let rows = text.top..text.bottom;
+                text.left < rect.right
+                    && text.right > rect.left
+                    && (rows.contains(&above) || rows.contains(&below))
+            })
+            .collect();
         let sample = |x, y| {
-            if self.is_shown(x, y) {
-                pixel(picture, x, y)
-            } else {
-                None
-            }
+            (self.is_shown(x, y) && !text_boxes.iter().any(|text| text.holds(x, y)))
+                .then(|| pixel(picture, x, y).expect("the picture contains the sample pixel"))
         };
         (rect.left..rect.right)
             .map(|x| {
-                let top = sample(x, rect.top - 1)?;
-                let bottom = sample(x, rect.bottom)?;
+                let top = sample(x, above)?;
+                let bottom = sample(x, below)?;
                 (contrast(top, bottom) != Contrast::Far).then_some([top, bottom])
             })
             .collect()
