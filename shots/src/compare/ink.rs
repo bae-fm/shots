@@ -1,12 +1,11 @@
 //! Ink: where a side's picture draws inside an area, which is where an element
 //! draws whatever box the platform gives it.
 
-use super::INK_TOLERANCE;
-use super::Side;
 use super::caret::carets;
-use super::colour::{Contrast, Lab, Rgb, background_of, pixel};
+use super::colour::{Contrast, Lab, Rgb, background_of, pixel, rgb_delta};
 use super::cover;
 use super::normalize::Entry;
+use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, Side};
 use crate::backend;
 use crate::names::Platform;
 use crate::shots::{Bounds, Element, Picture, Role};
@@ -271,7 +270,7 @@ impl<'a> Inked<'a> {
         background: Background<'_>,
     ) -> Result<Option<Ink>, Unmeasured> {
         let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
-        self.read(area, background, |x, y, contrast| {
+        self.read(area, background, |x, y, _, contrast| {
             whole = Some(Rect::grown_to(whole, x, y));
             if contrast == Contrast::Far {
                 core = Some(Rect::grown_to(core, x, y));
@@ -284,27 +283,45 @@ impl<'a> Inked<'a> {
         }))
     }
 
-    /// The lines that the picture draws inside <area>: for each run of pixel
-    /// rows that hold a pixel far from the background ([`Contrast::Far`]),
-    /// the bounds of those pixels, top to bottom. An error when the measure
-    /// cannot read the area.
+    /// The bounds of consecutive rows of text inside <area>, top to bottom.
+    /// A glow can differ from the interpolated column background as much
+    /// as a glyph does. At the ends of a row of ink, the colour also changes
+    /// across the glyph edge, unless the visible picture ends there.
     pub(crate) fn lines(
         &self,
         area: Bounds,
         background: Background<'_>,
     ) -> Result<Vec<Bounds>, Unmeasured> {
-        let mut rows: Vec<Rect> = Vec::new();
-        self.read(area, background, |x, y, contrast| {
-            if contrast != Contrast::Far {
-                return;
-            }
-            match rows.last_mut() {
-                Some(line) if y <= line.bottom => *line = Rect::grown_to(Some(*line), x, y),
-                _ => rows.push(Rect::grown_to(None, x, y)),
+        let mut ink = Vec::new();
+        self.read(area, background, |x, y, colour, contrast| {
+            if contrast == Contrast::Far {
+                ink.push((x, y, colour));
             }
         })?;
+        let mut lines: Vec<Rect> = Vec::new();
+        for row in ink.chunk_by(|a, b| a.1 == b.1) {
+            let y = row[0].1;
+            let edge = |x, colour| {
+                !self.is_shown(x, y)
+                    || pixel(self.side.picture, x, y).is_none_or(|outside| {
+                        colour != outside && rgb_delta(colour, outside) > DELTA_E_TOLERANCE
+                    })
+            };
+            let left = row.iter().find(|&&(x, _, colour)| edge(x - 1, colour));
+            let right = row.iter().rfind(|&&(x, _, colour)| edge(x + 1, colour));
+            if let (Some(&(left, ..)), Some(&(right, ..))) = (left, right)
+                && left <= right
+            {
+                for x in [left, right] {
+                    match lines.last_mut() {
+                        Some(line) if y <= line.bottom => *line = Rect::grown_to(Some(*line), x, y),
+                        _ => lines.push(Rect::grown_to(None, x, y)),
+                    }
+                }
+            }
+        }
         let scale = self.side.scale;
-        Ok(rows.iter().map(|line| line.points(scale)).collect())
+        Ok(lines.iter().map(|line| line.points(scale)).collect())
     }
 
     /// The colours of the shown pixels of <area>, row by row
@@ -430,7 +447,7 @@ impl<'a> Inked<'a> {
         &self,
         area: Bounds,
         background: Background<'_>,
-        mut visit: impl FnMut(i64, i64, Contrast),
+        mut visit: impl FnMut(i64, i64, Rgb, Contrast),
     ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
         let ShownPixels { rect, pixels } = self.shown_pixels(area)?;
@@ -494,7 +511,7 @@ impl<'a> Inked<'a> {
             };
             let judged = contrast(local, colour);
             if judged != Contrast::Background {
-                visit(x, y, judged);
+                visit(x, y, colour, judged);
             }
         }
         Ok(())

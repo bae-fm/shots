@@ -75,6 +75,42 @@ fn a_last_word_that_moves_down_a_line_is_another_break() {
     assert!(breaks_of(&board, &shot).is_some());
 }
 
+/// The surface brightens near the end of the middle line, then darkens
+/// again. Its colour changes gradually, even where the text ends.
+fn text_on_glass() -> Picture {
+    let mut picture = lines_at(&[(200.0, 380.0), (200.0, 346.0), (200.0, 365.0)], &[]);
+    let width = picture.width as usize;
+    for (index, pixel) in picture.pixels.chunks_exact_mut(4).enumerate() {
+        let x = (index % width) as f64 / 2.0;
+        let y = (index / width) as f64 / 2.0;
+        let light = (44.0 - (x - 355.0).hypot(y - 58.0)) as u8;
+        if pixel[..3] != WHITE {
+            for channel in &mut pixel[..3] {
+                *channel += light;
+            }
+        }
+    }
+    picture
+}
+
+#[test]
+fn a_glow_past_the_last_word_does_not_change_the_break() {
+    let shot = lines_at(&[(200.0, 380.0), (200.0, 346.0), (200.0, 365.0)], &[]);
+    assert_eq!(breaks_of(&text_on_glass(), &shot), None);
+}
+
+#[test]
+fn a_word_that_moves_between_lines_still_changes_the_break_on_glass() {
+    let shot = lines_at(&[(200.0, 380.0), (200.0, 370.0), (200.0, 341.0)], &[]);
+    assert_eq!(
+        breaks_of(&text_on_glass(), &shot),
+        Some(Breaks {
+            board: vec![180.0, 146.0, 165.0],
+            shot: vec![180.0, 170.0, 141.0],
+        })
+    );
+}
+
 #[test]
 fn lines_a_font_widens_alike_break_at_the_same_words() {
     // Every line 4 % wider in the shot.
