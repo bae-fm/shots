@@ -182,7 +182,7 @@ internal object ElementList {
     }
 
     /**
-     * Whether a node that takes up room has no part of it inside the shot's [frame] and its ancestors' clips.
+     * Whether the node has no area to show inside the shot's [frame] and its ancestors' clips.
      * [SemanticsNode.boundsInRoot] is the box with those clips applied, so a node cut away entirely has an empty one.
      */
     private fun hidden(
@@ -190,7 +190,7 @@ internal object ElementList {
         frame: Rect,
     ): Boolean {
         val box = node.wholeBox()
-        return !box.isEmpty && (node.boundsInRoot.isEmpty || !box.overlaps(frame))
+        return box.isEmpty || node.boundsInRoot.isEmpty || !box.overlaps(frame)
     }
 
     /** Whether the node asks to be read before the texts of the merged node that holds it. */
