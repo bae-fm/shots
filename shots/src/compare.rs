@@ -24,7 +24,7 @@ use crate::names::Platform;
 use crate::shots::{Bounds, Element, Picture, Role, Size, WindowShape};
 use align::Step;
 use colour::{Rgb, hex};
-use normalize::{Entry, entries, fold_merged};
+use normalize::{Entry, entries_in, fold_merged};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -171,8 +171,8 @@ impl<'a> Slots<'a> {
     pub(crate) const NONE: Slots<'static> = Slots {
         boxes: &[],
         frame: Size {
-            width: 0.0,
-            height: 0.0,
+            width: f64::INFINITY,
+            height: f64::INFINITY,
         },
     };
 
@@ -200,6 +200,43 @@ impl<'a> Slots<'a> {
     }
 }
 
+/// Compare both lists in their own picture, using the board's slots on both sides.
+pub(crate) fn compare_sides(
+    platform: Platform,
+    board: &Side,
+    shot: &Side,
+    slots: &[Bounds],
+    board_states_selection: bool,
+) -> Comparison {
+    compare_in_frames(
+        platform,
+        board.elements,
+        shot.elements,
+        Slots::new(slots, board.size()),
+        shot.size(),
+        board_states_selection,
+    )
+}
+
+/// Tests with a common frame for both lists.
+#[cfg(test)]
+pub(crate) fn compare(
+    platform: Platform,
+    boards: &[Element],
+    shot: &[Element],
+    slots: Slots,
+    board_states_selection: bool,
+) -> Comparison {
+    compare_in_frames(
+        platform,
+        boards,
+        shot,
+        slots,
+        slots.frame,
+        board_states_selection,
+    )
+}
+
 /// Compares the board's list with the shot's, leaving out what either draws
 /// inside a preview slot of the board. An element is inside a slot when the
 /// middle of its box lies in the slot's; that drops the slot's own element
@@ -209,11 +246,12 @@ impl<'a> Slots<'a> {
 /// ([`fold_merged`]). A field's text selection is compared where the board
 /// states it (`board_states_selection`, `ElementList::states_selection`) and
 /// the platform's shots give it.
-pub(crate) fn compare<'a>(
+fn compare_in_frames(
     platform: Platform,
-    boards: &'a [Element],
-    shot: &'a [Element],
+    boards: &[Element],
+    shot: &[Element],
     slots: Slots,
+    shot_size: Size,
     board_states_selection: bool,
 ) -> Comparison {
     let allowances = backend::of(platform).allowances();
@@ -230,26 +268,24 @@ pub(crate) fn compare<'a>(
             && cover::dialog_layer(boards, entry.index).is_some())
     };
     let covered = slots.covered();
-    let outside = |list: &'a [Element]| {
-        let covered = &covered;
-        move |entry: &Entry| {
-            // A shot's real content can reach past the slot's box (a pane
-            // taller than the board's frame), so the middle decides, not the
-            // whole box.
+    let outside = |list: &[Element], size| {
+        let mut entries = entries_in(list, size);
+        entries.retain(|entry| {
             let at = entry.bounds(list);
             !covered.iter().any(|s| at.middle_within(*s))
-        }
+        });
+        entries
     };
-    let kept = outside(boards);
-    let kept_board = |entry: &Entry| kept(entry) && without_cancel(entry);
+    let mut board = outside(boards, slots.frame);
+    board.retain(without_cancel);
     compare_kept(
         platform,
         joints,
         reads_selection,
         boards,
         shot,
-        kept_board,
-        outside(shot),
+        board,
+        outside(shot, shot_size),
     )
 }
 
@@ -262,9 +298,9 @@ fn shot_is_cancelless_sheet(shot: &[Element]) -> bool {
             .any(|e| e.role == Role::Button && e.label.as_deref() == Some("Cancel"))
 }
 
-/// Compares the entries of the two lists that `keep_board` and `keep_shot`
-/// keep, folding a run of the board's texts joined with one of `joints`. With
-/// `reads_selection`, both lists state their fields' text selections. An
+/// Compares the entries left in the two lists, folding a run of the board's
+/// texts joined with one of `joints`. With `reads_selection`, both lists
+/// state their fields' text selections. An
 /// element that a window the board lists hides on its side
 /// ([`cover::under_window`]) is neither missing nor extra: its picture does
 /// not show it.
@@ -274,13 +310,9 @@ fn compare_kept(
     reads_selection: bool,
     boards: &[Element],
     shots: &[Element],
-    keep_board: impl Fn(&Entry) -> bool,
-    keep_shot: impl Fn(&Entry) -> bool,
+    board: Vec<Entry>,
+    shot: Vec<Entry>,
 ) -> Comparison {
-    let mut shot = entries(shots);
-    shot.retain(&keep_shot);
-    let mut board = entries(boards);
-    board.retain(&keep_board);
     let board = fold_merged(board, &shot, (boards, shots), joints);
     let in_dialog: Vec<bool> = board
         .iter()
@@ -475,6 +507,15 @@ pub(crate) struct Side<'a> {
     /// the side's own frame (the board's on-screen keyboard); the picture
     /// check leaves them out.
     pub(crate) unshot: &'a [Bounds],
+}
+
+impl Side<'_> {
+    fn size(&self) -> Size {
+        Size {
+            width: f64::from(self.picture.width) / self.scale,
+            height: f64::from(self.picture.height) / self.scale,
+        }
+    }
 }
 
 /// The pixel at (`x`, `y`), when the picture has it.
@@ -958,13 +999,7 @@ fn size_words(dw: f64, dh: f64) -> String {
 /// shot's is wider or taller or narrower or shorter than the board's by more
 /// than [`EDGE_TOLERANCE`]; an axis within it reads as no difference.
 pub(crate) fn picture_size(board: &Side, shot: &Side) -> Option<Warning> {
-    let points = |side: &Side| {
-        (
-            f64::from(side.picture.width) / side.scale,
-            f64::from(side.picture.height) / side.scale,
-        )
-    };
-    let ((board_width, board_height), (shot_width, shot_height)) = (points(board), points(shot));
+    let (board, shot) = (board.size(), shot.size());
     let past = |length: f64| {
         if length.abs() > EDGE_TOLERANCE {
             length
@@ -973,8 +1008,8 @@ pub(crate) fn picture_size(board: &Side, shot: &Side) -> Option<Warning> {
         }
     };
     let (dw, dh) = (
-        past(shot_width - board_width),
-        past(shot_height - board_height),
+        past(shot.width - board.width),
+        past(shot.height - board.height),
     );
     (dw != 0.0 || dh != 0.0).then_some(Warning::Size { dw, dh })
 }

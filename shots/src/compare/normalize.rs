@@ -2,11 +2,11 @@
 //! are aligned: words as `shots::words` makes them, the text inside a named
 //! control folded into the control's name, and elements with no words (which
 //! are structure, or pictures the regions check covers) left out, and so are
-//! texts with no area, which nobody can see. Characters that draw one glyph
+//! elements with no area inside the picture. Characters that draw one glyph
 //! read as one character ([`HYPHENS`]).
 
 use super::EDGE_TOLERANCE;
-use crate::shots::{Bounds, Cover, Element, Role, words};
+use crate::shots::{Bounds, Cover, Element, Role, Size, words};
 
 /// An element as the comparison sees it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -115,26 +115,37 @@ pub(crate) fn is_selectable_copy(list: &[Element], index: usize) -> bool {
         && list.iter().filter(|e| e.parent == Some(parent)).count() == 1
 }
 
-/// The entries of `list`, in its order.
+/// Entries in tests that supply no picture.
+#[cfg(test)]
 pub(crate) fn entries(list: &[Element]) -> Vec<Entry> {
-    // Whether a named control holds the element, directly or further up.
-    let mut inside_control = vec![false; list.len()];
+    entries_in(list, super::Slots::NONE.frame)
+}
+
+/// The entries of `list` in reading order. A scrolled list can retain
+/// unplaced controls and text whose glyphs lie past the picture's edge.
+pub(super) fn entries_in(list: &[Element], size: Size) -> Vec<Entry> {
+    let frame = Bounds {
+        x: 0.0,
+        y: 0.0,
+        width: size.width,
+        height: size.height,
+    };
+    // Whether this element or an ancestor is a visible named control.
+    let mut named_control = vec![false; list.len()];
     let mut entries = Vec::new();
     for (index, element) in list.iter().enumerate() {
         let words = name(element);
-        if let Some(parent) = element.parent.filter(|p| *p < index) {
-            let holder = &list[parent];
-            inside_control[index] =
-                inside_control[parent] || (holder.role.is_control() && !name(holder).is_empty());
-        }
+        let visible = element.bounds.inside(frame).is_some();
+        let inside_control = element.parent.is_some_and(|parent| named_control[parent]);
+        named_control[index] =
+            inside_control || (visible && element.role.is_control() && !words.is_empty());
         let structure = match element.role {
             Role::Text | Role::Image | Role::Other => words.is_empty(),
             _ => false,
         };
-        let no_area = element.role == Role::Text && element.bounds.is_empty();
         if structure
-            || no_area
-            || (element.role == Role::Text && inside_control[index])
+            || !visible
+            || (element.role == Role::Text && inside_control)
             || is_selectable_copy(list, index)
         {
             continue;

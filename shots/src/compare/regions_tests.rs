@@ -2,7 +2,7 @@ use super::*;
 use crate::compare::caret::tests::{PINK, field as caret_field};
 use crate::compare::ink::tests::{FILL, at, painted};
 use crate::compare::normalize::tests::element;
-use crate::shots::Role;
+use crate::shots::{Element, Role};
 
 /// No element moved: every point compared in place.
 static IN_PLACE: Measured = Measured {

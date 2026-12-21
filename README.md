@@ -24,6 +24,8 @@ platform into a folder, which an app's tests compile.
 A shot's element list and a board's list the elements that a screen reader
 reaches in the scene's frame, in the order it reads them:
 
+- The comparison skips an element if its box has no area inside the picture.
+  A list can retain a button with no size or text past the edge after a scroll.
 - An element inside a scroll area counts as shown when at least half of its
   height shows inside the scroll area, and a text counts when any of its lines
   shows.

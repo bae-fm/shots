@@ -76,16 +76,30 @@ fn a_fields_own_commas_stay() {
 }
 
 #[test]
-fn a_text_with_no_width_or_no_height_is_left_out() {
+fn an_element_with_no_width_or_no_height_is_left_out() {
     let mut no_width = element(Role::Text, Some("Gone"), None);
     no_width.bounds.width = 0.0;
     let mut no_height = element(Role::Text, Some("Flat"), None);
     no_height.bounds.height = 0.0;
+    // Compose reports a zero-size box for an unplaced button.
+    let mut unplaced = element(Role::Button, Some("Play"), None);
+    unplaced.bounds.width = 0.0;
+    unplaced.bounds.height = 0.0;
     let seen = element(Role::Text, Some("Seen"), None);
-    let list = [no_width, no_height, seen];
+    let list = [no_width, no_height, unplaced, seen];
     let found = entries(&list);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].words, "Seen");
+}
+
+#[test]
+fn a_visible_text_stays_when_its_control_has_no_area() {
+    let mut control = element(Role::Button, Some("Play"), None);
+    control.bounds.height = 0.0;
+    let list = [control, element(Role::Text, Some("Play"), Some(0))];
+    let kept = entries(&list);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].index, 1);
 }
 
 #[test]

@@ -8,10 +8,10 @@ use super::colour::{Lab, Rgb, delta_e, pixel};
 use super::components::components;
 use super::geometry::Move;
 use super::ink::hidden;
-use super::normalize::entries;
+use super::normalize::entries_in;
 use super::window::Window;
 use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
-use crate::shots::{Bounds, Element, Picture, Role};
+use crate::shots::{Bounds, Picture, Role};
 use serde::{Deserialize, Serialize};
 
 /// Two pictures are alike when no pixel is more than this many levels (a
@@ -56,15 +56,15 @@ fn meets(bounds: Bounds, x: f64, y: f64) -> bool {
         && bounds.y + bounds.height > y
 }
 
-/// The boxes of the texts of `list` that the text checks compare, each moved
-/// back by <moved_back> of its index in the list: the text [`entries`], which
+/// The boxes of the texts of `side` that the text checks compare, each moved
+/// back by <moved_back> of its index in the list: the text [`entries_in`], which
 /// leave out a text with no words and a text inside a named control.
-fn texts(list: &[Element], moved_back: impl Fn(usize) -> (f64, f64)) -> Vec<Bounds> {
-    entries(list)
+fn texts(side: &Side, moved_back: impl Fn(usize) -> (f64, f64)) -> Vec<Bounds> {
+    entries_in(side.elements, side.size())
         .into_iter()
         .filter(|entry| entry.kind == Role::Text)
         .map(|entry| {
-            let (bounds, by) = (list[entry.index].bounds, moved_back(entry.index));
+            let (bounds, by) = (side.elements[entry.index].bounds, moved_back(entry.index));
             Bounds {
                 x: bounds.x - by.0,
                 y: bounds.y - by.1,
@@ -702,12 +702,12 @@ pub(super) fn regions(
     placement: &Measured,
     window: Option<&Window>,
 ) -> Vec<Region> {
-    let left_out: Vec<Bounds> = texts(board.elements, |_| (0.0, 0.0))
+    let left_out: Vec<Bounds> = texts(board, |_| (0.0, 0.0))
         .into_iter()
         // A shot's text that moved is left out where the shot draws it and
         // where the board draws its pair.
-        .chain(texts(shot.elements, |_| (0.0, 0.0)))
-        .chain(texts(shot.elements, |index| placement.of_shot(index)))
+        .chain(texts(shot, |_| (0.0, 0.0)))
+        .chain(texts(shot, |index| placement.of_shot(index)))
         .chain(hidden(board))
         .chain(hidden(shot))
         .collect();

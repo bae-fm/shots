@@ -394,34 +394,39 @@ impl Analysis {
     }
 }
 
+fn shot_side(shot: &Shot) -> Side<'_> {
+    Side {
+        elements: &shot.list.elements,
+        picture: &shot.picture,
+        scale: shot.list.scale,
+        unshot: &shot.list.unshot,
+    }
+}
+
 pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: &Shot) -> Analysis {
-    let result = compare::compare(
+    let board_unshot = left_out_of(list);
+    let board = Side {
+        elements: &list.elements,
+        picture,
+        scale: list.scale,
+        unshot: &board_unshot,
+    };
+    let captured = shot_side(shot);
+    let result = compare::compare_sides(
         name.platform(),
-        &list.elements,
-        &shot.list.elements,
-        Slots::new(&list.slots, list.size),
+        &board,
+        &captured,
+        &list.slots,
         list.states_selection,
     );
-    let board_unshot = left_out_of(list);
     // A component that draws a whole window, such as an alert, has the
     // window's corners as a screen does; the shot's own corners say whether
     // its picture is a window or cut from inside one (corners.rs).
-    let window = list.window.as_ref();
     let warnings = compare::warnings(
         name.platform(),
-        &Side {
-            elements: &list.elements,
-            picture,
-            scale: list.scale,
-            unshot: &board_unshot,
-        },
-        &Side {
-            elements: &shot.list.elements,
-            picture: &shot.picture,
-            scale: shot.list.scale,
-            unshot: &shot.list.unshot,
-        },
-        window,
+        &board,
+        &captured,
+        list.window.as_ref(),
         &shot.list.materials,
         &result.pairs,
     );
@@ -662,37 +667,31 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         unshot: &board_unshot,
     };
     let platform = pair.name.platform();
-    let matched = |shot: &'_ Shot| {
-        compare::compare(
+    let matched = |side: &Side| {
+        compare::compare_sides(
             platform,
-            &pair.board.list.elements,
-            &shot.list.elements,
-            Slots::new(&pair.board.list.slots, pair.board.list.size),
+            &board,
+            side,
+            &pair.board.list.slots,
             pair.board.list.states_selection,
         )
         .pairs
     };
-    fn side(shot: &Shot) -> Side<'_> {
-        Side {
-            elements: &shot.list.elements,
-            picture: &shot.picture,
-            scale: shot.list.scale,
-            unshot: &shot.list.unshot,
-        }
-    }
+    let current = shot_side(shot);
+    let before = shot_side(base);
     compare::since_base(
         platform,
         &board,
         pair.board.list.window.as_ref(),
         &compare::Matched {
-            side: side(shot),
-            pairs: matched(shot),
+            pairs: matched(&current),
+            side: current,
             clips: &shot.list.clips,
             materials: &shot.list.materials,
         },
         &compare::Matched {
-            side: side(base),
-            pairs: matched(base),
+            pairs: matched(&before),
+            side: before,
             clips: &base.list.clips,
             materials: &base.list.materials,
         },

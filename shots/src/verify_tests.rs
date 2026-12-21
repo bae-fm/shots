@@ -796,6 +796,42 @@ fn cells_list(texts: &[(u32, u32)]) -> ElementList {
     list
 }
 
+#[test]
+fn the_comparison_keeps_elements_with_area_inside_their_picture() {
+    use crate::compare::normalize::tests::element;
+    use crate::shots::Role;
+
+    let mut play = element(Role::Button, Some("Play"), None);
+    play.bounds.width = 0.0;
+    play.bounds.height = 0.0;
+    let mut above = element(Role::Text, Some("Glass Weather"), None);
+    above.bounds.y = -19.3;
+    above.bounds.height = 18.8;
+    let mut visible = element(Role::Button, Some("Links"), None);
+    visible.bounds.y = 60.0;
+    let mut list = cells_list(&[]);
+    list.elements = vec![play, above, visible];
+    let shot = Shot {
+        list,
+        picture: blocks_picture(&[]),
+    };
+    // The board is shorter. Links still shows at the foot of the shot.
+    let mut board = cells_list(&[]);
+    board.size.height = 60.0;
+    let mut picture = blocks_picture(&[]);
+    picture.height = 60;
+    picture.pixels.truncate(64 * 60 * 4);
+    let result = analyze(&name("android.library.person"), &board, &picture, &shot);
+    assert_eq!(
+        result
+            .findings
+            .iter()
+            .map(Finding::sentence)
+            .collect::<Vec<_>>(),
+        ["Shot has the button “Links”, which the board does not"]
+    );
+}
+
 /// A picture of a 64 pt square screen and the grid cells of its texts.
 type Screen<'a> = (Picture, &'a [(u32, u32)]);
 
