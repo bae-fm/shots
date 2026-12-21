@@ -428,7 +428,7 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &captured,
         list.window.as_ref(),
         &shot.list.materials,
-        &result.pairs,
+        &result,
     );
     Analysis {
         pairs: result

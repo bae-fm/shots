@@ -154,6 +154,9 @@ pub(crate) struct Comparison {
     /// The board's and the shot's elements as they were compared.
     pub(crate) board: Vec<Entry>,
     pub(crate) shot: Vec<Entry>,
+    /// The texts the region comparison leaves out, before the element
+    /// comparison filters preview slots or folds neighbouring labels.
+    text_indices: [Vec<usize>; 2],
 }
 
 /// The board's preview slots: the boxes of its stand-ins (`shots-slot`),
@@ -270,15 +273,20 @@ fn compare_in_frames(
             && cover::dialog_layer(boards, entry.index).is_some())
     };
     let covered = slots.covered();
-    let outside = |list: &[Element], size| {
-        let mut entries = entries_in(list, size);
+    let outside = |list: &[Element], mut entries: Vec<Entry>| {
         entries.retain(|entry| {
             let at = entry.bounds(list);
             !covered.iter().any(|s| at.middle_within(*s))
         });
         entries
     };
-    let mut board = outside(boards, slots.frame);
+    let board = entries_in(boards, slots.frame);
+    let shot_entries = entries_in(shot, shot_size);
+    let text_indices = [
+        normalize::text_indices(&board),
+        normalize::text_indices(&shot_entries),
+    ];
+    let mut board = outside(boards, board);
     board.retain(without_cancel);
     compare_kept(
         platform,
@@ -286,8 +294,8 @@ fn compare_in_frames(
         reads_selection,
         boards,
         shot,
-        board,
-        outside(shot, shot_size),
+        [board, outside(shot, shot_entries)],
+        text_indices,
     )
 }
 
@@ -312,8 +320,8 @@ fn compare_kept(
     reads_selection: bool,
     boards: &[Element],
     shots: &[Element],
-    board: Vec<Entry>,
-    shot: Vec<Entry>,
+    [board, shot]: [Vec<Entry>; 2],
+    text_indices: [Vec<usize>; 2],
 ) -> Comparison {
     let board = fold_merged(board, &shot, (boards, shots), joints);
     let in_dialog: Vec<bool> = board
@@ -415,10 +423,11 @@ fn compare_kept(
     }
     found.sort_by_key(|(at, _)| *at);
     Comparison {
-        pairs,
-        findings: found.into_iter().map(|(_, f)| f).collect(),
         board,
         shot,
+        pairs,
+        findings: found.into_iter().map(|(_, f)| f).collect(),
+        text_indices,
     }
 }
 
@@ -832,8 +841,9 @@ pub(crate) fn warnings(
     shot: &Side,
     window: Option<&WindowShape>,
     materials: &[Bounds],
-    pairs: &[(Entry, Entry)],
+    compared: &Comparison,
 ) -> Vec<Warning> {
+    let pairs = &compared.pairs;
     let (moves, mut found) = geometry_of(platform, board, shot, materials, pairs);
     found.extend(geometry::fonts(
         platform,
@@ -873,7 +883,7 @@ pub(crate) fn warnings(
     };
     let placement = regions::Measured::of(board, &moves);
     found.extend(
-        regions::regions(board, shot, &placement, mask.as_ref())
+        regions::regions(board, shot, &compared.text_indices, &placement, mask.as_ref())
             .into_iter()
             .map(Warning::Region),
     );

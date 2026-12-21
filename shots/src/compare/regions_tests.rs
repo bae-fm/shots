@@ -4,6 +4,12 @@ use crate::compare::ink::tests::{FILL, at, painted};
 use crate::compare::normalize::tests::element;
 use crate::shots::{Element, Role};
 
+fn regions(board: &Side, shot: &Side, placement: &Measured, mask: Option<&Mask>) -> Vec<Region> {
+    use crate::compare::normalize::{entries_in, text_indices};
+    let texts = [board, shot].map(|side| text_indices(&entries_in(side.elements, side.size())));
+    super::regions(board, shot, &texts, placement, mask)
+}
+
 /// No element moved: every point compared in place.
 static IN_PLACE: Measured = Measured {
     columns: 0,

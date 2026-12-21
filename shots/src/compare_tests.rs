@@ -329,25 +329,27 @@ fn drawn(elements: &[Element], width: f64, height: f64) -> Picture {
 /// The Mac warnings of the lists <board> and <shot>, each element drawing its
 /// box on a picture <width> by <height> points.
 fn drawn_warnings(board: &[Element], shot: &[Element], width: f64, height: f64) -> Vec<String> {
-    let found = compare(Platform::Android, board, shot, Slots::NONE, false);
     let (board_picture, shot_picture) = (drawn(board, width, height), drawn(shot, width, height));
+    let board = Side {
+        elements: board,
+        picture: &board_picture,
+        scale: 1.0,
+        unshot: &[],
+    };
+    let shot = Side {
+        elements: shot,
+        picture: &shot_picture,
+        scale: 1.0,
+        unshot: &[],
+    };
+    let found = compare_sides(Platform::Android, &board, &shot, &[], false);
     warnings(
         Platform::Mac,
-        &Side {
-            elements: board,
-            picture: &board_picture,
-            scale: 1.0,
-            unshot: &[],
-        },
-        &Side {
-            elements: shot,
-            picture: &shot_picture,
-            scale: 1.0,
-            unshot: &[],
-        },
+        &board,
+        &shot,
         None,
         &[],
-        &found.pairs,
+        &found,
     )
     .iter()
     .map(Warning::sentence)
@@ -1320,24 +1322,20 @@ fn menu_warnings_with_materials(
     ];
     let board = painted(96.0, 80.0, 2.0, &[&shapes[..], board_changes].concat());
     let shot = painted(96.0, 80.0, 2.0, &[&shapes[..], shot_changes].concat());
-    warnings(
-        platform,
-        &Side {
-            elements: &[menu],
-            picture: &board,
-            scale: 2.0,
-            unshot: &[],
-        },
-        &Side {
-            elements: &[],
-            picture: &shot,
-            scale: 2.0,
-            unshot,
-        },
-        None,
-        materials,
-        &[],
-    )
+    let board = Side {
+        elements: &[menu],
+        picture: &board,
+        scale: 2.0,
+        unshot: &[],
+    };
+    let shot = Side {
+        elements: &[],
+        picture: &shot,
+        scale: 2.0,
+        unshot,
+    };
+    let found = compare_sides(platform, &board, &shot, &[], false);
+    warnings(platform, &board, &shot, None, materials, &found)
 }
 
 #[test]

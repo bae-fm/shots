@@ -121,6 +121,14 @@ pub(crate) fn entries(list: &[Element]) -> Vec<Entry> {
     entries_in(list, super::Slots::NONE.frame)
 }
 
+pub(super) fn text_indices(entries: &[Entry]) -> Vec<usize> {
+    entries
+        .iter()
+        .filter(|entry| entry.kind == Role::Text)
+        .map(|entry| entry.index)
+        .collect()
+}
+
 /// The entries of `list` in reading order. A scrolled list can retain
 /// unplaced controls and text whose glyphs lie past the picture's edge.
 pub(super) fn entries_in(list: &[Element], size: Size) -> Vec<Entry> {
