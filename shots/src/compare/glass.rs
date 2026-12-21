@@ -3,8 +3,8 @@
 //! Where both pictures show the same tint and rim, compare the foreground
 //! without comparing the colours the glass picks up from behind it.
 
-use super::colour::{Lab, Rgb, delta_e, is_foreground, pixel};
-use super::ink::Rect;
+use super::colour::{Lab, Rgb, delta_e, is_foreground};
+use super::ink::{Inked, inked};
 use super::{DELTA_E_TOLERANCE, REGION_CELL, Side};
 use crate::shots::{Bounds, Cover};
 
@@ -16,6 +16,7 @@ pub(super) struct Menu {
 
 impl Menu {
     pub(super) fn matching(board: &Side, shot: &Side, system: &[Bounds]) -> Vec<Self> {
+        let pictures = std::cell::LazyCell::new(|| inked(board, shot));
         board
             .elements
             .iter()
@@ -23,8 +24,8 @@ impl Menu {
             .map(|e| e.bounds)
             .filter(|bounds| !system.iter().any(|area| bounds.middle_within(*area)))
             .filter_map(|bounds| {
-                let board = Face::read(board, bounds)?;
-                let shot = Face::read(shot, bounds)?;
+                let board = Face::read(&pictures.0, bounds)?;
+                let shot = Face::read(&pictures.1, bounds)?;
                 board.matches(&shot).then_some(Self {
                     bounds,
                     board,
@@ -56,7 +57,7 @@ struct Face {
 }
 
 impl Face {
-    fn read(side: &Side, bounds: Bounds) -> Option<Self> {
+    fn read(side: &Inked, bounds: Bounds) -> Option<Self> {
         // The straight middle of each edge carries the highlight. At
         // the corners iOS fades it into the page. Compare the highlight
         // against the local glass, a few points in from the edge.
@@ -124,18 +125,16 @@ impl Rim {
 
 /// The median of each channel keeps a reflection or a line of text
 /// covering less than half the area from deciding the colour.
-fn median(side: &Side, bounds: Bounds) -> Option<Lab> {
-    let rect = Rect::of(side.picture, side.scale, bounds);
-    if rect.is_empty() {
+fn median(side: &Inked, bounds: Bounds) -> Option<Lab> {
+    // Without a visible sample we cannot establish that the glass
+    // matches, so the picture comparison keeps the menu.
+    let Ok(colours) = side.shown(bounds) else {
         return None;
-    }
-    let mut channels: [Vec<u8>; 3] = Default::default();
-    for y in rect.top..rect.bottom {
-        for x in rect.left..rect.right {
-            let rgb = pixel(side.picture, x, y).expect("the rectangle lies inside the picture");
-            for (channel, value) in channels.iter_mut().zip(rgb) {
-                channel.push(value);
-            }
+    };
+    let mut channels = std::array::from_fn(|_| Vec::with_capacity(colours.len()));
+    for rgb in colours {
+        for (channel, value) in channels.iter_mut().zip(rgb) {
+            channel.push(value);
         }
     }
     Some(Lab::of(channels.map(|mut values| {
