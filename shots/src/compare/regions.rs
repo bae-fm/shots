@@ -235,14 +235,11 @@ fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb
 /// Matching glass counts as equal, so the foreground of a menu
 /// contributes as much to a cell's mean as it would on a solid fill.
 fn glass_at(
-    mask: Option<&Mask>,
+    menus: &[super::glass::Menu],
     placement: Placement,
     point: (f64, f64),
     colours: (Rgb, Rgb),
 ) -> bool {
-    let Some(Mask::Glass(menus)) = mask else {
-        return false;
-    };
     let there = placement.shot_point(point);
     menus
         .iter()
@@ -355,7 +352,9 @@ fn cell_delta(
             let Some(colours) = colours_of(board, shot, pixels) else {
                 continue;
             };
-            let delta = if glass_at(mask, placement, point, colours) {
+            let delta = if let Some(Mask::Glass(menus)) = mask
+                && glass_at(menus, placement, point, colours)
+            {
                 0.0
             } else {
                 delta_e(Lab::of(colours.0), Lab::of(colours.1))
@@ -400,8 +399,13 @@ fn cell_delta(
 /// How two pictures differ at a pixel of each, in each channel: the larger of
 /// how far one's value lies outside the other's range within one pixel of its
 /// pixel, either way round. None where a picture has no such pixel.
-fn apart(first: (&Picture, (i64, i64)), second: (&Picture, (i64, i64))) -> Option<[u8; 3]> {
-    apart_within((first.0, first.1, 1), (second.0, second.1, 1))
+fn apart(
+    (first, at): (&Picture, (i64, i64)),
+    (second, there): (&Picture, (i64, i64)),
+) -> Option<[u8; 3]> {
+    let a = pixel(first, at.0, at.1)?;
+    let b = pixel(second, there.0, there.1)?;
+    Some(apart_within((first, at, 1), (second, there, 1), (a, b)))
 }
 
 /// `apart`, with each picture's neighbourhood reaching its own number of
@@ -409,13 +413,13 @@ fn apart(first: (&Picture, (i64, i64)), second: (&Picture, (i64, i64))) -> Optio
 fn apart_within(
     (first, at, first_reach): (&Picture, (i64, i64), i64),
     (second, there, second_reach): (&Picture, (i64, i64), i64),
-) -> Option<[u8; 3]> {
-    let (a, b) = (pixel(first, at.0, at.1)?, pixel(second, there.0, there.1)?);
+    (a, b): (Rgb, Rgb),
+) -> [u8; 3] {
     let first_outside = outside_neighbourhood(second, there, second_reach, a);
     let second_outside = outside_neighbourhood(first, at, first_reach, b);
-    Some(std::array::from_fn(|channel| {
+    std::array::from_fn(|channel| {
         first_outside[channel].max(second_outside[channel])
-    }))
+    })
 }
 
 /// A shot placed against the board: `placement` says where it draws each
@@ -464,21 +468,18 @@ impl Placed<'_> {
     /// board's pixel. None where the comparison reads no pixel.
     fn difference(&self, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
         let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
-        if matches!(self.mask, Some(Mask::Glass(_)))
-            && glass_at(
-                self.mask,
-                self.placement,
-                point,
-                colours_of(board, self.shot, pixels)?,
-            )
+        let colours = colours_of(board, self.shot, pixels)?;
+        if let Some(Mask::Glass(menus)) = self.mask
+            && glass_at(menus, self.placement, point, colours)
         {
             return Some([0; 3]);
         }
         let [board_pixel, shot_pixel] = pixels;
-        apart_within(
+        Some(apart_within(
             (board.picture, board_pixel, one_point(board)),
             (self.shot.picture, shot_pixel, one_point(self.shot)),
-        )
+            colours,
+        ))
     }
 
     /// How this shot differs from <other> at the point of the board's frame,
