@@ -768,13 +768,32 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         boxed(button("Reveal"), 120.0, 44.0, 40.0, 20.0),
         boxed(text("Track"), 120.0, 900.0, 40.0, 20.0),
     ];
-    let found = compare(
-        Platform::Android,
-        &board,
-        &shot,
-        Slots::new(&[slot], FRAME),
-        false,
+    let (board_picture, shot_picture) = (blank(420.0, 420.0), blank(420.0, 920.0));
+    let board = Side {
+        elements: &board,
+        picture: &board_picture,
+        scale: 2.0,
+        unshot: &[],
+    };
+    let shot = Side {
+        elements: &shot,
+        picture: &shot_picture,
+        scale: 2.0,
+        unshot: &[],
+    };
+    let without_slot = compare_sides(Platform::Android, &board, &shot, &[], false);
+    assert_eq!(
+        without_slot
+            .findings
+            .iter()
+            .map(Finding::sentence)
+            .collect::<Vec<_>>(),
+        [
+            "Shot has the button “Reveal”, which the board does not",
+            "Shot has the text “Track”, which the board does not",
+        ],
     );
+    let found = compare_sides(Platform::Android, &board, &shot, &[slot], false);
     assert!(found.findings.is_empty(), "{:?}", found.findings);
 }
 
