@@ -163,8 +163,6 @@ fn a_shots_line_it_cannot_read_is_refused() {
         ("shots-declared mac ../out", "outside the repo"),
         ("shots-preview .row .name", "selectors"),
         ("shots-unshot", "names nothing"),
-        ("shots-animated", "names nothing"),
-        ("shots-picture", "names nothing"),
         ("shots-slot", "names nothing"),
         ("shots-glyph  ", "names nothing"),
         ("shots-slot .a\nshots-slot .b", "repeats shots-slot"),
@@ -206,6 +204,22 @@ fn a_shots_line_it_cannot_read_is_refused() {
         let error = Settings::parse(line).unwrap_err().to_string();
         assert!(error.contains(why), "{line}: {error}");
     }
+}
+
+#[test]
+fn shots_animated_requires_a_selector() {
+    assert_eq!(
+        Settings::parse("shots-animated").unwrap_err(),
+        SettingsError::Line("shots-animated".to_string(), "names nothing")
+    );
+}
+
+#[test]
+fn shots_picture_requires_a_selector() {
+    assert_eq!(
+        Settings::parse("shots-picture").unwrap_err(),
+        SettingsError::Line("shots-picture".to_string(), "names nothing")
+    );
 }
 
 #[test]

@@ -13,8 +13,8 @@ pub(crate) struct UnreadGlass {
     picture: PictureSide,
     sample: Bounds,
     reason: Unmeasured,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    alert: bool,
+    #[serde(default)]
+    glass: Glass,
 }
 
 impl UnreadGlass {
@@ -29,7 +29,10 @@ impl UnreadGlass {
             width,
             height,
         } = self.sample;
-        let face = if self.alert { "alert" } else { "menu" };
+        let face = match self.glass {
+            Glass::Menu => "menu",
+            Glass::Alert => "alert",
+        };
         format!(
             "The checker compared the glass {face} as a picture because the {width:.1} by \
              {height:.1} pt {picture} sample at ({x:.1}, {y:.1}) {}.",
@@ -131,7 +134,7 @@ impl Face {
                 picture,
                 sample,
                 reason,
-                alert: matches!(glass, Glass::Alert),
+                glass,
             })
         };
         let rim = |y, inset| -> Result<Rim, UnreadGlass> {

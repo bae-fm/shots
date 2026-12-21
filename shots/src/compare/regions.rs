@@ -460,6 +460,28 @@ pub(super) fn scroll_views(now: &[Bounds], base: &[Bounds]) -> Vec<ScrollView> {
 /// The width and height of a block compared inside a marked picture.
 const PICTURE_BLOCK: i64 = 4;
 
+#[derive(Default)]
+struct AverageColour {
+    sum: [u32; 3],
+    count: u32,
+}
+
+impl AverageColour {
+    fn add(&mut self, rgb: Rgb) {
+        for (total, channel) in self.sum.iter_mut().zip(rgb) {
+            *total += u32::from(channel);
+        }
+        self.count += 1;
+    }
+
+    fn colour(self) -> Option<Rgb> {
+        (self.count != 0).then(|| {
+            self.sum
+                .map(|total| ((total + self.count / 2) / self.count) as u8)
+        })
+    }
+}
+
 /// The pixels within the point's square, averaged at the picture's own scale.
 fn point_colour(side: &Side, (x, y): (f64, f64)) -> Option<Rgb> {
     let bounds = Bounds {
@@ -469,19 +491,15 @@ fn point_colour(side: &Side, (x, y): (f64, f64)) -> Option<Rgb> {
         height: 1.0,
     };
     let rect = Rect::of(side.picture, side.scale, bounds);
-    let mut sum = [0_u32; 3];
-    let mut count = 0;
+    let mut average = AverageColour::default();
     for y in rect.top..rect.bottom {
         for x in rect.left..rect.right {
             if let Some(rgb) = pixel(side.picture, x, y) {
-                for (total, channel) in sum.iter_mut().zip(rgb) {
-                    *total += u32::from(channel);
-                }
-                count += 1;
+                average.add(rgb);
             }
         }
     }
-    (count != 0).then(|| sum.map(|total| ((total + count / 2) / count) as u8))
+    average.colour()
 }
 
 impl<'a> Placed<'a> {
@@ -519,8 +537,8 @@ impl<'a> Placed<'a> {
         if let Some(colours) = self.pictures.borrow().get(&key) {
             return Some(*colours);
         }
-        let mut sums = [[0_u32; 3]; 2];
-        let mut count = 0;
+        let mut board_average = AverageColour::default();
+        let mut shot_average = AverageColour::default();
         for y in top..top + PICTURE_BLOCK {
             for x in left..left + PICTURE_BLOCK {
                 let here = (x as f64 + 0.5, y as f64 + 0.5);
@@ -534,21 +552,14 @@ impl<'a> Placed<'a> {
                 if let (Some(a), Some(b)) =
                     (point_colour(board, here), point_colour(self.shot, there))
                 {
-                    for (sum, rgb) in sums.iter_mut().zip([a, b]) {
-                        for (total, channel) in sum.iter_mut().zip(rgb) {
-                            *total += u32::from(channel);
-                        }
-                    }
-                    count += 1;
+                    board_average.add(a);
+                    shot_average.add(b);
                 }
             }
         }
-        if count == 0 {
-            return None;
-        }
-        let [a, b] = sums.map(|sum| sum.map(|total| ((total + count / 2) / count) as u8));
-        self.pictures.borrow_mut().insert(key, (a, b));
-        Some((a, b))
+        let colours = (board_average.colour()?, shot_average.colour()?);
+        self.pictures.borrow_mut().insert(key, colours);
+        Some(colours)
     }
 
     /// How the pictures differ at the point of the board's frame, in each
