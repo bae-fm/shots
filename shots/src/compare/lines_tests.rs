@@ -2,7 +2,8 @@ use super::*;
 use crate::compare::Side;
 use crate::compare::ink::tests::{WHITE, at, painted};
 use crate::compare::ink::{Background, inked};
-use crate::shots::Picture;
+use crate::compare::normalize::Entry;
+use crate::shots::{Picture, Role};
 
 /// A picture 600 by 120 points that draws each of <lines>, a left edge and a
 /// right edge in points, as a white bar 16 pt high, the first at y 24 and
@@ -36,9 +37,20 @@ fn breaks_of(board: &Picture, shot: &Picture) -> Option<Breaks> {
     };
     let (board_side, shot_side) = (side(board), side(shot));
     let (board_ink, shot_ink) = inked(&board_side, &shot_side);
+    let entry = Entry {
+        index: 0,
+        folded: Vec::new(),
+        kind: Role::Text,
+        words: String::new(),
+        value: String::new(),
+        enabled: None,
+        selected: false,
+        focused: None,
+        selection: None,
+    };
     breaks(
-        (&board_ink, AREA, Background::TextColumns { own: 0 }),
-        (&shot_ink, AREA, Background::TextColumns { own: 0 }),
+        (&board_ink, AREA, Background::TextColumns { entry: &entry }),
+        (&shot_ink, AREA, Background::TextColumns { entry: &entry }),
         22.0,
     )
     .expect("the area is read")

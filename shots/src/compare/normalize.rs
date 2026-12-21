@@ -42,6 +42,23 @@ impl Entry {
         )
     }
 
+    /// The indices of the elements that make up this entry: the element, what
+    /// was folded into it, and the inner half of each selectable text among
+    /// them ([`is_selectable_copy`]), which the outer half stands for.
+    pub(crate) fn elements(&self, list: &[Element]) -> Vec<usize> {
+        let mut own: Vec<usize> = std::iter::once(self.index)
+            .chain(self.folded.iter().copied())
+            .collect();
+        let copies: Vec<usize> = (0..list.len())
+            .filter(|&i| {
+                is_selectable_copy(list, i)
+                    && list[i].parent.is_some_and(|parent| own.contains(&parent))
+            })
+            .collect();
+        own.extend(copies);
+        own
+    }
+
     pub(crate) fn key(&self) -> (Role, String) {
         (self.kind, self.words.clone())
     }

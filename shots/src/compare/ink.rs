@@ -5,6 +5,7 @@ use super::INK_TOLERANCE;
 use super::Side;
 use super::caret::carets;
 use super::colour::{Contrast, Lab, Rgb, background_of, pixel};
+use super::normalize::Entry;
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 use std::fmt;
@@ -164,21 +165,20 @@ pub(crate) struct Inked<'a> {
 
 /// Where ink takes its background samples.
 #[derive(Clone, Copy)]
-pub(super) enum Background {
+pub(super) enum Background<'a> {
     Ring,
-    /// The column samples of the text at index <own> of the side's elements,
-    /// outside the boxes of the other texts.
+    /// The column samples of the text of <entry>, outside the boxes of the
+    /// texts that are not part of the entry ([`Entry::elements`]).
     TextColumns {
-        own: usize,
+        entry: &'a Entry,
     },
 }
 
-impl Background {
-    /// The background for the element at index <own> of the side's
-    /// elements, which has the role <role>.
-    pub(super) fn for_role(role: Role, own: usize) -> Self {
-        if role == Role::Text {
-            Self::TextColumns { own }
+impl<'a> Background<'a> {
+    /// The background for <entry>, an entry of the side that is measured.
+    pub(super) fn for_role(entry: &'a Entry) -> Self {
+        if entry.kind == Role::Text {
+            Self::TextColumns { entry }
         } else {
             Self::Ring
         }
@@ -264,7 +264,7 @@ impl<'a> Inked<'a> {
     pub(super) fn ink(
         &self,
         area: Bounds,
-        background: Background,
+        background: Background<'_>,
     ) -> Result<Option<Ink>, Unmeasured> {
         let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
         self.read(area, background, |x, y, contrast| {
@@ -287,7 +287,7 @@ impl<'a> Inked<'a> {
     pub(crate) fn lines(
         &self,
         area: Bounds,
-        background: Background,
+        background: Background<'_>,
     ) -> Result<Vec<Bounds>, Unmeasured> {
         let mut rows: Vec<Rect> = Vec::new();
         self.read(area, background, |x, y, contrast| {
@@ -345,12 +345,12 @@ impl<'a> Inked<'a> {
 
     /// The colours just above and below each column of text, where both
     /// samples show outside the boxes of other text and their contrast allows
-    /// them to describe one surface. The box of the text at index <own> is
-    /// left out: rounded outward, it can cover a sample row that the
+    /// them to describe one surface. The boxes of the elements of <entry>
+    /// are left out: rounded outward, they can cover a sample row that the
     /// nearest-rounded <rect> leaves outside the area.
     fn text_columns(
         &self,
-        own: usize,
+        entry: &Entry,
         rect: Rect,
         contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
     ) -> Vec<Option<[Rgb; 2]>> {
@@ -360,13 +360,14 @@ impl<'a> Inked<'a> {
         }
         let above = rect.top - 1;
         let below = rect.bottom;
+        let own = entry.elements(self.side.elements);
         let text_boxes: Vec<Rect> = self
             .side
             .elements
             .iter()
             .enumerate()
             .filter(|(index, element)| {
-                *index != own && element.role == Role::Text && !element.bounds.is_empty()
+                !own.contains(index) && element.role == Role::Text && !element.bounds.is_empty()
             })
             .map(|(_, element)| Rect::covered_by(picture, self.side.scale, element.bounds))
             .filter(|text| {
@@ -397,7 +398,7 @@ impl<'a> Inked<'a> {
     fn read(
         &self,
         area: Bounds,
-        background: Background,
+        background: Background<'_>,
         mut visit: impl FnMut(i64, i64, Contrast),
     ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
@@ -442,7 +443,7 @@ impl<'a> Inked<'a> {
         };
         let columns = match background {
             Background::Ring => Vec::new(),
-            Background::TextColumns { own } => self.text_columns(own, rect, &mut contrast),
+            Background::TextColumns { entry } => self.text_columns(entry, rect, &mut contrast),
         };
         let distance = rect.height() + 1;
         for (x, y, colour) in pixels {

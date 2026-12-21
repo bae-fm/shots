@@ -690,11 +690,13 @@ impl Warning {
 /// same pixels wherever either has it, as under a sheet that hides it. Its
 /// boxes take no part, since they may move around a drawing that stays.
 fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
-    let boxed = |matched: &Matched| {
+    fn boxed<'a>(board: &Entry, matched: &'a Matched) -> Option<(&'a Entry, Bounds)> {
         let (_, shot) = matched.pairs.iter().find(|(b, _)| b.index == board.index)?;
-        Some((shot.index, shot.bounds(matched.side.elements)))
-    };
-    let (Some((here_index, here)), Some((there_index, there))) = (boxed(now), boxed(base)) else {
+        Some((shot, shot.bounds(matched.side.elements)))
+    }
+    let (Some((here_entry, here)), Some((there_entry, there))) =
+        (boxed(board, now), boxed(board, base))
+    else {
         return false;
     };
     let area = Bounds::union(here, [there]);
@@ -709,8 +711,8 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
     let in_place = match (
-        now_ink.ink(area, ink::Background::for_role(board.kind, here_index)),
-        base_ink.ink(area, ink::Background::for_role(board.kind, there_index)),
+        now_ink.ink(area, ink::Background::for_role(here_entry)),
+        base_ink.ink(area, ink::Background::for_role(there_entry)),
     ) {
         (Ok(Some(here)), Ok(Some(there))) => {
             let (here, there) = ink::edges(&here, &there);

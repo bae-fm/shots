@@ -398,8 +398,8 @@ pub(crate) fn drawn_places(
             shot_box,
             shot_area,
         ));
-        let board_background = Background::for_role(b.kind, b.index);
-        let shot_background = Background::for_role(s.kind, s.index);
+        let board_background = Background::for_role(b);
+        let shot_background = Background::for_role(s);
         let (from, to) = match (
             board_ink.ink(board_area, board_background),
             shot_ink.ink(shot_area, shot_background),

@@ -28,7 +28,7 @@ pub(crate) struct Breaks {
 fn lines(
     ink: &Inked,
     area: Bounds,
-    background: Background,
+    background: Background<'_>,
     size: f64,
 ) -> Result<Vec<Bounds>, Unmeasured> {
     let mut joined: Vec<Bounds> = Vec::new();
@@ -62,8 +62,8 @@ fn lines(
 /// lines, which the text's height speaks for. An error when the measure
 /// cannot read an area.
 pub(crate) fn breaks(
-    (board_ink, board_area, board_background): (&Inked, Bounds, Background),
-    (shot_ink, shot_area, shot_background): (&Inked, Bounds, Background),
+    (board_ink, board_area, board_background): (&Inked, Bounds, Background<'_>),
+    (shot_ink, shot_area, shot_background): (&Inked, Bounds, Background<'_>),
     size: f64,
 ) -> Result<Option<Breaks>, Unmeasured> {
     let widths = |lines: Vec<Bounds>| lines.iter().map(|line| line.width).collect::<Vec<_>>();

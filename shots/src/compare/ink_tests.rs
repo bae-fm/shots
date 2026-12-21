@@ -47,6 +47,21 @@ pub(crate) fn at(x: f64, y: f64, width: f64, height: f64) -> Bounds {
     }
 }
 
+/// The entry of the text at index <index>, with <folded> folded into it.
+fn text_entry(index: usize, folded: &[usize]) -> Entry {
+    Entry {
+        index,
+        folded: folded.to_vec(),
+        kind: Role::Text,
+        words: String::new(),
+        value: String::new(),
+        enabled: None,
+        selected: false,
+        focused: None,
+        selection: None,
+    }
+}
+
 fn side<'a>(elements: &'a [Element], picture: &'a Picture, unshot: &'a [Bounds]) -> Side<'a> {
     Side {
         elements,
@@ -196,7 +211,12 @@ fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
     let side = side(&[], &picture, &[]);
     let inked = Inked::new(&side, &[at(75.0, 4.5, 5.0, 0.5)]);
     assert_eq!(
-        inked.ink(at(5.0, 5.0, 90.0, 20.0), Background::TextColumns { own: 0 }),
+        inked.ink(
+            at(5.0, 5.0, 90.0, 20.0),
+            Background::TextColumns {
+                entry: &text_entry(0, &[])
+            }
+        ),
         Ok(Some(solid(at(20.0, 5.0, 60.0, 20.0))))
     );
 }
@@ -228,7 +248,70 @@ fn the_measured_text_box_does_not_hide_its_own_column_samples() {
         inked.ink(
             // The area the other side's taller box grows this one to.
             at(0.0, 24.3, 10.0, 1.4),
-            Background::TextColumns { own: 0 }
+            Background::TextColumns {
+                entry: &text_entry(0, &[])
+            }
+        ),
+        Ok(Some(solid(glyph)))
+    );
+}
+
+/// A picture and the glyph it draws for the fractional-box tests: the area
+/// that starts at 24.3 pt has the shaded row 48 above it.
+fn shaded_rows() -> (Picture, Bounds) {
+    let glyph = at(3.0, 24.5, 2.0, 0.5);
+    let picture = painted(
+        10.0,
+        40.0,
+        2.0,
+        &[
+            (at(0.0, 0.0, 10.0, 24.5), [64, 64, 64]),
+            (at(0.0, 24.5, 10.0, 0.5), [72, 72, 72]),
+            (at(0.0, 25.0, 10.0, 0.5), [80, 80, 80]),
+            (at(0.0, 25.5, 10.0, 14.5), [88, 88, 88]),
+            (glyph, WHITE),
+        ],
+    );
+    (picture, glyph)
+}
+
+#[test]
+fn the_texts_folded_into_the_measured_text_do_not_hide_its_column_samples() {
+    let (picture, glyph) = shaded_rows();
+    let mut first = element(Role::Text, Some("One"), None);
+    first.bounds = at(0.0, 24.3, 10.0, 0.4);
+    let mut last = element(Role::Text, Some("Two"), None);
+    last.bounds = at(0.0, 24.3, 10.0, 1.0);
+    let elements = [first, last];
+    let side = side(&elements, &picture, &[]);
+    let inked = Inked::new(&side, &[]);
+    assert_eq!(
+        inked.ink(
+            at(0.0, 24.3, 10.0, 1.4),
+            Background::TextColumns {
+                entry: &text_entry(0, &[1])
+            }
+        ),
+        Ok(Some(solid(glyph)))
+    );
+}
+
+#[test]
+fn the_inner_half_of_a_selectable_text_does_not_hide_its_column_samples() {
+    let (picture, glyph) = shaded_rows();
+    let mut outer = element(Role::Text, Some("Label"), None);
+    outer.bounds = at(0.0, 24.3, 10.0, 1.0);
+    let mut inner = outer.clone();
+    inner.parent = Some(0);
+    let elements = [outer, inner];
+    let side = side(&elements, &picture, &[]);
+    let inked = Inked::new(&side, &[]);
+    assert_eq!(
+        inked.ink(
+            at(0.0, 24.3, 10.0, 1.4),
+            Background::TextColumns {
+                entry: &text_entry(0, &[])
+            }
         ),
         Ok(Some(solid(glyph)))
     );
@@ -251,7 +334,12 @@ fn text_ink_leaves_out_the_shade_between_two_samples() {
     let side = side(&[], &picture, &[]);
     let inked = Inked::new(&side, &[]);
     assert_eq!(
-        inked.ink(at(0.0, 1.0, 10.0, 0.5), Background::TextColumns { own: 0 }),
+        inked.ink(
+            at(0.0, 1.0, 10.0, 0.5),
+            Background::TextColumns {
+                entry: &text_entry(0, &[])
+            }
+        ),
         Ok(Some(solid(glyph)))
     );
 }
