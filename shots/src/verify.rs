@@ -666,35 +666,28 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         scale: pair.board.list.scale,
         unshot: &board_unshot,
     };
-    let platform = pair.name.platform();
-    let matched = |side: &Side| {
-        compare::compare_sides(
-            platform,
-            &board,
+    fn matched<'a>(shot: &'a Shot, board: &Side, pair: &Checked) -> compare::Matched<'a> {
+        let side = shot_side(shot);
+        compare::Matched {
+            pairs: compare::compare_sides(
+                pair.name.platform(),
+                board,
+                &side,
+                &pair.board.list.slots,
+                pair.board.list.states_selection,
+            )
+            .pairs,
             side,
-            &pair.board.list.slots,
-            pair.board.list.states_selection,
-        )
-        .pairs
-    };
-    let current = shot_side(shot);
-    let before = shot_side(base);
-    compare::since_base(
-        platform,
-        &board,
-        pair.board.list.window.as_ref(),
-        &compare::Matched {
-            pairs: matched(&current),
-            side: current,
             clips: &shot.list.clips,
             materials: &shot.list.materials,
-        },
-        &compare::Matched {
-            pairs: matched(&before),
-            side: before,
-            clips: &base.list.clips,
-            materials: &base.list.materials,
-        },
+        }
+    }
+    compare::since_base(
+        pair.name.platform(),
+        &board,
+        pair.board.list.window.as_ref(),
+        &matched(shot, &board, pair),
+        &matched(base, &board, pair),
         &pair.analysis.warnings,
     )
 }
