@@ -319,6 +319,54 @@ fn text_on_a_shaded_background_keeps_its_width() {
     );
 }
 
+fn text_over_shading(bottom_green: u8, inset: f64) -> Drawing {
+    let mut shapes = vec![(at(0.0, 0.0, 228.0, 44.0), [57, 55, 57])];
+    let top = [60, 86, 70];
+    let bottom = [62, bottom_green, 73];
+    for row in 0..70 {
+        let fraction = f64::from(row) / 69.0;
+        let colour = std::array::from_fn(|channel| {
+            let start = f64::from(top[channel]);
+            let end = f64::from(bottom[channel]);
+            (start + (end - start) * fraction).round() as u8
+        });
+        shapes.push((at(100.0, 4.5 + f64::from(row) / SCALE, 0.5, 0.5), colour));
+    }
+    let height = 34.0 - 2.0 * inset;
+    shapes.extend([
+        (at(10.0, 5.0 + inset, 85.0, height), WHITE),
+        (at(105.0, 5.0 + inset, 100.0, height), WHITE),
+    ]);
+    Drawing {
+        elements: vec![sized_text("Shaded text", (5.0, 5.0, 218.0, 34.0), 24.0)],
+        picture: painted(228.0, 44.0, SCALE, &shapes),
+    }
+}
+
+#[test]
+fn text_height_stays_equal_across_the_foreground_cutoff() {
+    // The board's samples differ by ΔE 9.84 and the shot's by ΔE 10.72.
+    let board = text_over_shading(74, 5.0);
+    let shot = text_over_shading(73, 5.0);
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert_eq!(
+        warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
+        Vec::<String>::new()
+    );
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+}
+
+#[test]
+fn taller_glyphs_over_shading_warn() {
+    let board = text_over_shading(74, 5.0);
+    let shot = text_over_shading(73, 2.0);
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        ["“Shaded text” is 6 pt taller in the shot"]
+    );
+}
+
 #[test]
 fn neighbouring_glyphs_in_the_sample_rows_leave_text_geometry_unchanged() {
     let drawing = |y, height, above, below| Drawing {
