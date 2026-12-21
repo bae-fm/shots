@@ -17,6 +17,8 @@ def _format_impl(ctx):
         "\n".join([
             "#!/bin/bash",
             "set -euo pipefail",
+            # ktlint shares this program's runfiles, including its JDK.
+            'export RUNFILES_DIR="${PWD%/*}"',
             "export RUSTFMT=" + runfile(toolchain.rustfmt),
             "export CARGO=" + runfile(toolchain.cargo),
             "export RUSTC=" + runfile(toolchain.rustc),
