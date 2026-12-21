@@ -10,11 +10,8 @@ import Testing
 struct ControlLookupTests {
     /// A window with two buttons named Queue, the first turned off and each
     /// at its own height, and one named Play.
-    private func window() -> NSWindow {
-        // AppKit answers the accessibility API for a process once its
-        // application has finished launching.
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.finishLaunching()
+    private func window() async throws -> NSWindow {
+        try await TestApp.launch()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -48,8 +45,8 @@ struct ControlLookupTests {
     /// The control found is the first enabled one of the full read, with the
     /// box that read gives it.
     @Test
-    func findsTheFirstEnabledControlOfAName() throws {
-        let window = window()
+    func findsTheFirstEnabledControlOfAName() async throws {
+        let window = try await window()
         defer { window.close() }
         let listed = try AccessibilityTree.read(of: window, subject: "window")
             .nodes
@@ -66,8 +63,8 @@ struct ControlLookupTests {
     }
 
     @Test
-    func findsNoControlOfANameTheWindowLacks() throws {
-        let window = window()
+    func findsNoControlOfANameTheWindowLacks() async throws {
+        let window = try await window()
         defer { window.close() }
 
         #expect(try lookUp("Shuffle", in: window) == nil)
@@ -76,8 +73,8 @@ struct ControlLookupTests {
     /// The element of a process that does not exist answers no read, so the
     /// error names it by the elements that hold it.
     @Test
-    func aFailedReadNamesTheElementAndWhatHoldsIt() throws {
-        let window = window()
+    func aFailedReadNamesTheElementAndWhatHoldsIt() async throws {
+        let window = try await window()
         defer { window.close() }
         let listed = try AccessibilityTree.listedWindow(
             window,
@@ -104,8 +101,8 @@ struct ControlLookupTests {
     }
 
     @Test
-    func describesAnElementByItsRoleNameAndHolders() throws {
-        let window = window()
+    func describesAnElementByItsRoleNameAndHolders() async throws {
+        let window = try await window()
         defer { window.close() }
         let listed = try AccessibilityTree.listedWindow(
             window,

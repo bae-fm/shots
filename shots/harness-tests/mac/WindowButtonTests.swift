@@ -11,11 +11,8 @@ struct WindowButtonTests {
     /// window button and nothing it holds, so the read asks that service
     /// nothing.
     @Test
-    func listsEachWindowButtonAndNothingItHolds() throws {
-        // AppKit answers the accessibility API for a process once its
-        // application has finished launching.
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.finishLaunching()
+    func listsEachWindowButtonAndNothingItHolds() async throws {
+        try await TestApp.launch()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],

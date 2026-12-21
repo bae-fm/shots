@@ -7,10 +7,12 @@ import Testing
 /// renderer draws as key without making it key.
 @MainActor
 struct FieldFocusTests {
+    init() async throws {
+        try await TestApp.launch()
+    }
+
     /// A window with a field that takes the keys and one that does not.
     private func window(at y: CGFloat) -> NSWindow {
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.finishLaunching()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: y, width: 400, height: 120),
             styleMask: [.titled],

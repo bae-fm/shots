@@ -9,8 +9,6 @@ struct FieldSelectionTests {
     /// A window with one field that holds an address and one that holds a
     /// name, the first editing with its whole text selected.
     private func window() -> NSWindow {
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.finishLaunching()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 120),
             styleMask: [.titled],
@@ -34,7 +32,8 @@ struct FieldSelectionTests {
     /// mac.settings.invite.dropbox: the shot selects all of the address in
     /// the focused field, and the list says so of that field alone.
     @Test
-    func listsTheWordsAFieldSelects() throws {
+    func listsTheWordsAFieldSelects() async throws {
+        try await TestApp.launch()
         let window = window()
         defer { window.close() }
         let list = try ShotElementList.read(

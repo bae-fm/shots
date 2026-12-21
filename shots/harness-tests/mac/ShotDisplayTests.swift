@@ -20,46 +20,6 @@ private struct PlainDressing: ShotDressing {
     func undress() {}
 }
 
-/// The test process as a running background app, which `swift test`'s is
-/// not until asked: AppKit lists a new display, and the accessibility API
-/// gives a window's tree, only in an app that runs its event loop.
-@MainActor
-private enum TestApp {
-    enum Failure: Error {
-        case refusedBackgroundPolicy
-    }
-
-    private static var launching: Task<Void, any Error>?
-
-    /// Return once the app runs. The first call starts it.
-    static func launch() async throws {
-        let task = launching ?? Task { try await start() }
-        launching = task
-        try await task.value
-    }
-
-    private static func start() async throws {
-        guard NSApplication.shared.setActivationPolicy(.accessory) else {
-            throw Failure.refusedBackgroundPolicy
-        }
-        await withCheckedContinuation { running in
-            // A run loop block, since the event loop never returns: started
-            // from the main queue it would hold the queue, and no main-actor
-            // work would run again.
-            CFRunLoopPerformBlock(
-                CFRunLoopGetMain(),
-                CFRunLoopMode.commonModes.rawValue
-            ) {
-                MainActor.assumeIsolated {
-                    DispatchQueue.main.async { running.resume() }
-                    NSApplication.shared.run()
-                }
-            }
-            CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
-    }
-}
-
 /// The words a test's field holds, which the test reads after its scene.
 @MainActor
 private final class FieldText {
@@ -360,7 +320,6 @@ struct ShotDisplayTests {
 
     @Test
     func handingTheKeyFocusBackLeavesTheAppInactive() async throws {
-        try await TestApp.launch()
         let earlier = try #require(
             NSWorkspace.shared.frontmostApplication ?? ShotRenderer.finder
         )
