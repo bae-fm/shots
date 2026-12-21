@@ -1250,8 +1250,9 @@ fn sync_breaks(
         },
         board.window.as_ref(),
         &shot.materials,
-        &found.pairs,
+        &found,
     )
+    .differences
     .into_iter()
     .filter(|warning| matches!(warning, Warning::LineBreaks { .. }))
     .inspect(|warning| assert_eq!(warning.entry(), Some(board_button)))
