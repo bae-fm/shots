@@ -80,7 +80,7 @@ fn a_last_word_that_moves_down_a_line_is_another_break() {
 fn text_on_glass() -> Picture {
     let mut picture = lines_at(&[(200.0, 380.0), (200.0, 346.0), (200.0, 365.0)], &[]);
     let width = picture.width as usize;
-    for (index, pixel) in picture.pixels.chunks_exact_mut(4).enumerate() {
+    for (index, pixel) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let x = (index % width) as f64 / 2.0;
         let y = (index / width) as f64 / 2.0;
         let light = (44.0 - (x - 355.0).hypot(y - 58.0)) as u8;
