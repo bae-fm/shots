@@ -227,7 +227,7 @@ pub(crate) fn compare<'a>(
         !(omits_cancel
             && entry.kind == Role::Button
             && entry.words == "Cancel"
-            && inside_dialog(boards, entry.index))
+            && cover::dialog_layer(boards, entry.index).is_some())
     };
     let covered = slots.covered();
     let outside = |list: &'a [Element]| {
@@ -284,7 +284,7 @@ fn compare_kept(
     let board = fold_merged(board, &shot, (boards, shots), joints);
     let in_dialog: Vec<bool> = board
         .iter()
-        .map(|e| inside_dialog(boards, e.index))
+        .map(|e| cover::dialog_layer(boards, e.index).is_some())
         .collect();
     let steps = align_by_window(&board, &in_dialog, &shot);
 
@@ -386,18 +386,6 @@ fn compare_kept(
         board,
         shot,
     }
-}
-
-/// Whether the board's element `index` sits inside a dialog or alert.
-fn inside_dialog(board: &[Element], index: usize) -> bool {
-    let mut at = Some(index);
-    while let Some(i) = at {
-        if matches!(board[i].native.as_str(), "dialog" | "alertdialog") {
-            return true;
-        }
-        at = board[i].parent.filter(|p| *p < i);
-    }
-    false
 }
 
 /// The alignment of the board's entries with the shot's, comparing reading

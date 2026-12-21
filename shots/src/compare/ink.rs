@@ -5,6 +5,7 @@ use super::INK_TOLERANCE;
 use super::Side;
 use super::caret::carets;
 use super::colour::{Contrast, Lab, Rgb, background_of, pixel};
+use super::cover;
 use super::normalize::Entry;
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
@@ -343,40 +344,68 @@ impl<'a> Inked<'a> {
         Ok(ShownPixels { rect, pixels })
     }
 
-    /// The colours just above and below each column of text, where both
-    /// samples show outside the boxes of other text. The boxes of the
-    /// elements of <entry> are left out: rounded outward, they can cover a
-    /// sample row that the nearest-rounded <rect> leaves outside the area.
-    fn text_columns(&self, entry: &Entry, rect: Rect) -> Vec<Option<[Rgb; 2]>> {
+    /// The background colours at both ends of each column of text. The
+    /// samples lie outside the boxes of other text that draws on the same
+    /// surface. A rounded box of <entry> can extend onto a sample row.
+    fn text_columns(
+        &self,
+        entry: &Entry,
+        rect: Rect,
+        contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
+    ) -> Vec<Option<[Rgb; 2]>> {
         let picture = self.side.picture;
         if rect.top == 0 || rect.bottom == i64::from(picture.height) {
             return Vec::new();
         }
         let above = rect.top - 1;
         let below = rect.bottom;
-        let own = entry.elements(self.side.elements);
-        let text_boxes: Vec<Rect> = self
-            .side
-            .elements
+        let list = self.side.elements;
+        let scale = self.side.scale;
+        let own = entry.elements(list);
+        let dialog = cover::dialog_layer(list, entry.index)
+            .map(|i| (i, Rect::of(picture, scale, list[i].bounds)));
+        let text_boxes: Vec<_> = list
             .iter()
             .enumerate()
             .filter(|(index, element)| {
                 !own.contains(index) && element.role == Role::Text && !element.bounds.is_empty()
             })
-            .map(|(_, element)| Rect::covered_by(picture, self.side.scale, element.bounds))
-            .filter(|text| {
-                let rows = text.top..text.bottom;
+            .map(|(i, element)| (i, Rect::covered_by(picture, scale, element.bounds)))
+            .filter(|(_, text)| {
                 text.left < rect.right
                     && text.right > rect.left
-                    && (rows.contains(&above) || rows.contains(&below))
+                    && text.top <= below
+                    && text.bottom > above
             })
             .collect();
         let sample = |x, y| {
-            (self.is_shown(x, y) && !text_boxes.iter().any(|text| text.holds(x, y)))
+            let glyph_box = text_boxes.iter().any(|&(i, text)| {
+                text.holds(x, y)
+                    && !dialog.is_some_and(|(layer, bounds)| i < layer && bounds.holds(x, y))
+            });
+            (self.is_shown(x, y) && !glyph_box)
                 .then(|| pixel(picture, x, y).expect("the picture contains the sample pixel"))
         };
         (rect.left..rect.right)
-            .map(|x| Some([sample(x, above)?, sample(x, below)?]))
+            .map(|x| {
+                let (top, bottom) = (sample(x, above)?, sample(x, below)?);
+                if contrast(top, bottom) != Contrast::Far {
+                    return Some([top, bottom]);
+                }
+                // A border can lie on an outside row. When the inside row
+                // matches the opposite sample, the change is at the edge,
+                // not a gradient across the column.
+                let mut matches = |inside: Option<Rgb>, opposite| {
+                    inside.is_some_and(|colour| contrast(opposite, colour) == Contrast::Background)
+                };
+                let top_crosses = matches(sample(x, rect.top), bottom);
+                let bottom_crosses = matches(sample(x, rect.bottom - 1), top);
+                Some(match (top_crosses, bottom_crosses) {
+                    (true, false) => [bottom; 2],
+                    (false, true) => [top; 2],
+                    _ => [top, bottom],
+                })
+            })
             .collect()
     }
 
@@ -433,7 +462,7 @@ impl<'a> Inked<'a> {
         };
         let columns = match background {
             Background::Ring => Vec::new(),
-            Background::TextColumns { entry } => self.text_columns(entry, rect),
+            Background::TextColumns { entry } => self.text_columns(entry, rect, &mut contrast),
         };
         let distance = rect.height() + 1;
         for (x, y, colour) in pixels {

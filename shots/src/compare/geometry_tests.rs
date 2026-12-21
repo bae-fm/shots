@@ -368,6 +368,136 @@ fn taller_glyphs_over_shading_warn() {
 }
 
 #[test]
+fn a_ring_above_an_album_title_does_not_resize_it() {
+    let title = |width, rim: Option<Bounds>| {
+        let mut shapes = vec![(at(5.0, 8.0, 95.0, 10.5), WHITE)];
+        shapes.extend(rim.map(|rim| (rim, [238, 152, 193])));
+        Drawing {
+            elements: vec![sized_text("Low Tide Hours", (4.0, 5.0, width, 16.0), 13.0)],
+            picture: painted(244.0, 26.0, SCALE, &shapes),
+        }
+    };
+    let board = title(96.0, None);
+    let shot = title(237.0, Some(at(106.0, 4.5, 128.0, 0.5)));
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_picker_border_below_release_metadata_does_not_resize_it() {
+    let metadata = |y, border_y| Drawing {
+        elements: vec![sized_text(
+            "FLAC · 44.1 kHz · 16-bit · Stereo",
+            (4.0, y, 174.5, 14.0),
+            11.5,
+        )],
+        picture: painted(
+            184.0,
+            24.0,
+            SCALE,
+            &[
+                (at(0.0, 0.0, 184.0, 24.0), [24, 24, 36]),
+                (at(5.0, 6.0, 173.0, 9.0), [106, 106, 122]),
+                (at(26.0, border_y, 156.0, 1.0), [73, 73, 85]),
+            ],
+        ),
+    };
+    let board = metadata(3.75, 18.0);
+    let shot = metadata(4.0, 19.0);
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+fn alert_over_text(
+    words: &str,
+    (first, last): (f64, f64),
+    (second_y, bottom): (f64, f64),
+    glow: [u8; 3],
+    behind: Option<&str>,
+) -> Drawing {
+    let face = [49, 49, 52];
+    let mut shapes = vec![(at(0.0, 0.0, 224.0, bottom + 5.0), face)];
+    for row in 0..(2.0 * bottom - 6.0) as u32 {
+        let y = 3.5 + f64::from(row) / SCALE;
+        let fraction = (y - 3.5) / (bottom - 3.5);
+        let shade = std::array::from_fn(|channel| {
+            let start = f64::from(glow[channel]);
+            (start + (f64::from(face[channel]) - start) * fraction).round() as u8
+        });
+        shapes.push((at(first + 6.0, y, 20.0, 0.5), shade));
+    }
+    shapes.extend([
+        (at(6.0, 8.0, first, 10.0), WHITE),
+        (at(6.0, second_y, last, 10.0), WHITE),
+    ]);
+    let mut dialog = boxed(Role::Other, "alert", 2.0, 1.0, 220.0, bottom + 3.0);
+    dialog.native = if behind.is_some() {
+        "AXSheet"
+    } else {
+        "alertdialog"
+    }
+    .to_string();
+    let mut elements = Vec::new();
+    elements.extend(
+        behind.map(|label| boxed(Role::Text, label, first + 6.0, bottom - 4.0, 20.0, 14.0)),
+    );
+    let mut message = sized_text(words, (4.0, 4.0, 218.0, bottom - 4.0), 13.0);
+    message.parent = Some(elements.len());
+    elements.extend([dialog, message]);
+    Drawing {
+        elements,
+        picture: painted(224.0, bottom + 5.0, SCALE, &shapes),
+    }
+}
+
+#[test]
+fn an_error_alert_keeps_its_break_over_text_from_the_library() {
+    let words = "Could not reach the cloud. dns error: failed to lookup address";
+    let board = alert_over_text(words, (159.0, 207.0), (40.0, 54.0), [91, 86, 80], None);
+    let shot = alert_over_text(
+        words,
+        (159.0, 207.0),
+        (40.0, 54.0),
+        [88, 82, 78],
+        Some("Ines Varga Trio"),
+    );
+    let warnings = warnings_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn an_own_titles_error_alert_keeps_its_break_over_text_from_the_library() {
+    let words = "Could not reach the cloud. dns error: failed to lookup address";
+    let board = alert_over_text(words, (159.0, 207.0), (40.0, 54.0), [92, 86, 81], None);
+    let shot = alert_over_text(
+        words,
+        (159.0, 207.0),
+        (40.0, 54.0),
+        [86, 81, 76],
+        Some("Ines Varga Trio"),
+    );
+    let warnings = warnings_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn a_pairing_alert_keeps_its_width_and_break_over_text_from_the_library() {
+    let words = "The AirPlay speaker no longer accepts this device.";
+    let board = alert_over_text(words, (180.5, 119.5), (24.0, 38.0), [91, 86, 80], None);
+    let shot = alert_over_text(
+        words,
+        (180.0, 119.5),
+        (24.0, 38.0),
+        [88, 82, 78],
+        Some("Glass Harbor"),
+    );
+    let warnings = warnings_on(Platform::Mac, &board, &shot, 0.0, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
 fn neighbouring_glyphs_in_the_sample_rows_leave_text_geometry_unchanged() {
     let drawing = |y, height, above, below| Drawing {
         elements: vec![

@@ -198,3 +198,15 @@ fn root(list: &[Element], index: usize) -> usize {
         .last()
         .expect("a chain holds its start")
 }
+
+/// The nearest dialog that draws the element at <index>.
+pub(super) fn dialog_layer(list: &[Element], index: usize) -> Option<usize> {
+    chain(list, (index < list.len()).then_some(index))
+        .into_iter()
+        .find(|&i| {
+            matches!(
+                list[i].native.as_str(),
+                "dialog" | "alertdialog" | "AXSheet"
+            )
+        })
+}
