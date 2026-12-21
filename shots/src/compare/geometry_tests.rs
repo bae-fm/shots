@@ -279,6 +279,47 @@ fn a_text_that_a_wider_box_holds_is_measured_in_that_box_on_both_sides() {
 }
 
 #[test]
+fn text_on_a_shaded_background_keeps_its_width() {
+    let words = "The link goes to https://junovale.example/";
+    let first_line = at(22.0, 22.0, 100.0, 10.0);
+    let second_line = at(22.0, 38.0, 75.0, 10.0);
+    let board = Drawing {
+        elements: vec![sized_text(words, (21.0, 21.0, 102.0, 30.0), 13.0)],
+        picture: painted(
+            220.0,
+            70.0,
+            SCALE,
+            &[
+                (at(0.0, 0.0, 140.0, 70.0), [72, 74, 74]),
+                (at(140.0, 0.0, 80.0, 70.0), [54, 48, 62]),
+                (first_line, WHITE),
+                (second_line, WHITE),
+            ],
+        ),
+    };
+    let shot = |width| Drawing {
+        elements: vec![sized_text(words, (20.0, 20.0, 180.0, 32.0), 13.0)],
+        picture: painted(
+            220.0,
+            70.0,
+            SCALE,
+            &[(at(22.0, 22.0, width, 10.0), WHITE), (second_line, WHITE)],
+        ),
+    };
+    let (moves, warnings) = places_on(Platform::Mac, &board, &shot(100.0), 0.0, false);
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert_eq!(
+        warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot(92.0), 0.0, false),
+        [format!("“{words}” is 8 pt narrower in the shot")]
+    );
+}
+
+#[test]
 fn a_track_drawn_thinner_is_resized() {
     let mut board = buttons();
     board.push(boxed(Role::Slider, "Position", 30.0, 200.0, 300.0, 6.0));
@@ -542,20 +583,22 @@ fn a_title_that_breaks_its_lines_at_other_words_warns_of_its_breaks() {
         });
         e
     };
-    let drawn = |lines: [(f64, f64); 2]| Drawing {
+    let drawn = |lines: [(f64, f64); 2], right_shade| Drawing {
         elements: vec![title()],
         picture: painted(
             600.0,
             320.0,
             SCALE,
             &[
+                (at(0.0, 0.0, 600.0, 320.0), [72, 74, 74]),
+                (at(490.0, 0.0, 110.0, 320.0), right_shade),
                 (at(lines[0].0, 238.0, lines[0].1 - lines[0].0, 16.0), WHITE),
                 (at(lines[1].0, 264.0, lines[1].1 - lines[1].0, 16.0), WHITE),
             ],
         ),
     };
-    let board = drawn([(234.5, 456.5), (227.0, 463.5)]);
-    let shot = drawn([(168.0, 522.5), (299.0, 390.0)]);
+    let board = drawn([(234.5, 456.5), (227.0, 463.5)], [54, 48, 62]);
+    let shot = drawn([(168.0, 522.5), (299.0, 390.0)], [72, 74, 74]);
     assert!(warnings(&board, &shot).contains(
         &"“Check that your other device shows this code” breaks its lines at other words in the shot: they are 222 and 237 pt wide on the board and 355 and 91 pt in the shot"
             .to_string()

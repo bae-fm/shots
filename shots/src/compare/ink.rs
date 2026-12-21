@@ -4,7 +4,7 @@
 use super::INK_TOLERANCE;
 use super::Side;
 use super::caret::carets;
-use super::colour::{Contrast, Rgb, background_of, pixel};
+use super::colour::{Contrast, Lab, Rgb, background_of, pixel};
 use crate::shots::{Bounds, Element, Picture, Role};
 use std::collections::HashMap;
 use std::fmt;
@@ -162,6 +162,23 @@ pub(crate) struct Inked<'a> {
     hidden: Vec<Rect>,
 }
 
+/// Where ink takes its background samples.
+#[derive(Clone, Copy)]
+pub(super) enum Background {
+    Ring,
+    TextColumns,
+}
+
+impl Background {
+    pub(super) fn for_role(role: Role) -> Self {
+        if role == Role::Text {
+            Self::TextColumns
+        } else {
+            Self::Ring
+        }
+    }
+}
+
 /// The pictures of <first> and <second> as the ink measure reads them, each
 /// with the areas that either side hides ([`hidden`]) left out: a hidden area
 /// hides the same part of the drawing on both sides.
@@ -238,9 +255,13 @@ impl<'a> Inked<'a> {
     /// pixels alone, such as a second background that the area crosses, say
     /// nothing of where an element draws. An error when the measure cannot
     /// read the area.
-    pub(crate) fn ink(&self, area: Bounds) -> Result<Option<Ink>, Unmeasured> {
+    pub(super) fn ink(
+        &self,
+        area: Bounds,
+        background: Background,
+    ) -> Result<Option<Ink>, Unmeasured> {
         let (mut core, mut whole): (Option<Rect>, Option<Rect>) = (None, None);
-        self.read(area, |x, y, contrast| {
+        self.read(area, background, |x, y, contrast| {
             whole = Some(Rect::grown_to(whole, x, y));
             if contrast == Contrast::Far {
                 core = Some(Rect::grown_to(core, x, y));
@@ -255,11 +276,11 @@ impl<'a> Inked<'a> {
 
     /// The lines that the picture draws inside <area>: for each run of pixel
     /// rows that hold a pixel far from the background ([`Contrast::Far`]),
-    /// the bounds of those pixels, top to bottom. The background is
-    /// [`Inked::ink`]'s; an error when the measure cannot read the area.
+    /// the bounds of those pixels, top to bottom. An error when the measure
+    /// cannot read the area.
     pub(crate) fn lines(&self, area: Bounds) -> Result<Vec<Bounds>, Unmeasured> {
         let mut rows: Vec<Rect> = Vec::new();
-        self.read(area, |x, y, contrast| {
+        self.read(area, Background::TextColumns, |x, y, contrast| {
             if contrast != Contrast::Far {
                 return;
             }
@@ -312,14 +333,42 @@ impl<'a> Inked<'a> {
         Ok(ShownPixels { rect, pixels })
     }
 
-    /// Calls <visit> with each shown pixel of <area>, row by row, that is not
-    /// the background, and how far it is from it. The background is the
-    /// colour of most of the ring of pixels just outside the area
-    /// ([`background_of`]); where the area meets the picture's edge, the ring
-    /// runs along the area's own edge there.
+    /// The colours just above and below each column of text, where both
+    /// samples show and their contrast allows them to describe one surface.
+    fn text_columns(
+        &self,
+        rect: Rect,
+        contrast: &mut impl FnMut(Rgb, Rgb) -> Contrast,
+    ) -> Vec<Option<[Rgb; 2]>> {
+        let picture = self.side.picture;
+        if rect.top == 0 || rect.bottom == i64::from(picture.height) {
+            return Vec::new();
+        }
+        let sample = |x, y| {
+            if self.is_shown(x, y) {
+                pixel(picture, x, y)
+            } else {
+                None
+            }
+        };
+        (rect.left..rect.right)
+            .map(|x| {
+                let top = sample(x, rect.top - 1)?;
+                let bottom = sample(x, rect.bottom)?;
+                (contrast(top, bottom) != Contrast::Far).then_some([top, bottom])
+            })
+            .collect()
+    }
+
+    /// Calls <visit> with each shown pixel of <area>, row by row, that differs
+    /// from its background. Text interpolates between the samples of its
+    /// column where available. Other pixels use the dominant colour in the
+    /// ring around the area. At the picture's edge the ring runs along the
+    /// area's own edge.
     fn read(
         &self,
         area: Bounds,
+        background: Background,
         mut visit: impl FnMut(i64, i64, Contrast),
     ) -> Result<(), Unmeasured> {
         let picture = self.side.picture;
@@ -346,20 +395,43 @@ impl<'a> Inked<'a> {
             count(ring.left, y);
             count(ring.right - 1, y);
         }
-        let (background, centre) = background_of(&counts).ok_or(Unmeasured::BackgroundHidden)?;
-        // Most of an area is its background, and a drawing has few colours,
-        // so each colour is judged once.
-        let mut judged: HashMap<Rgb, Contrast> = HashMap::new();
-        for (x, y, colour) in pixels {
-            let contrast = if colour == background {
+        let (ring, centre) = background_of(&counts).ok_or(Unmeasured::BackgroundHidden)?;
+        let mut labs = HashMap::from([(ring, centre)]);
+        let mut judged = HashMap::new();
+        let mut contrast = |background, colour| {
+            if colour == background {
                 Contrast::Background
             } else {
-                *judged
-                    .entry(colour)
-                    .or_insert_with(|| Contrast::of(centre, colour))
+                *judged.entry((background, colour)).or_insert_with(|| {
+                    let background = *labs
+                        .entry(background)
+                        .or_insert_with(|| Lab::of(background));
+                    let colour = *labs.entry(colour).or_insert_with(|| Lab::of(colour));
+                    Contrast::between(background, colour)
+                })
+            }
+        };
+        let columns = match background {
+            Background::Ring => Vec::new(),
+            Background::TextColumns => self.text_columns(rect, &mut contrast),
+        };
+        let distance = rect.height() + 1;
+        for (x, y, colour) in pixels {
+            let local = match columns.get((x - rect.left) as usize).copied().flatten() {
+                Some([top, bottom]) if top != bottom => {
+                    let below_top = y - rect.top + 1;
+                    std::array::from_fn(|channel| {
+                        let weighted = i64::from(top[channel]) * (distance - below_top)
+                            + i64::from(bottom[channel]) * below_top;
+                        ((weighted + distance / 2) / distance) as u8
+                    })
+                }
+                Some([top, _]) => top,
+                None => ring,
             };
-            if contrast != Contrast::Background {
-                visit(x, y, contrast);
+            let judged = contrast(local, colour);
+            if judged != Contrast::Background {
+                visit(x, y, judged);
             }
         }
         Ok(())

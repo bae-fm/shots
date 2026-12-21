@@ -127,7 +127,11 @@ pub(crate) enum Contrast {
 impl Contrast {
     /// How far <colour> lies from the background <background>.
     pub(crate) fn of(background: Lab, colour: Rgb) -> Self {
-        let delta = delta_e(background, Lab::of(colour));
+        Self::between(background, Lab::of(colour))
+    }
+
+    pub(super) fn between(background: Lab, colour: Lab) -> Self {
+        let delta = delta_e(background, colour);
         if delta > FAR_FROM_BACKGROUND {
             Self::Far
         } else if delta > DELTA_E_TOLERANCE {

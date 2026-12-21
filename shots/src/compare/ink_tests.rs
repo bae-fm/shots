@@ -57,7 +57,7 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, unshot: &'a [Bounds])
 }
 
 fn ink_of(picture: &Picture, area: Bounds, hidden: &[Bounds]) -> Result<Option<Ink>, Unmeasured> {
-    Inked::new(&side(&[], picture, &[]), hidden).ink(area)
+    Inked::new(&side(&[], picture, &[]), hidden).ink(area, Background::Ring)
 }
 
 /// The ink of a drawing with no faint part: its core is its whole.
@@ -178,6 +178,48 @@ fn a_hidden_area_is_left_out_of_the_ink_and_the_background() {
             &[at(35.0, 5.0, 20.0, 20.0)]
         ),
         Ok(Some(solid(at(10.0, 10.0, 10.0, 10.0))))
+    );
+}
+
+#[test]
+fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
+    let picture = painted(
+        100.0,
+        30.0,
+        2.0,
+        &[
+            (at(0.0, 0.0, 70.0, 30.0), [72, 74, 74]),
+            (at(70.0, 0.0, 30.0, 30.0), [54, 48, 62]),
+            (at(20.0, 10.0, 10.0, 10.0), WHITE),
+        ],
+    );
+    let side = side(&[], &picture, &[]);
+    let inked = Inked::new(&side, &[at(75.0, 4.5, 5.0, 0.5)]);
+    assert_eq!(
+        inked.ink(at(5.0, 5.0, 90.0, 20.0), Background::TextColumns),
+        Ok(Some(solid(at(20.0, 5.0, 60.0, 20.0))))
+    );
+}
+
+#[test]
+fn text_ink_leaves_out_the_shade_between_two_samples() {
+    let glyph = at(3.0, 1.0, 2.0, 0.5);
+    let picture = painted(
+        10.0,
+        3.0,
+        2.0,
+        &[
+            (at(0.0, 0.5, 10.0, 0.5), [64, 64, 64]),
+            (at(0.0, 1.0, 10.0, 0.5), [76, 76, 76]),
+            (at(0.0, 1.5, 10.0, 0.5), [88, 88, 88]),
+            (glyph, WHITE),
+        ],
+    );
+    let side = side(&[], &picture, &[]);
+    let inked = Inked::new(&side, &[]);
+    assert_eq!(
+        inked.ink(at(0.0, 1.0, 10.0, 0.5), Background::TextColumns),
+        Ok(Some(solid(glyph)))
     );
 }
 

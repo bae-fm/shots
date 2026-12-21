@@ -6,7 +6,7 @@
 //! the drawing, so two boxes around one drawing say nothing.
 
 use super::cover;
-use super::ink::{Ink, Unmeasured, edges, inked};
+use super::ink::{Background, Ink, Unmeasured, edges, inked};
 use super::lines;
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
@@ -398,7 +398,11 @@ pub(crate) fn drawn_places(
             shot_box,
             shot_area,
         ));
-        let (from, to) = match (board_ink.ink(board_area), shot_ink.ink(shot_area)) {
+        let background = Background::for_role(b.kind);
+        let (from, to) = match (
+            board_ink.ink(board_area, background),
+            shot_ink.ink(shot_area, background),
+        ) {
             (Ok(Some(from)), Ok(Some(to))) => edges(&from, &to),
             (from, to) => {
                 let lacks = |side: &str, ink: Result<Option<Ink>, Unmeasured>| match ink {

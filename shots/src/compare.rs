@@ -708,7 +708,11 @@ fn unchanged(board: &Entry, now: &Matched, base: &Matched) -> bool {
     let (now_ink, base_ink) = (now_ink.hiding_rims(&rims), base_ink.hiding_rims(&rims));
     let edges = |at: Bounds| [at.x, at.y, at.x + at.width, at.y + at.height];
     let pixel = 1.0 / now.side.scale;
-    let in_place = match (now_ink.ink(area), base_ink.ink(area)) {
+    let background = ink::Background::for_role(board.kind);
+    let in_place = match (
+        now_ink.ink(area, background),
+        base_ink.ink(area, background),
+    ) {
         (Ok(Some(here)), Ok(Some(there))) => {
             let (here, there) = ink::edges(&here, &there);
             (0..4).all(|edge| (edges(here)[edge] - edges(there)[edge]).abs() <= pixel)
