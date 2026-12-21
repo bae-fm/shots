@@ -160,16 +160,16 @@ internal object ElementList {
     fun prependWindow(
         screen: JSONObject,
         window: JSONObject,
-        x: Float,
-        y: Float,
+        x: Double,
+        y: Double,
     ) {
         val foreground = window.getJSONArray("elements")
         val background = screen.getJSONArray("elements")
         val count = foreground.length()
         for (index in 0 until count) {
             val bounds = foreground.getJSONObject(index).getJSONObject("bounds")
-            bounds.put("x", bounds.getDouble("x") + x)
-            bounds.put("y", bounds.getDouble("y") + y)
+            bounds.put("x", tenths((bounds.getDouble("x") + x).toFloat()))
+            bounds.put("y", tenths((bounds.getDouble("y") + y).toFloat()))
         }
         for (index in 0 until background.length()) {
             val element = background.getJSONObject(index)

@@ -184,8 +184,8 @@ abstract class BoardShot(
             ElementList.prependWindow(
                 screen,
                 elements,
-                (location[0] - origin[0]) / density,
-                (location[1] - origin[1]) / density,
+                dp((location[0] - origin[0]).toFloat(), density),
+                dp((location[1] - origin[1]).toFloat(), density),
             )
         }
         File(directory, "$board@android.json")

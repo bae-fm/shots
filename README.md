@@ -30,8 +30,10 @@ reaches in the scene's frame, in the order it reads them:
 - A bar drawn over a scroll area, such as a mini player, hides no element under
   it: a screen reader still reaches the element. The board marks the element as
   covered, so the comparison does not take the pixels of its box as its own.
-- A modal view, such as an alert, a sheet or a menu, hides the screen under it,
-  and the list then contains what the modal view shows.
+- When a modal view hides the screen from the element reader, the list
+  contains the modal view's elements.
+- On Android, the list gives a menu in a separate window before the screen's
+  elements.
 - On iOS, the links inside a text, which VoiceOver reaches through the text's
   Links rotor, follow the text in the list.
 - On iOS, a container's elements come in the order that the container gives
