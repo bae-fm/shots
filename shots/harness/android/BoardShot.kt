@@ -1,11 +1,13 @@
 package builds.shots
 
 import android.app.Application
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.DpSize
@@ -14,6 +16,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assume.assumeTrue
 import org.junit.AssumptionViolatedException
 import org.junit.Rule
@@ -71,10 +74,12 @@ abstract class BoardShot(
     /**
      * Draws [content] as [board]. A board whose frame, in [ShotBoardSizes], is taller than the phone's gets a window
      * as tall as the frame, which holds the page the board draws below the phone's fold.
+     * [interact] can act on the laid-out scene before the shot records it.
      */
     protected fun shot(
         board: String,
         enterMillis: Long = 0L,
+        interact: (() -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
         requireSpelledByTest(board)
@@ -85,7 +90,7 @@ abstract class BoardShot(
             ?.takeIf {
                 it > PHONE_HEIGHT
             }?.let { sizeWindowTo(DpSize(PHONE_WIDTH, it)) }
-        draw(board, directory, enterMillis, content)
+        draw(board, directory, enterMillis, interact, content)
     }
 
     /** Fails a board that the running test function's name doesn't spell. */
@@ -101,9 +106,10 @@ abstract class BoardShot(
         board: String,
         directory: File,
         enterMillis: Long,
+        interact: (() -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
-        val screenOrder = compose.settle(look, content)
+        val screenOrder = compose.settle(look, content, interact)
         compose.mainClock.advanceTimeBy(enterMillis)
         write(board, directory, screenOrder)
     }
@@ -139,23 +145,54 @@ abstract class BoardShot(
         directory: File,
         screenOrder: ReadingOrder?,
     ) {
-        val root = compose.onRoot()
-        // The run asks for shots, so Roborazzi records, whatever the build's own Roborazzi properties say.
-        root.captureRoboImage(
-            File(directory, "$board@android.png").path,
-            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
-        )
         val window = compose.activity.window.decorView
-        val embedded = EmbeddedViews.of(window, compose.activity.resources.displayMetrics.density, look::drawnBox)
-        val unmerged = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-        val reading = ReadingOrder.of(window, screenOrder)
-        File(directory, "$board@android.json")
-            .writeText(
-                ElementList
-                    .of(board, root.fetchSemanticsNode(), embedded, unmerged, reading)
-                    .toString(JSON_INDENT) + "\n",
+        val main = window.composeView()
+        val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
+        val unmerged = compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().associateBy { it.root }
+        val root = roots.single { it.root === main }
+        val windows = roots.filter { it.root !== main }
+        val density = main.resources.displayMetrics.density
+        val image = File(directory, "$board@android.png").path
+        // The run asks for shots, so Roborazzi records, whatever the build's own Roborazzi properties say.
+        val options = RoborazziOptions(taskType = RoborazziTaskType.Record)
+        if (windows.isEmpty()) {
+            compose.onRoot().captureRoboImage(image, roborazziOptions = options)
+        } else {
+            captureScreenRoboImage(image, roborazziOptions = options)
+        }
+        val screen =
+            ElementList.of(
+                board,
+                root,
+                EmbeddedViews.of(window, density, look::drawnBox),
+                unmerged.getValue(root.root),
+                ReadingOrder.of(window, screenOrder),
             )
+        for (overlay in windows) {
+            ReadingOrder.enableTalkBack(overlay)
+            val view = overlay.root as View
+            val location = view.screenLocation()
+            val origin = main.screenLocation()
+            val elements =
+                ElementList.of(
+                    board,
+                    overlay,
+                    EmbeddedViews.of(view.rootView, density, look::drawnBox),
+                    unmerged.getValue(overlay.root),
+                    ReadingOrder.of(view, screen = null),
+                )
+            ElementList.prependWindow(
+                screen,
+                elements,
+                (location[0] - origin[0]) / density,
+                (location[1] - origin[1]) / density,
+            )
+        }
+        File(directory, "$board@android.json")
+            .writeText(screen.toString(JSON_INDENT) + "\n")
     }
+
+    private fun View.screenLocation(): IntArray = IntArray(2).also(::getLocationOnScreen)
 }
 
 /**

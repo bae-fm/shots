@@ -156,6 +156,31 @@ internal object ElementList {
             .put("elements", elements)
     }
 
+    /** Places the [window] before the [screen] in reading order, with its bounds relative to the screen. */
+    fun prependWindow(
+        screen: JSONObject,
+        window: JSONObject,
+        x: Float,
+        y: Float,
+    ) {
+        val foreground = window.getJSONArray("elements")
+        val background = screen.getJSONArray("elements")
+        val count = foreground.length()
+        for (index in 0 until count) {
+            val bounds = foreground.getJSONObject(index).getJSONObject("bounds")
+            bounds.put("x", bounds.getDouble("x") + x)
+            bounds.put("y", bounds.getDouble("y") + y)
+        }
+        for (index in 0 until background.length()) {
+            val element = background.getJSONObject(index)
+            if (!element.isNull("parent")) {
+                element.put("parent", element.getInt("parent") + count)
+            }
+            foreground.put(element)
+        }
+        screen.put("elements", foreground)
+    }
+
     /**
      * Whether a node that takes up room has no part of it inside the shot's [frame] and its ancestors' clips.
      * [SemanticsNode.boundsInRoot] is the box with those clips applied, so a node cut away entirely has an empty one.

@@ -28,6 +28,7 @@ private const val SETTLE_MILLIS = 100L
 internal fun ComposeContentTestRule.settle(
     look: ShotLook,
     content: @Composable () -> Unit,
+    interact: (() -> Unit)? = null,
 ): ReadingOrder? {
     mainClock.autoAdvance = false
     setTestAnimatorScale(0f)
@@ -54,10 +55,12 @@ internal fun ComposeContentTestRule.settle(
         mainClock.advanceTimeBy(SETTLE_MILLIS)
         waitForIdle()
     }
-    // A field that takes focus raises its label in a transition, which the steps above can stop partway through.
-    if (onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()) {
-        // A field that has only now taken focus starts its transition in the next frame's composition.
+    interact?.invoke()
+    // A focused field raises its label, and a window opened by an interaction enters with a transition.
+    if (interact != null || onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty()) {
+        // The next frame composes the transition.
         mainClock.advanceTimeByFrame()
+        waitForIdle()
         mainClock.advanceTimeUntil { compositions.all { data -> data.transitions().all { it.hasEnded() } } }
         waitForIdle()
     }
