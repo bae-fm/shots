@@ -36,7 +36,10 @@ enum ShotError: Error, CustomStringConvertible {
     case unset(String)
     case bitmapAllocationFailed(String)
     case pngEncodingFailed(String)
-    case windowNotShared(String)
+    /// macOS is older than the one that captures an area of the screen.
+    case macOSTooOld(String)
+    /// The scene drew differently over the two backdrops of its picture.
+    case changedDuringCapture(String)
     /// The window server gives no frame for the scene's window.
     case windowNotListed(String)
     /// The window server did not show a window of the scene in time: that
@@ -62,7 +65,6 @@ enum ShotError: Error, CustomStringConvertible {
     /// Windows were still up once the scene's own window was closed, and
     /// `after` is why the scene was not captured, when it was not.
     case windowsLeftUp(String, [String], after: (any Error)?)
-    case noScreen(String)
     /// The scene never reached the state its shot is taken in; `waitingFor`
     /// is the wait that ran out.
     case sceneNeverSettled(String, waitingFor: String)
@@ -96,8 +98,11 @@ enum ShotError: Error, CustomStringConvertible {
             "failed to allocate the capture bitmap for scene \(id)"
         case .pngEncodingFailed(let id):
             "failed to PNG-encode scene \(id)"
-        case .windowNotShared(let id):
-            "the window server shares no window for scene \(id)"
+        case .macOSTooOld(let id):
+            "macOS 15.2 or later takes the picture of scene \(id)'s window"
+        case .changedDuringCapture(let id):
+            "scene \(id) changed while its picture was taken, so the picture "
+                + "would mix two states"
         case .windowNotListed(let id):
             "the window server gives no frame for scene \(id)'s window"
         case .windowNotDrawn(let id, .some(let frame), let state):
@@ -143,8 +148,6 @@ enum ShotError: Error, CustomStringConvertible {
                 + "time ran out (\(HangGuard.duration) for a wait, "
                 + "\(HangGuard.sceneDuration) for all of them), so no shot "
                 + "was taken"
-        case .noScreen(let id):
-            "ScreenCaptureKit shares no shot display for scene \(id)'s window"
         case .noContentView(let id):
             "scene \(id)'s window has no content view"
         case .noFrameView(let id):

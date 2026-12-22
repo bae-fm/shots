@@ -601,21 +601,43 @@ extension ShotRenderer {
             )
             logFocus(of: window, scene: scene)
             try placement.check()
-            let windowID = id(window)
             let above = (drawn + panels).map(id)
-            let displayID = display.id
             let sceneID = scene.id
             return try await captureWhilePlaced(
                 window,
                 on: display,
                 scene: scene
             ) { size in
-                try await Wait.result(by: deadline) {
-                    try await windowPNG(
-                        windowID,
+                let backdrop = ShotBackdrop(under: window)
+                defer { backdrop.close() }
+                let black = try await picture(
+                    of: window,
+                    above: above,
+                    on: display,
+                    over: .black,
+                    of: backdrop,
+                    scene: scene,
+                    requiring: placement,
+                    by: end
+                )
+                let white = try await picture(
+                    of: window,
+                    above: above,
+                    on: display,
+                    over: .white,
+                    of: backdrop,
+                    scene: scene,
+                    requiring: placement,
+                    by: end
+                )
+                return try await Wait.result(by: deadline) {
+                    try png(
+                        ShotImage.cutOut(
+                            overBlack: black,
+                            overWhite: white,
+                            sceneId: sceneID
+                        ),
                         size: size,
-                        above: above,
-                        on: displayID,
                         sceneId: sceneID
                     )
                 }
@@ -660,15 +682,11 @@ extension ShotRenderer {
             )
         }
         catch {
-            // A move can leave the server without the window, its frame
-            // or a valid crop. Other failures stand even if the window moved.
+            // A move can leave the server without the window or its frame.
+            // Other failures stand even if the window moved.
             switch error {
-            case is WindowNotDrawn, ShotError.windowNotListed,
-                ShotError.windowNotShared:
+            case is WindowNotDrawn, ShotError.windowNotListed:
                 result = .failure(error)
-            case let stream as SCStreamError
-            where stream.code == .invalidParameter:
-                result = .failure(stream)
             default:
                 throw error
             }
@@ -701,65 +719,73 @@ extension ShotRenderer {
             }
     }
 
-    /// Capture the window, its sheets and its overlays with their native
-    /// shadows and rims. The crop covers the parent window's frame,
-    /// including the toolbar and title bar.
-    /// The window server must already show every one of the windows
-    /// on the screen, so it lists each with its frame. A process may capture
-    /// its own windows without the screen recording permission.
-    /// ScreenCaptureKit's results aren't `Sendable`, so the capture runs and
-    /// encodes off the main actor and hands back only the PNG bytes.
+    /// `window` and the windows `above` it, over `backdrop` in `shade`.
+    private static func picture(
+        of window: NSWindow,
+        above: [CGWindowID],
+        on display: ShotDisplay,
+        over shade: ShotBackdrop.Shade,
+        of backdrop: ShotBackdrop,
+        scene: ShotScene,
+        requiring placement: Wait.Requirement,
+        by end: ContinuousClock.Instant
+    ) async throws -> CGImage {
+        try await backdrop.show(
+            shade,
+            scene: scene,
+            requiring: placement,
+            by: end
+        )
+        let windowID = CGWindowID(window.windowNumber)
+        let size = window.frame.size
+        let displayID = display.id
+        let sceneID = scene.id
+        return try await Wait.result(by: end) {
+            try await windowPicture(
+                windowID,
+                size: size,
+                above: above,
+                on: displayID,
+                sceneId: sceneID
+            )
+        }
+    }
+
+    /// The part of the screen under the window's frame, toolbar and title bar
+    /// included, as the window server shows it: the window, its sheets and
+    /// its overlays with their native shadows and rims, over what lies under
+    /// the window. The window server must already show every one of the
+    /// windows on the screen.
+    ///
+    /// Of ScreenCaptureKit's captures, this one asks macOS for the screen
+    /// recording permission once for the whole process. A capture through a
+    /// content filter asks at each picture, and so does a list of the
+    /// shareable windows. macOS answers from tccd, which opens files for each
+    /// question: the questions of a few test processes that take pictures
+    /// side by side use up its file limit, and tccd then denies every
+    /// process on the Mac what it asks for. A stream asks as it starts and at
+    /// each change of its settings, but macOS draws its screen sharing button
+    /// over the buttons of a window that a stream shows. An app may capture its own windows without the
+    /// permission, and the picture then leaves out other apps' windows.
     @concurrent
-    nonisolated static func windowPNG(
+    nonisolated private static func windowPicture(
         _ windowID: CGWindowID,
         size: CGSize,
         above: [CGWindowID],
         on displayID: CGDirectDisplayID,
         sceneId: String
-    ) async throws -> Data {
-        let content = try await SCShareableContent.currentProcess
-        try Task.checkCancellation()
-        let windows = try ([windowID] + above)
-            .map { id in
-                guard
-                    let window = content.windows.first(where: {
-                        $0.windowID == id
-                    })
-                else { throw ShotError.windowNotShared(sceneId) }
-                guard !window.frame.isEmpty, window.isOnScreen else {
-                    throw WindowNotDrawn(sceneId: sceneId, frame: window.frame)
-                }
-                return window
-            }
-        guard
-            let display = content.displays.first(where: {
-                $0.displayID == displayID
-            })
-        else { throw ShotError.noScreen(sceneId) }
-        // The filter identifies the display by ID. The crop uses the window
-        // server's current geometry in that display's local coordinates.
+    ) async throws -> CGImage {
+        guard #available(macOS 15.2, *) else {
+            throw ShotError.macOSTooOld(sceneId)
+        }
         func placement() throws -> WindowCapturePlacement {
-            guard let frame = serverFrame(of: windowID) else {
-                throw ShotError.windowNotListed(sceneId)
-            }
-            guard !frame.isEmpty else {
-                throw WindowNotDrawn(sceneId: sceneId, frame: frame)
-            }
-            return WindowCapturePlacement(
-                window: frame,
+            WindowCapturePlacement(
+                window: try shownFrame(of: windowID, sceneId: sceneId),
                 display: CGDisplayBounds(displayID)
             )
         }
+        for id in above { _ = try shownFrame(of: id, sceneId: sceneId) }
         let placed = try placement()
-        func checkUnchanged() throws {
-            let current = try placement()
-            guard current == placed else {
-                throw WindowCapturePlacementChanged(
-                    sceneId: sceneId,
-                    placement: current
-                )
-            }
-        }
         guard placed.window.size == size, placed.display.contains(placed.window)
         else {
             throw WindowCapturePlacementChanged(
@@ -767,45 +793,37 @@ extension ShotRenderer {
                 placement: placed
             )
         }
-        let filter = SCContentFilter(display: display, including: windows)
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = placed.window.offsetBy(
-            dx: -placed.display.minX,
-            dy: -placed.display.minY
+        let image = try await SCScreenshotManager.captureImage(
+            in: placed.window
         )
-        configuration.width = Int(placed.window.width) * scale
-        configuration.height = Int(placed.window.height) * scale
-        configuration.showsCursor = false
-        // ScreenCaptureKit uses the single-window setting for a display
-        // filtered to specific windows, including their sheets.
-        configuration.ignoreShadowsSingleWindow = false
-        let image: CGImage
-        do {
-            image = try await SCScreenshotManager.captureImage(
-                contentFilter: filter,
-                configuration: configuration
+        try Task.checkCancellation()
+        let current = try placement()
+        guard current == placed else {
+            throw WindowCapturePlacementChanged(
+                sceneId: sceneId,
+                placement: current
             )
         }
-        catch let error as SCStreamError where error.code == .invalidParameter {
-            // A move while ScreenCaptureKit reads the crop can invalidate
-            // its source rectangle. A capture error at a stable frame stands.
-            try checkUnchanged()
-            throw error
-        }
-        try Task.checkCancellation()
-        let scaled = try ShotImage.scaled(
+        return try ShotImage.scaled(
             image,
-            width: configuration.width,
-            height: configuration.height,
+            width: Int(size.width) * scale,
+            height: Int(size.height) * scale,
             sceneId: sceneId
         )
-        let rep = NSBitmapImageRep(cgImage: scaled)
-        rep.size = placed.window.size
+    }
+
+    /// `image` as the bytes of a PNG of `size` points.
+    nonisolated private static func png(
+        _ image: CGImage,
+        size: CGSize,
+        sceneId: String
+    ) throws -> Data {
+        let rep = NSBitmapImageRep(cgImage: image)
+        rep.size = size
         guard let data = rep.representation(using: .png, properties: [:])
         else {
             throw ShotError.pngEncodingFailed(sceneId)
         }
-        try checkUnchanged()
         return data
     }
 }
@@ -826,12 +844,18 @@ struct WindowCapturePlacementChanged: Error, CustomStringConvertible {
 }
 
 /// The frame the window server shows window `id` at, in its coordinates,
-/// which ScreenCaptureKit's are too; nil for a window it does not list.
-private func serverFrame(of id: CGWindowID) -> CGRect? {
+/// which ScreenCaptureKit's are too. Fails for a window that it does not
+/// list, or lists off the screen or with an empty frame.
+private func shownFrame(of id: CGWindowID, sceneId: String) throws -> CGRect {
     let listed =
         CGWindowListCopyWindowInfo([.optionIncludingWindow], id)
         as? [[String: Any]]
-    return listed?.first.flatMap(ShotWindowState.entry(from:))?.frame
+    guard let entry = listed?.first.flatMap(ShotWindowState.entry(from:))
+    else { throw ShotError.windowNotListed(sceneId) }
+    guard entry.onScreen, !entry.frame.isEmpty else {
+        throw WindowNotDrawn(sceneId: sceneId, frame: entry.frame)
+    }
+    return entry.frame
 }
 
 extension NSWindow {

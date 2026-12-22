@@ -846,6 +846,30 @@ struct ShotDisplayTests {
         #expect(gray(width - 1 - outside) < background - 3)
     }
 
+    /// A window's picture is clear outside its rounded corners but for its
+    /// shadow, whatever lies under the window on the display.
+    @Test
+    func aWindowsPictureIsClearOutsideItsCorners() async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a window with rounded corners",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(Color.clear)
+        }
+        let capture = try await render(scene, on: display)
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        let right = image.pixelsWide - 1
+        let bottom = image.pixelsHigh - 1
+        for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
+            let corner = try #require(image.colorAt(x: x, y: y))
+            #expect(corner.alphaComponent < 0.5, "\(x), \(y): \(corner)")
+        }
+        let middle = try #require(image.colorAt(x: right / 2, y: bottom / 2))
+        #expect(middle.alphaComponent == 1)
+    }
+
     /// A focused field's text caret blinks, so two captures of one screen
     /// would differ where it shows: a shot draws the field with no caret,
     /// as a board does, whether the scene shows its window or its view.
