@@ -729,7 +729,7 @@ extension ShotRenderer {
             ) { size in
                 let backdrop = try ShotBackdrop(under: window, on: display)
                 defer { backdrop.close() }
-                let (black, white) = try await stillPictures(
+                let image = try await stillPicture(
                     sceneId: sceneID,
                     by: end
                 ) { shade in
@@ -745,16 +745,7 @@ extension ShotRenderer {
                     )
                 }
                 return try await Wait.result(by: deadline) {
-                    try png(
-                        ShotImage.cutOut(
-                            overBlack: black,
-                            overWhite: white,
-                            corner: ShotImage.cornerPoints * scale,
-                            sceneId: sceneID
-                        ),
-                        size: pictured,
-                        sceneId: sceneID
-                    )
+                    try png(image, size: pictured, sceneId: sceneID)
                 }
             }
         }
@@ -820,35 +811,83 @@ extension ShotRenderer {
         return try result.get()
     }
 
-    /// The pictures that `take` takes of a scene over the black backdrop and
-    /// over the white one while the scene stands still: the one over white
-    /// comes between two over black that are alike. macOS goes on fading an
-    /// alert's glass and the top edge of the window under it for a second or
-    /// more after both are up, and tells the app of no end, so while the
-    /// pictures over black differ, the scene is taken again. Fails when they
-    /// still differ as the time for `take` runs out at `end`.
-    static func stillPictures(
+    /// The picture of a scene that stands still, with the backdrop taken out
+    /// (`ShotImage.cutOut`): `take` takes it over the black backdrop and over
+    /// the white one, the one over white between two over black that are
+    /// alike. macOS goes on changing an alert's glass and the top edge of the
+    /// window under it for a second or more after both are up, can change
+    /// them back, and tells the app of no end. So while the pictures over
+    /// black differ, the scene is taken again, and so it is when `cutOut`
+    /// refuses a pair, which a change under the picture over white makes it
+    /// do. The refusal stands when the next picture over white is alike and
+    /// the pictures over black still are: the window followed the backdrop
+    /// there and back twice. Fails as changing when the pictures over one
+    /// shade still differ as the time for `take` runs out at `end`.
+    static func stillPicture(
         sceneId: String,
         by end: ContinuousClock.Instant,
         take: (ShotBackdrop.Shade) async throws -> CGImage
-    ) async throws -> (black: CGImage, white: CGImage) {
+    ) async throws -> CGImage {
+        func difference(
+            _ first: CGImage,
+            _ second: CGImage
+        ) async throws -> ShotImage.Difference? {
+            try await Wait.result(by: end) {
+                try ShotImage.difference(first, second, sceneId: sceneId)
+            }
+        }
         var black = try await take(.black)
-        var changed = false
+        /// The last difference between two pictures over one shade.
+        var change: ShotImage.Difference?
+        /// The picture over white of the last pair that `cutOut` refused,
+        /// while the pictures over black stay alike.
+        var refused: CGImage?
         do {
             while true {
                 let before = black
                 let white = try await take(.white)
                 let after = try await take(.black)
-                let isStill = try await Wait.result(by: end) {
-                    try ShotImage.areAlike(before, after, sceneId: sceneId)
+                if let differing = try await difference(before, after) {
+                    change = differing
+                    refused = nil
                 }
-                if isStill { return (after, white) }
-                changed = true
+                else {
+                    do {
+                        return try await Wait.result(by: end) {
+                            try ShotImage.cutOut(
+                                overBlack: after,
+                                overWhite: white,
+                                corner: ShotImage.cornerPoints * scale,
+                                sceneId: sceneId
+                            )
+                        }
+                    }
+                    catch let refusal {
+                        switch refusal {
+                        case ShotError.backdropShowsThrough,
+                            ShotError.unevenCorner:
+                            break
+                        default:
+                            throw refusal
+                        }
+                        if let refused {
+                            guard
+                                let differing = try await difference(
+                                    refused,
+                                    white
+                                )
+                            else { throw refusal }
+                            change = differing
+                        }
+                        refused = white
+                    }
+                }
                 black = after
             }
         }
-        catch is Wait.TimedOut where changed {
-            throw ShotError.changedDuringCapture(sceneId)
+        catch let timedOut as Wait.TimedOut {
+            guard let change else { throw timedOut }
+            throw ShotError.changedDuringCapture(sceneId, change)
         }
     }
 

@@ -64,30 +64,117 @@ enum ShotImage {
             }
     }
 
-    /// Whether two pictures have the same size and the same pixels.
-    nonisolated static func areAlike(
+    /// What differs between two pictures.
+    enum Difference: Equatable, CustomStringConvertible {
+        /// The pictures have these sizes, in pixels.
+        case sizes(CGSize, CGSize)
+        /// The pictures have one size, and `count` of their pixels differ,
+        /// all of them within `bounds`, in pixels from the top left. No
+        /// colour of a pixel differs by more than `largestStep`.
+        case pixels(count: Int, bounds: CGRect, largestStep: Int)
+
+        var description: String {
+            switch self {
+            case .sizes(let first, let second):
+                "their sizes, \(Int(first.width))x\(Int(first.height)) and "
+                    + "\(Int(second.width))x\(Int(second.height)) pixels"
+            case .pixels(let count, let bounds, let largestStep):
+                "\(count) \(count == 1 ? "pixel" : "pixels") in x "
+                    + "\(Int(bounds.minX))-"
+                    + "\(Int(bounds.maxX) - 1) and y \(Int(bounds.minY))-"
+                    + "\(Int(bounds.maxY) - 1), by \(largestStep) at most in "
+                    + "one colour"
+            }
+        }
+    }
+
+    /// What differs between `first` and `second`; nil when they are alike.
+    nonisolated static func difference(
         _ first: CGImage,
         _ second: CGImage,
         sceneId: String
-    ) throws -> Bool {
+    ) throws -> Difference? {
         let one = try bitmap(of: first, sceneId: sceneId)
         let other = try bitmap(of: second, sceneId: sceneId)
         // The contexts free their pixels.
         defer { withExtendedLifetime((one, other)) {} }
         guard one.width == other.width, one.height == other.height else {
-            return false
+            return .sizes(
+                CGSize(width: one.width, height: one.height),
+                CGSize(width: other.width, height: other.height)
+            )
         }
         guard let oneData = one.data, let otherData = other.data else {
             throw ShotError.bitmapAllocationFailed(sceneId)
         }
-        return (0..<one.height)
-            .allSatisfy { row in
+        var differing = DifferingPixels()
+        for row in 0..<one.height {
+            differing.add(
+                (oneData + row * one.bytesPerRow)
+                    .assumingMemoryBound(to: UInt8.self),
+                (otherData + row * other.bytesPerRow)
+                    .assumingMemoryBound(to: UInt8.self),
+                columns: 0..<one.width,
+                row: row
+            )
+        }
+        return differing.difference
+    }
+
+    /// The pixels that differ between two bitmaps of one size, gathered from
+    /// one run of a row at a time.
+    private struct DifferingPixels {
+        private var count = 0
+        private var left = Int.max
+        private var right = Int.min
+        private var top = Int.max
+        private var bottom = Int.min
+        private var largestStep = 0
+
+        /// Adds the pixels in `columns` of `row` that differ between `first`
+        /// and `second`, the row's bytes in each bitmap.
+        mutating func add(
+            _ first: UnsafeMutablePointer<UInt8>,
+            _ second: UnsafeMutablePointer<UInt8>,
+            columns: Range<Int>,
+            row: Int
+        ) {
+            // Most rows are alike, which `memcmp` tells fastest.
+            guard
                 memcmp(
-                    oneData + row * one.bytesPerRow,
-                    otherData + row * other.bytesPerRow,
-                    one.width * 4
-                ) == 0
+                    first + columns.lowerBound * 4,
+                    second + columns.lowerBound * 4,
+                    columns.count * 4
+                ) != 0
+            else { return }
+            for column in columns {
+                var step = 0
+                for byte in column * 4..<column * 4 + 4 {
+                    step = max(step, abs(Int(first[byte]) - Int(second[byte])))
+                }
+                guard step > 0 else { continue }
+                count += 1
+                left = min(left, column)
+                right = max(right, column)
+                top = min(top, row)
+                bottom = max(bottom, row)
+                largestStep = max(largestStep, step)
             }
+        }
+
+        var difference: Difference? {
+            guard count > 0 else { return nil }
+            return .pixels(
+                count: count,
+                bounds: CGRect(
+                    x: left,
+                    y: top,
+                    width: right - left + 1,
+                    height: bottom - top + 1
+                ),
+                largestStep: largestStep
+            )
+        }
     }
 
     /// The picture of a still window with rounded corners, taken over a black
@@ -100,13 +187,14 @@ enum ShotImage {
     /// server's rounding (`roundingError`), which goes by the window's colour
     /// and size. A pixel whose colours are further apart fails. The rounding
     /// says nothing of whether the window stood still, which two pictures over
-    /// one shade do (`areAlike`).
+    /// one shade do (`difference`).
     ///
     /// The backdrop shows only outside the curves of the window's corners,
     /// which reach at most `corner` pixels along each edge: in each row there
     /// it runs in from the row's two ends, no further than in the row before
     /// it, nearer the window's top or bottom edge. A window that differs
-    /// anywhere else lets the backdrop through its face, and fails.
+    /// anywhere else lets the backdrop through its face, and fails with the
+    /// pixels that differ there.
     nonisolated static func cutOut(
         overBlack: CGImage,
         overWhite: CGImage,
@@ -121,6 +209,7 @@ enum ShotImage {
             let cutData = cut.data, let whiteData = white.data
         else { throw ShotError.bitmapAllocationFailed(sceneId) }
         let limit = min(corner, cut.width / 2, cut.height / 2)
+        var throughFace = DifferingPixels()
         /// Takes the backdrop out of `row`, up to `left` and `right` pixels
         /// in from its ends, and returns how far it showed from each.
         func clear(
@@ -164,14 +253,12 @@ enum ShotImage {
             {
                 shown.right += 1
             }
-            let hidden = cut.width - shown.left - shown.right
-            guard
-                memcmp(
-                    under + shown.left * 4,
-                    over + shown.left * 4,
-                    hidden * 4
-                ) == 0
-            else { throw ShotError.backdropShowsThrough(sceneId) }
+            throughFace.add(
+                under,
+                over,
+                columns: shown.left..<cut.width - shown.right,
+                row: row
+            )
             return shown
         }
         var top = (left: limit, right: limit)
@@ -186,6 +273,9 @@ enum ShotImage {
         }
         for row in limit..<cut.height - limit {
             _ = try clear(row: row, left: 0, right: 0)
+        }
+        if let difference = throughFace.difference {
+            throw ShotError.backdropShowsThrough(sceneId, difference)
         }
         guard let image = cut.makeImage() else {
             throw ShotError.bitmapAllocationFailed(sceneId)

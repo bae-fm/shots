@@ -39,14 +39,17 @@ enum ShotError: Error, CustomStringConvertible {
     /// macOS is older than the one that captures an area of the screen.
     case macOSTooOld(String)
     /// The scene still changed between its pictures when the capture's time
-    /// ran out.
-    case changedDuringCapture(String)
+    /// ran out; the difference is between the last two pictures over one
+    /// backdrop that differed.
+    case changedDuringCapture(String, ShotImage.Difference)
     /// The scene, standing still, drew its window's face differently over the
-    /// two backdrops of its picture.
-    case backdropShowsThrough(String)
+    /// two backdrops, in two pairs of pictures; the difference is between the
+    /// pictures of a pair.
+    case backdropShowsThrough(String, ShotImage.Difference)
     /// A pixel at the scene's rounded corners got lighter over the white
-    /// backdrop by other amounts in each colour than rounding explains. The
-    /// two values are its blue, green and red over each backdrop.
+    /// backdrop by other amounts in each colour than rounding explains, in two
+    /// pairs of pictures. The two values are its blue, green and red over each
+    /// backdrop.
     case unevenCorner(String, black: [UInt8], white: [UInt8])
     /// A window of the scene, with this frame, reaches the point of the
     /// shot display where the capture reads its backdrop.
@@ -121,16 +124,20 @@ enum ShotError: Error, CustomStringConvertible {
             "failed to PNG-encode scene \(id)"
         case .macOSTooOld(let id):
             "macOS 15.2 or later takes the picture of scene \(id)'s window"
-        case .changedDuringCapture(let id):
+        case .changedDuringCapture(let id, let difference):
             "scene \(id) kept changing while its pictures were taken, until "
-                + "the capture's time ran out"
-        case .backdropShowsThrough(let id):
+                + "the capture's time ran out: the last two pictures over one "
+                + "backdrop that differed did so in \(difference)"
+        case .backdropShowsThrough(let id, let difference):
             "scene \(id) lets what is under its window show through the "
-                + "window's face, away from its rounded corners"
+                + "window's face, away from its rounded corners: its pictures "
+                + "over black and over white differ in \(difference), and a "
+                + "second pair of pictures showed the same"
         case .unevenCorner(let id, let black, let white):
             "scene \(id) has a pixel at its window's rounded corners whose "
                 + "blue, green and red are \(black) over black and \(white) "
-                + "over white, further apart than rounding puts them"
+                + "over white, further apart than rounding puts them, and a "
+                + "second pair of pictures showed the same"
         case .backdropCovered(let id, let frame):
             "scene \(id) shows a window with frame \(frame), which covers "
                 + "the bottom right of the shot display's free area, where "

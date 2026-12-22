@@ -168,18 +168,39 @@ struct ShotImageTests {
         catch ShotError.unevenCorner {}
     }
 
+    /// The difference of two pictures counts the pixels that differ, bounds
+    /// them and gives the largest step of one colour.
     @Test
-    func picturesAreAlikeWhenEachPixelIsTheSame() throws {
-        func areAlike(_ first: [[Pixel]], _ second: [[Pixel]]) throws -> Bool {
-            try ShotImage.areAlike(
+    func theDifferenceOfTwoPicturesIsThePixelsThatDiffer() throws {
+        func difference(
+            _ first: [[Pixel]],
+            _ second: [[Pixel]]
+        ) throws -> ShotImage.Difference? {
+            try ShotImage.difference(
                 picture(first),
                 picture(second),
                 sceneId: "a window"
             )
         }
-        #expect(try areAlike(window(), window()))
-        #expect(try !areAlike(window(), window([(5, 5, [10, 21, 30, 255])])))
-        #expect(try !areAlike(window(), Array(window().dropLast())))
+        #expect(try difference(window(), window()) == nil)
+        #expect(
+            try difference(
+                window(),
+                window([(1, 4, [10, 21, 30, 255]), (3, 2, [7, 20, 32, 255])])
+            )
+                == .pixels(
+                    count: 2,
+                    bounds: CGRect(x: 2, y: 1, width: 3, height: 3),
+                    largestStep: 3
+                )
+        )
+        #expect(
+            try difference(window(), Array(window().dropLast()))
+                == .sizes(
+                    CGSize(width: 6, height: 6),
+                    CGSize(width: 6, height: 5)
+                )
+        )
     }
 
     @Test

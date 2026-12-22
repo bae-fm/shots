@@ -1163,16 +1163,70 @@ struct ShotDisplayTests {
     }
 
     /// A scene that changes between its first two pictures over black is taken
-    /// again, and its pictures are the ones from when it stood still.
+    /// again, and its picture is the one from when it stood still.
     @Test
     func aSceneThatChangesIsTakenAgainOnceItStandsStill() async throws {
-        let end = ContinuousClock.now.advanced(by: HangGuard.duration)
-        let id = "a scene that stands still later"
-        let grays: [CGFloat] = [0.1, 0.2, 0.3, 0.4, 0.3]
+        let (image, taken) = try await stillPicture(
+            grays: [0.1, 0.2, 0.3, 0.3, 0.3]
+        )
+        #expect(taken == [.black, .white, .black, .white, .black])
+        #expect(try isGray(image, 0.3))
+    }
+
+    /// A change that only a picture over white shows is no backdrop showing
+    /// through: the scene is taken again, and the second pair of pictures is
+    /// alike.
+    @Test
+    func aSceneThatChangesUnderItsWhitePictureIsTakenAgain() async throws {
+        let (image, taken) = try await stillPicture(
+            grays: [0.1, 0.2, 0.1, 0.1, 0.1]
+        )
+        #expect(taken == [.black, .white, .black, .white, .black])
+        #expect(try isGray(image, 0.1))
+    }
+
+    /// A window whose face differs over the two backdrops, and does so again,
+    /// shows its backdrop.
+    @Test
+    func aSceneThatShowsItsBackdropTwiceFails() async throws {
+        do {
+            _ = try await stillPicture(grays: [0.1, 0.2, 0.1, 0.2, 0.1])
+            Issue.record("the scene was captured")
+        }
+        catch ShotError.backdropShowsThrough(_, let difference) {
+            guard case .pixels(let count, let bounds, _) = difference else {
+                Issue.record("\(difference)")
+                return
+            }
+            #expect(count == 1)
+            #expect(bounds == CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+    }
+
+    /// Two pictures over white that differ from each other are a change, not
+    /// a window that shows its backdrop.
+    @Test
+    func aSceneThatKeepsChangingUnderItsWhitePicturesIsTakenAgain()
+        async throws
+    {
+        let (image, taken) = try await stillPicture(
+            grays: [0.1, 0.2, 0.1, 0.3, 0.1, 0.1, 0.1]
+        )
+        #expect(
+            taken == [.black, .white, .black, .white, .black, .white, .black]
+        )
+        #expect(try isGray(image, 0.1))
+    }
+
+    /// The picture of a scene whose pictures are `grays` in turn, and the
+    /// backdrops they were taken over.
+    private func stillPicture(
+        grays: [CGFloat]
+    ) async throws -> (CGImage, [ShotBackdrop.Shade]) {
         var taken: [ShotBackdrop.Shade] = []
-        let (black, white) = try await ShotRenderer.stillPictures(
-            sceneId: id,
-            by: end
+        let image = try await ShotRenderer.stillPicture(
+            sceneId: "a scene of flat pictures",
+            by: ContinuousClock.now.advanced(by: HangGuard.duration)
         ) { shade in
             let gray = try #require(
                 taken.count < grays.count ? grays[taken.count] : nil
@@ -1180,13 +1234,15 @@ struct ShotDisplayTests {
             taken.append(shade)
             return try flatPicture(gray: gray)
         }
-        #expect(taken == [.black, .white, .black, .white, .black])
-        #expect(
-            try ShotImage.areAlike(black, flatPicture(gray: 0.3), sceneId: id)
-        )
-        #expect(
-            try ShotImage.areAlike(white, flatPicture(gray: 0.4), sceneId: id)
-        )
+        return (image, taken)
+    }
+
+    private func isGray(_ image: CGImage, _ gray: CGFloat) throws -> Bool {
+        try ShotImage.difference(
+            image,
+            flatPicture(gray: gray),
+            sceneId: "a scene of flat pictures"
+        ) == nil
     }
 
     /// A scene whose pictures over one shade differ until the capture's time
@@ -1196,7 +1252,7 @@ struct ShotDisplayTests {
         let end = ContinuousClock.now.advanced(by: HangGuard.duration)
         var taken: [ShotBackdrop.Shade] = []
         do {
-            _ = try await ShotRenderer.stillPictures(
+            _ = try await ShotRenderer.stillPicture(
                 sceneId: "a scene that never stands still",
                 by: end
             ) { shade in
@@ -1431,8 +1487,14 @@ struct ShotDisplayTests {
     /// backdrop. The move is why, so the renderer places the window again;
     /// with no move, the failure is the scene's own.
     @Test(arguments: [
-        ShotError.changedDuringCapture("a window that moves and comes back"),
-        ShotError.backdropShowsThrough("a window that moves and comes back"),
+        ShotError.changedDuringCapture(
+            "a window that moves and comes back",
+            .sizes(.zero, .zero)
+        ),
+        ShotError.backdropShowsThrough(
+            "a window that moves and comes back",
+            .sizes(.zero, .zero)
+        ),
         ShotError.unevenCorner(
             "a window that moves and comes back",
             black: [40, 36, 36],
