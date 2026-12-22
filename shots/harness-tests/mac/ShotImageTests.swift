@@ -134,4 +134,18 @@ struct ShotImageTests {
     ) throws {
         #expect(try changes(black: window(), white: window([(0, 0, pixel)])))
     }
+
+    @Test
+    func theCornersInAShadeAreThoseWhoseOutermostPixelHasIt() throws {
+        let image = try picture(
+            window([
+                (0, 0, [0, 0, 0, 255]), (0, 1, [0, 0, 0, 255]),
+                (5, 5, [0, 0, 0, 255]), (5, 0, [0, 0, 9, 255]),
+            ])
+        )
+        #expect(
+            try ShotImage.corners(of: image, in: 0...0, sceneId: "a window")
+                == [.topLeft, .bottomRight]
+        )
+    }
 }

@@ -18,6 +18,15 @@ final class ShotBackdrop {
             case .white: .white
             }
         }
+
+        /// The colours of a pixel that shows the backdrop under the window's
+        /// shadow, which only darkens it, by less than half.
+        var shown: ClosedRange<UInt8> {
+            switch self {
+            case .black: 0...0
+            case .white: 128...255
+            }
+        }
     }
 
     private let window: NSWindow
@@ -39,24 +48,14 @@ final class ShotBackdrop {
         panel.level = window.level
     }
 
-    /// Draws the backdrop in `shade`, and returns once the display shows it
-    /// under the window.
-    func show(
-        _ shade: Shade,
-        scene: ShotScene,
-        requiring placement: Wait.Requirement,
-        by end: ContinuousClock.Instant
-    ) async throws {
-        guard let view = window.contentView else {
-            throw ShotError.noContentView(scene.id)
-        }
+    /// Hands the window server the backdrop in `shade`, under the window. The
+    /// server draws it at a later frame of the display and tells the app of
+    /// none, so the picture's corners say whether it did (`shown`).
+    func draw(_ shade: Shade) {
         panel.backgroundColor = shade.color
         panel.order(.below, relativeTo: window.windowNumber)
         panel.displayIfNeeded()
         CATransaction.flush()
-        // The window server shows what AppKit drew at the display's next
-        // frame, which the second frame follows.
-        try await Wait.frames(2, of: view, requiring: placement, by: end)
     }
 
     func close() {

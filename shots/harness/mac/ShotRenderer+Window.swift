@@ -610,7 +610,7 @@ extension ShotRenderer {
             ) { size in
                 let backdrop = ShotBackdrop(under: window)
                 defer { backdrop.close() }
-                let black = try await picture(
+                let (black, corners) = try await picture(
                     of: window,
                     above: above,
                     on: display,
@@ -619,8 +619,10 @@ extension ShotRenderer {
                     scene: scene,
                     requiring: placement,
                     by: end
-                )
-                let white = try await picture(
+                ) { !$0.isEmpty }
+                // A window over a corner of the scene's hides the backdrop
+                // there in both pictures.
+                let (white, _) = try await picture(
                     of: window,
                     above: above,
                     on: display,
@@ -629,7 +631,7 @@ extension ShotRenderer {
                     scene: scene,
                     requiring: placement,
                     by: end
-                )
+                ) { $0.isSuperset(of: corners) }
                 return try await Wait.result(by: deadline) {
                     try png(
                         ShotImage.cutOut(
@@ -679,7 +681,8 @@ extension ShotRenderer {
         catch is Wait.TimedOut {
             throw ShotError.sceneNeverSettled(
                 scene.id,
-                waitingFor: "the window server to capture the scene"
+                waitingFor: "the window server to show the scene over its "
+                    + "backdrop and capture it"
             )
         }
         catch {
@@ -722,7 +725,10 @@ extension ShotRenderer {
             }
     }
 
-    /// `window` and the windows `above` it, over `backdrop` in `shade`.
+    /// `window` and the windows `above` it, over `backdrop` in `shade`, and
+    /// the picture's corners that show the shade. The window server can draw
+    /// the backdrop later than the frame it is due at, so the picture is
+    /// taken again after later frames until `isShown` holds of its corners.
     private static func picture(
         of window: NSWindow,
         above: [CGWindowID],
@@ -731,26 +737,36 @@ extension ShotRenderer {
         of backdrop: ShotBackdrop,
         scene: ShotScene,
         requiring placement: Wait.Requirement,
-        by end: ContinuousClock.Instant
-    ) async throws -> CGImage {
-        try await backdrop.show(
-            shade,
-            scene: scene,
-            requiring: placement,
-            by: end
-        )
+        by end: ContinuousClock.Instant,
+        until isShown: (Set<ShotImage.Corner>) -> Bool
+    ) async throws -> (CGImage, Set<ShotImage.Corner>) {
+        guard let view = window.contentView else {
+            throw ShotError.noContentView(scene.id)
+        }
         let windowID = CGWindowID(window.windowNumber)
         let size = window.frame.size
         let displayID = display.id
         let sceneID = scene.id
-        return try await Wait.result(by: end) {
-            try await windowPicture(
-                windowID,
-                size: size,
-                above: above,
-                on: displayID,
+        backdrop.draw(shade)
+        while true {
+            // The window server shows what AppKit drew at the display's next
+            // frame, which the second frame follows.
+            try await Wait.frames(2, of: view, requiring: placement, by: end)
+            let image = try await Wait.result(by: end) {
+                try await windowPicture(
+                    windowID,
+                    size: size,
+                    above: above,
+                    on: displayID,
+                    sceneId: sceneID
+                )
+            }
+            let corners = try ShotImage.corners(
+                of: image,
+                in: shade.shown,
                 sceneId: sceneID
             )
+            if isShown(corners) { return (image, corners) }
         }
     }
 

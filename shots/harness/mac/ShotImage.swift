@@ -42,6 +42,51 @@ enum ShotImage {
     /// past macOS's 23.5 pt curve.
     nonisolated static let cornerPoints = 32
 
+    /// The corners of a picture whose outermost pixel has its blue, green and
+    /// red in `shades`.
+    nonisolated static func corners(
+        of image: CGImage,
+        in shades: ClosedRange<UInt8>,
+        sceneId: String
+    ) throws -> Set<Corner> {
+        try Set(
+            Corner.allCases.filter { corner in
+                let place = CGRect(
+                    x: corner.isRight ? image.width - 1 : 0,
+                    y: corner.isBottom ? image.height - 1 : 0,
+                    width: 1,
+                    height: 1
+                )
+                guard let pixel = image.cropping(to: place) else {
+                    throw ShotError.bitmapAllocationFailed(sceneId)
+                }
+                let context = try bitmap(of: pixel, sceneId: sceneId)
+                // The context frees its pixels.
+                defer { withExtendedLifetime(context) {} }
+                guard let data = context.data else {
+                    throw ShotError.bitmapAllocationFailed(sceneId)
+                }
+                let colors = data.assumingMemoryBound(to: UInt8.self)
+                return (0..<3).allSatisfy { shades.contains(colors[$0]) }
+            }
+        )
+    }
+
+    enum Corner: CaseIterable {
+        case topLeft
+        case topRight
+        case bottomLeft
+        case bottomRight
+
+        fileprivate var isRight: Bool {
+            self == .topRight || self == .bottomRight
+        }
+
+        fileprivate var isBottom: Bool {
+            self == .bottomLeft || self == .bottomRight
+        }
+    }
+
     /// The picture of a window with rounded corners, taken over a black
     /// backdrop and over a white one, with the backdrop taken out: a pixel
     /// that covers the backdrop reads the same in both, and one that lets it
