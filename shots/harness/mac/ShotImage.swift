@@ -38,62 +38,103 @@ enum ShotImage {
         return scaled
     }
 
+    /// How far a window's rounded corners reach along its edges, in points:
+    /// past macOS's 23.5 pt curve.
+    nonisolated static let cornerPoints = 32
+
     /// The picture of a window with rounded corners, taken over a black
     /// backdrop and over a white one, with the backdrop taken out: a pixel
     /// that covers the backdrop reads the same in both, and one that lets it
-    /// through is lighter over white by what it lets through. The picture
-    /// over black already has each colour multiplied by its alpha.
+    /// through is lighter over white by what it lets through, as much in each
+    /// colour. The picture over black already has each colour multiplied by
+    /// its alpha.
     ///
-    /// The backdrop shows only past the window's edge, so in each row the
-    /// pixels that let it through run in from the two ends. A difference
-    /// between those runs means the scene changed between the pictures.
+    /// The backdrop shows only outside the curves of the window's corners,
+    /// which reach at most `corner` pixels along each edge: in each row there
+    /// it runs in from the row's two ends, no further than in the row before
+    /// it, nearer the window's top or bottom edge. Any other difference means
+    /// the scene changed between the pictures.
     nonisolated static func cutOut(
         overBlack: CGImage,
         overWhite: CGImage,
+        corner: Int,
         sceneId: String
     ) throws -> CGImage {
         let cut = try bitmap(of: overBlack, sceneId: sceneId)
         let white = try bitmap(of: overWhite, sceneId: sceneId)
+        // The context frees its pixels.
+        defer { withExtendedLifetime(white) {} }
         guard cut.width == white.width, cut.height == white.height,
             let cutData = cut.data, let whiteData = white.data
         else { throw ShotError.bitmapAllocationFailed(sceneId) }
-        for row in 0..<cut.height {
-            let under = cutData + row * cut.bytesPerRow
-            let over = whiteData + row * white.bytesPerRow
-            guard memcmp(under, over, cut.width * 4) != 0 else { continue }
-            let pixels = under.assumingMemoryBound(to: UInt8.self)
-            let lighter = over.assumingMemoryBound(to: UInt8.self)
-            /// Takes the backdrop out of the pixel in `column`, and returns
-            /// whether the pixel let it through.
-            func clear(_ column: Int) throws -> Bool {
+        let limit = min(corner, cut.width / 2, cut.height / 2)
+        /// Takes the backdrop out of `row`, up to `left` and `right` pixels
+        /// in from its ends, and returns how far it showed from each.
+        func clear(
+            row: Int,
+            left: Int,
+            right: Int
+        ) throws -> (left: Int, right: Int) {
+            let under = (cutData + row * cut.bytesPerRow)
+                .assumingMemoryBound(to: UInt8.self)
+            let over = (whiteData + row * white.bytesPerRow)
+                .assumingMemoryBound(to: UInt8.self)
+            /// Whether the pixel in `column` lets the backdrop through, once
+            /// it is taken out.
+            func clearPixel(_ column: Int) throws -> Bool {
                 let blue = column * 4
-                let colors = blue..<blue + 3
-                if colors.allSatisfy({ pixels[$0] == lighter[$0] }) {
-                    return false
-                }
-                guard colors.allSatisfy({ pixels[$0] <= lighter[$0] })
+                let added = (blue..<blue + 3)
+                    .map { Int(over[$0]) - Int(under[$0]) }
+                guard added != [0, 0, 0] else { return false }
+                let least = added.min() ?? 0
+                let most = added.max() ?? 0
+                guard least >= 0, most - least <= roundingSpread
                 else { throw ShotError.changedDuringCapture(sceneId) }
-                let green = blue + 1
-                pixels[blue + 3] = 255 - (lighter[green] - pixels[green])
+                under[blue + 3] = UInt8(255 - added[1])
                 return true
             }
-            var left = 0
-            while left < cut.width, try clear(left) { left += 1 }
-            var right = cut.width
-            while right > left, try clear(right - 1) { right -= 1 }
+            var shown = (left: 0, right: 0)
+            while shown.left < left, try clearPixel(shown.left) {
+                shown.left += 1
+            }
+            while shown.right < right,
+                try clearPixel(cut.width - 1 - shown.right)
+            {
+                shown.right += 1
+            }
+            let hidden = cut.width - shown.left - shown.right
             guard
                 memcmp(
-                    pixels + left * 4,
-                    lighter + left * 4,
-                    (right - left) * 4
+                    under + shown.left * 4,
+                    over + shown.left * 4,
+                    hidden * 4
                 ) == 0
             else { throw ShotError.changedDuringCapture(sceneId) }
+            return shown
+        }
+        var top = (left: limit, right: limit)
+        var bottom = top
+        for inset in 0..<limit {
+            top = try clear(row: inset, left: top.left, right: top.right)
+            bottom = try clear(
+                row: cut.height - 1 - inset,
+                left: bottom.left,
+                right: bottom.right
+            )
+        }
+        for row in limit..<cut.height - limit {
+            _ = try clear(row: row, left: 0, right: 0)
         }
         guard let image = cut.makeImage() else {
             throw ShotError.bitmapAllocationFailed(sceneId)
         }
         return image
     }
+
+    /// How far apart rounding puts the lightness that the white backdrop adds
+    /// to the colours of one pixel: each of the two pictures rounds each
+    /// colour by up to half a step, so each difference is off by up to one.
+    nonisolated private static let roundingSpread = 2
 
     /// `image` drawn in a bitmap of its own colour space, each pixel its
     /// blue, green, red and alpha bytes.

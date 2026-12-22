@@ -635,6 +635,7 @@ extension ShotRenderer {
                         ShotImage.cutOut(
                             overBlack: black,
                             overWhite: white,
+                            corner: ShotImage.cornerPoints * scale,
                             sceneId: sceneID
                         ),
                         size: size,

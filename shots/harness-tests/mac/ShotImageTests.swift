@@ -3,21 +3,21 @@ import Testing
 
 @testable import ShotHarness
 
-/// The row of pixels that a picture over black and one over white leave once
-/// the backdrop is out.
+/// The pixels that a picture over black and one over white leave once the
+/// backdrop is out.
 struct ShotImageTests {
     /// A pixel's blue, green, red and alpha bytes.
     private typealias Pixel = [UInt8]
 
     private let face: Pixel = [10, 20, 30, 255]
 
-    private func bitmap(width: Int) throws -> CGContext {
+    private func bitmap(width: Int, height: Int) throws -> CGContext {
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         return try #require(
             CGContext(
                 data: nil,
                 width: width,
-                height: 1,
+                height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: width * 4,
                 space: space,
@@ -27,65 +27,111 @@ struct ShotImageTests {
         )
     }
 
-    private func picture(_ row: [Pixel]) throws -> CGImage {
-        let context = try bitmap(width: row.count)
+    private func picture(_ rows: [[Pixel]]) throws -> CGImage {
+        let context = try bitmap(width: rows[0].count, height: rows.count)
         let bytes = try #require(context.data)
             .assumingMemoryBound(to: UInt8.self)
-        for (index, byte) in row.joined().enumerated() { bytes[index] = byte }
+        for (index, byte) in rows.joined().joined().enumerated() {
+            bytes[index] = byte
+        }
         return try #require(context.makeImage())
     }
 
-    private func cut(black: [Pixel], white: [Pixel]) throws -> [Pixel] {
+    /// Six rows of six pixels of the window's face, but for `changed`.
+    private func window(
+        _ changed: [(row: Int, column: Int, pixel: Pixel)] = []
+    ) -> [[Pixel]] {
+        var rows = [[Pixel]](
+            repeating: [Pixel](repeating: face, count: 6),
+            count: 6
+        )
+        for change in changed { rows[change.row][change.column] = change.pixel }
+        return rows
+    }
+
+    /// The window's picture with the backdrop taken out of the two pixels
+    /// next to each corner in each direction.
+    private func cut(
+        black: [[Pixel]],
+        white: [[Pixel]]
+    ) throws -> [[Pixel]] {
         let image = try ShotImage.cutOut(
             overBlack: picture(black),
             overWhite: picture(white),
-            sceneId: "a row"
+            corner: 2,
+            sceneId: "a window"
         )
-        let context = try bitmap(width: black.count)
+        let width = black[0].count
+        let context = try bitmap(width: width, height: black.count)
         context.draw(
             image,
-            in: CGRect(x: 0, y: 0, width: black.count, height: 1)
+            in: CGRect(x: 0, y: 0, width: width, height: black.count)
         )
         let bytes = try #require(context.data)
             .assumingMemoryBound(to: UInt8.self)
-        return black.indices.map { column in
-            (0..<4).map { bytes[column * 4 + $0] }
+        return black.indices.map { row in
+            (0..<width)
+                .map { column in
+                    (0..<4).map { bytes[(row * width + column) * 4 + $0] }
+                }
         }
     }
 
-    @Test
-    func thePixelsAtTheEndsAreAsClearAsTheWhiteTheyLetThrough() throws {
-        #expect(
-            try cut(
-                black: [[0, 0, 0, 255], face, face, [17, 15, 15, 255]],
-                white: [
-                    [240, 240, 240, 255], face, face, [120, 116, 116, 255],
-                ]
-            ) == [[0, 0, 0, 15], face, face, [17, 15, 15, 154]]
-        )
+    /// Whether the two pictures are refused as a scene that changed.
+    private func changes(black: [[Pixel]], white: [[Pixel]]) throws -> Bool {
+        do {
+            _ = try cut(black: black, white: white)
+            return false
+        }
+        catch ShotError.changedDuringCapture { return true }
     }
 
-    @Test
-    func aRowThatHidesTheBackdropStaysAsItIs() throws {
-        #expect(
-            try cut(black: [face, face], white: [face, face]) == [face, face]
-        )
-    }
+    private let lighterFace: Pixel = [110, 120, 130, 255]
 
     @Test
-    func aDifferenceInsideTheWindowMeansTheSceneChanged() throws {
-        #expect(throws: ShotError.self) {
+    func thePixelsAtTheCornersAreAsClearAsTheWhiteTheyLetThrough() throws {
+        let rim: Pixel = [17, 15, 15, 255]
+        #expect(
             try cut(
-                black: [face, face, face],
-                white: [face, [110, 120, 130, 255], face]
+                black: window([
+                    (0, 0, [0, 0, 0, 255]), (0, 1, rim), (1, 0, rim),
+                    (5, 5, [0, 0, 0, 255]),
+                ]),
+                white: window([
+                    (0, 0, [240, 240, 240, 255]),
+                    (0, 1, [120, 116, 116, 255]),
+                    (1, 0, [120, 116, 116, 255]),
+                    (5, 5, [184, 184, 184, 255]),
+                ])
             )
-        }
+                == window([
+                    (0, 0, [0, 0, 0, 15]), (0, 1, [17, 15, 15, 154]),
+                    (1, 0, [17, 15, 15, 154]), (5, 5, [0, 0, 0, 71]),
+                ])
+        )
     }
 
     @Test
-    func aPixelDarkerOverWhiteMeansTheSceneChanged() throws {
-        #expect(throws: ShotError.self) {
-            try cut(black: [face, face], white: [[5, 15, 25, 255], face])
-        }
+    func aPictureThatHidesTheBackdropStaysAsItIs() throws {
+        #expect(try cut(black: window(), white: window()) == window())
+    }
+
+    /// Content that gets lighter while the pictures are taken is no
+    /// backdrop: in the window, at its edge between two corners, along its
+    /// top past a corner, or in a corner under a row that hides the backdrop.
+    @Test(arguments: [[(2, 2)], [(2, 0)], [(0, 0), (0, 1), (0, 2)], [(1, 0)]])
+    func aDifferencePastTheCornersMeansTheSceneChanged(
+        at places: [(Int, Int)]
+    ) throws {
+        let white = window(places.map { ($0.0, $0.1, lighterFace) })
+        #expect(try changes(black: window(), white: white))
+    }
+
+    /// The white backdrop adds as much to each colour of a pixel.
+    @Test(arguments: [[5, 15, 25, 255], [110, 20, 30, 255]] as [[UInt8]])
+    func aPixelNotEquallyLighterOverWhiteMeansTheSceneChanged(
+        _ pixel: [UInt8]
+    ) throws {
+        #expect(try changes(black: window(), white: window([(0, 0, pixel)])))
     }
 }
