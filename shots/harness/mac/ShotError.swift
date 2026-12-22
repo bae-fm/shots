@@ -42,15 +42,12 @@ enum ShotError: Error, CustomStringConvertible {
     /// ran out; the difference is between the last two pictures over one
     /// backdrop that differed.
     case changedDuringCapture(String, ShotImage.Difference)
-    /// The scene, standing still, drew its window's face differently over the
-    /// two backdrops, in two pairs of pictures; the difference is between the
-    /// pictures of a pair.
-    case backdropShowsThrough(String, ShotImage.Difference)
-    /// A pixel at the scene's rounded corners got lighter over the white
-    /// backdrop by other amounts in each colour than rounding explains, in two
-    /// pairs of pictures. The two values are its blue, green and red over each
-    /// backdrop.
-    case unevenCorner(String, black: [UInt8], white: [UInt8])
+    /// `cutOut` refused two pairs of the scene's pictures while the pictures
+    /// over each backdrop were alike; the refusal is the second pair's.
+    case refusedTwice(String, ShotImage.Refusal)
+    /// The capture's time ran out after `cutOut` refused a pair of the
+    /// scene's pictures, before a second pair could confirm the refusal.
+    case refusedOnce(String, ShotImage.Refusal)
     /// A window of the scene, with this frame, reaches the point of the
     /// shot display where the capture reads its backdrop.
     case backdropCovered(String, CGRect)
@@ -128,16 +125,13 @@ enum ShotError: Error, CustomStringConvertible {
             "scene \(id) kept changing while its pictures were taken, until "
                 + "the capture's time ran out: the last two pictures over one "
                 + "backdrop that differed did so in \(difference)"
-        case .backdropShowsThrough(let id, let difference):
-            "scene \(id) lets what is under its window show through the "
-                + "window's face, away from its rounded corners: its pictures "
-                + "over black and over white differ in \(difference), and a "
-                + "second pair of pictures showed the same"
-        case .unevenCorner(let id, let black, let white):
-            "scene \(id) has a pixel at its window's rounded corners whose "
-                + "blue, green and red are \(black) over black and \(white) "
-                + "over white, further apart than rounding puts them, and a "
-                + "second pair of pictures showed the same"
+        case .refusedTwice(let id, let refusal):
+            "scene \(id) cannot be cut out of its backdrop: \(refusal), and "
+                + "a second pair of pictures showed the same"
+        case .refusedOnce(let id, let refusal):
+            "scene \(id) ran out of the capture's time before a second pair "
+                + "of pictures could confirm that it cannot be cut out of its "
+                + "backdrop: \(refusal)"
         case .backdropCovered(let id, let frame):
             "scene \(id) shows a window with frame \(frame), which covers "
                 + "the bottom right of the shot display's free area, where "

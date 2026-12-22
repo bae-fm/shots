@@ -88,6 +88,29 @@ enum ShotImage {
         }
     }
 
+    /// Why `cutOut` refuses a pair of pictures.
+    enum Refusal: Error, Equatable, CustomStringConvertible {
+        /// The pictures differ away from the window's rounded corners, by
+        /// this much there.
+        case showsThrough(Difference)
+        /// A pixel at the window's rounded corners got lighter over the white
+        /// backdrop by other amounts in each colour than rounding explains.
+        /// The two values are its blue, green and red over each backdrop.
+        case unevenCorner(black: [UInt8], white: [UInt8])
+
+        var description: String {
+            switch self {
+            case .showsThrough(let difference):
+                "its pictures over black and over white differ away from its "
+                    + "window's rounded corners, in \(difference)"
+            case .unevenCorner(let black, let white):
+                "a pixel at its window's rounded corners has the blue, green "
+                    + "and red \(black) over black and \(white) over white, "
+                    + "further apart than rounding puts them"
+            }
+        }
+    }
+
     /// What differs between `first` and `second`; nil when they are alike.
     nonisolated static func difference(
         _ first: CGImage,
@@ -193,8 +216,8 @@ enum ShotImage {
     /// which reach at most `corner` pixels along each edge: in each row there
     /// it runs in from the row's two ends, no further than in the row before
     /// it, nearer the window's top or bottom edge. A window that differs
-    /// anywhere else lets the backdrop through its face, and fails with the
-    /// pixels that differ there.
+    /// anywhere else lets the backdrop through its face. A refused pair
+    /// throws its `Refusal`.
     nonisolated static func cutOut(
         overBlack: CGImage,
         overWhite: CGImage,
@@ -233,8 +256,7 @@ enum ShotImage {
                         && added.allSatisfy { one - $0 <= 2 * roundingError }
                 }
                 guard even else {
-                    throw ShotError.unevenCorner(
-                        sceneId,
+                    throw Refusal.unevenCorner(
                         black: (blue..<blue + 3).map { under[$0] },
                         white: (blue..<blue + 3).map { over[$0] }
                     )
@@ -275,7 +297,7 @@ enum ShotImage {
             _ = try clear(row: row, left: 0, right: 0)
         }
         if let difference = throughFace.difference {
-            throw ShotError.backdropShowsThrough(sceneId, difference)
+            throw Refusal.showsThrough(difference)
         }
         guard let image = cut.makeImage() else {
             throw ShotError.bitmapAllocationFailed(sceneId)

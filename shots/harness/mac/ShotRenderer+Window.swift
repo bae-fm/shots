@@ -795,7 +795,7 @@ extension ShotRenderer {
             switch error {
             case is WindowNotDrawn, ShotError.windowNotListed,
                 ShotError.backdropCovered, ShotError.changedDuringCapture,
-                ShotError.backdropShowsThrough, ShotError.unevenCorner:
+                ShotError.refusedTwice, ShotError.refusedOnce:
                 result = .failure(error)
             default:
                 throw error
@@ -821,8 +821,9 @@ extension ShotRenderer {
     /// refuses a pair, which a change under the picture over white makes it
     /// do. The refusal stands when the next picture over white is alike and
     /// the pictures over black still are: the window followed the backdrop
-    /// there and back twice. Fails as changing when the pictures over one
-    /// shade still differ as the time for `take` runs out at `end`.
+    /// there and back twice. When the time for `take` runs out at `end`,
+    /// fails with what last sent the scene back: the pictures over one shade
+    /// that differ, or the refused pair that no second pair confirmed.
     static func stillPicture(
         sceneId: String,
         by end: ContinuousClock.Instant,
@@ -837,8 +838,9 @@ extension ShotRenderer {
             }
         }
         var black = try await take(.black)
-        /// The last difference between two pictures over one shade.
-        var change: ShotImage.Difference?
+        /// Why the scene was last taken again: what it fails with if the
+        /// time runs out.
+        var failure: ShotError?
         /// The picture over white of the last pair that `cutOut` refused,
         /// while the pictures over black stay alike.
         var refused: CGImage?
@@ -848,7 +850,7 @@ extension ShotRenderer {
                 let white = try await take(.white)
                 let after = try await take(.black)
                 if let differing = try await difference(before, after) {
-                    change = differing
+                    failure = .changedDuringCapture(sceneId, differing)
                     refused = nil
                 }
                 else {
@@ -862,22 +864,20 @@ extension ShotRenderer {
                             )
                         }
                     }
-                    catch let refusal {
-                        switch refusal {
-                        case ShotError.backdropShowsThrough,
-                            ShotError.unevenCorner:
-                            break
-                        default:
-                            throw refusal
-                        }
+                    catch let refusal as ShotImage.Refusal {
                         if let refused {
                             guard
                                 let differing = try await difference(
                                     refused,
                                     white
                                 )
-                            else { throw refusal }
-                            change = differing
+                            else {
+                                throw ShotError.refusedTwice(sceneId, refusal)
+                            }
+                            failure = .changedDuringCapture(sceneId, differing)
+                        }
+                        else {
+                            failure = .refusedOnce(sceneId, refusal)
                         }
                         refused = white
                     }
@@ -886,8 +886,8 @@ extension ShotRenderer {
             }
         }
         catch let timedOut as Wait.TimedOut {
-            guard let change else { throw timedOut }
-            throw ShotError.changedDuringCapture(sceneId, change)
+            guard let failure else { throw timedOut }
+            throw failure
         }
     }
 

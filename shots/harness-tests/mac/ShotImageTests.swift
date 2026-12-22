@@ -87,7 +87,7 @@ struct ShotImageTests {
             _ = try cut(black: black, white: white)
             return false
         }
-        catch ShotError.backdropShowsThrough { return true }
+        catch ShotImage.Refusal.showsThrough { return true }
     }
 
     private let lighterFace: Pixel = [110, 120, 130, 255]
@@ -165,7 +165,7 @@ struct ShotImageTests {
             )
             Issue.record("the pixel was taken for a clear one")
         }
-        catch ShotError.unevenCorner {}
+        catch ShotImage.Refusal.unevenCorner {}
     }
 
     /// The difference of two pictures counts the pixels that differ, bounds

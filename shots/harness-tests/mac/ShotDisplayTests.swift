@@ -1193,7 +1193,7 @@ struct ShotDisplayTests {
             _ = try await stillPicture(grays: [0.1, 0.2, 0.1, 0.2, 0.1])
             Issue.record("the scene was captured")
         }
-        catch ShotError.backdropShowsThrough(_, let difference) {
+        catch ShotError.refusedTwice(_, .showsThrough(let difference)) {
             guard case .pixels(let count, let bounds, _) = difference else {
                 Issue.record("\(difference)")
                 return
@@ -1218,8 +1218,22 @@ struct ShotDisplayTests {
         #expect(try isGray(image, 0.1))
     }
 
+    /// Time that runs out after a pair of pictures was refused, before a
+    /// second one, fails with that pair, not with an earlier change.
+    @Test(arguments: [[0.1, 0.2, 0.1], [0.1, 0.2, 0.3, 0.2, 0.3]])
+    func aSceneThatRunsOutOfTimeAfterARefusedPairSaysSo(
+        grays: [CGFloat]
+    ) async throws {
+        do {
+            _ = try await stillPicture(grays: grays)
+            Issue.record("the scene was captured")
+        }
+        catch ShotError.refusedOnce(_, .showsThrough) {}
+    }
+
     /// The picture of a scene whose pictures are `grays` in turn, and the
-    /// backdrops they were taken over.
+    /// backdrops they were taken over. The capture's time runs out after the
+    /// last of them.
     private func stillPicture(
         grays: [CGFloat]
     ) async throws -> (CGImage, [ShotBackdrop.Shade]) {
@@ -1228,9 +1242,10 @@ struct ShotDisplayTests {
             sceneId: "a scene of flat pictures",
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         ) { shade in
-            let gray = try #require(
-                taken.count < grays.count ? grays[taken.count] : nil
-            )
+            guard taken.count < grays.count else {
+                throw Wait.TimedOut(file: #filePath, line: #line)
+            }
+            let gray = grays[taken.count]
             taken.append(shade)
             return try flatPicture(gray: gray)
         }
@@ -1491,14 +1506,13 @@ struct ShotDisplayTests {
             "a window that moves and comes back",
             .sizes(.zero, .zero)
         ),
-        ShotError.backdropShowsThrough(
+        ShotError.refusedTwice(
             "a window that moves and comes back",
-            .sizes(.zero, .zero)
+            .showsThrough(.sizes(.zero, .zero))
         ),
-        ShotError.unevenCorner(
+        ShotError.refusedOnce(
             "a window that moves and comes back",
-            black: [40, 36, 36],
-            white: [40, 0, 36]
+            .unevenCorner(black: [40, 36, 36], white: [40, 0, 36])
         ),
         ShotError.backdropCovered("a window that moves and comes back", .zero),
     ])
