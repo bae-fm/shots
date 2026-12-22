@@ -843,7 +843,8 @@ extension ShotRenderer {
         return try await SCScreenshotManager.captureImage(in: area)
     }
 
-    /// The top left `size` points of `image` as the bytes of a PNG.
+    /// The top left `size` points of `image`, to the nearest pixel, as the
+    /// bytes of a PNG.
     nonisolated private static func png(
         _ image: CGImage,
         size: CGSize,
@@ -852,8 +853,8 @@ extension ShotRenderer {
         let pixels = CGRect(
             x: 0,
             y: 0,
-            width: Int(size.width) * scale,
-            height: Int(size.height) * scale
+            width: (size.width * CGFloat(scale)).rounded(),
+            height: (size.height * CGFloat(scale)).rounded()
         )
         guard let cropped = image.cropping(to: pixels) else {
             throw ShotError.bitmapAllocationFailed(sceneId)

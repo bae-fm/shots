@@ -1099,16 +1099,19 @@ struct ShotDisplayTests {
     }
 
     /// A board can be as tall as the shot display, menu bar included, and a
-    /// fraction of a point off the whole points a window takes.
-    @Test
-    func aViewAsTallAsTheDisplayIsShotWhole() async throws {
+    /// fraction of a point off the whole points a window takes; its shot is
+    /// the board's size in pixels, to the nearest one.
+    @Test(arguments: [(300.5, 601), (300.984375, 602)])
+    func aViewAsTallAsTheDisplayIsShotWhole(width: Double, pixels: Int)
+        async throws
+    {
         let image = try await redView(
-            size: CGSize(width: 300.5, height: ShotDisplay.size.height),
+            size: CGSize(width: width, height: ShotDisplay.size.height),
             in: PlainLook()
         )
-        let right = 300 * ShotRenderer.scale - 1
+        let right = pixels - 1
         let bottom = Int(ShotDisplay.size.height) * ShotRenderer.scale - 1
-        #expect(image.pixelsWide == right + 1)
+        #expect(image.pixelsWide == pixels)
         #expect(image.pixelsHigh == bottom + 1)
         for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
             let corner = try #require(image.colorAt(x: x, y: y))
