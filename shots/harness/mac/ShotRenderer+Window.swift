@@ -148,31 +148,75 @@ extension ShotRenderer {
     }
 
     /// Closes each window still up once a scene's own window is closed, and
-    /// returns what each was: the scene that left them fails. An alert raised
-    /// before its view is in its window hangs from the key window, which a
-    /// sheet left up would be, and every capture after it would draw the
-    /// alert over that sheet.
-    static func closeWindowsLeftUp() -> [String] {
+    /// returns what each was and which side shows it: the scene that left
+    /// them fails. An alert raised before its view is in its window hangs from
+    /// the key window, which a sheet left up would be, and every capture after
+    /// it would draw the alert over that sheet.
+    ///
+    /// The window server takes a window off the screen on its own time, so
+    /// this first waits, for `limit` at most, until it lists none of
+    /// `takenDown`, the windows the scene took down, and no sheet's window.
+    /// A window that AppKit calls visible is left up, and gets no wait.
+    static func closeWindowsLeftUp(
+        takenDown: [CGWindowID: NSWindow],
+        on display: ShotDisplay,
+        server: some MacWindowServer,
+        within limit: Duration,
+        clock: ContinuousClock
+    ) async throws -> [String] {
+        // Read before the wait: the run loop turns during it, and a window
+        // visible now is left up whatever a later turn does with it.
+        let visibleAtOnce = NSApplication.shared.windows.filter(\.isVisible)
         // A sheet's presentation window can be gone from AppKit's view while
         // the window server still shows it. SwiftUI keeps the window once it
         // is down, so it counts only while one of the two shows it.
-        NSApplication.shared.windows
-            .filter {
-                $0.isVisible
-                    || $0.isSheetPresentation && $0.mayBeOnScreen
+        var leaving = takenDown
+        for sheet in NSApplication.shared.windows
+        where sheet.isSheetPresentation && sheet.windowNumber > 0 {
+            leaving[CGWindowID(sheet.windowNumber)] = sheet
+        }
+        leaving = leaving.filter { !visibleAtOnce.contains($0.value) }
+        func isListed() -> Bool {
+            leaving.keys.contains { server.mayShow($0) }
+        }
+        if isListed() {
+            do {
+                try await Wait.until(
+                    atFramesOf: try display.screen(),
+                    by: clock.now.advanced(by: limit)
+                ) { !isListed() }
             }
-            .map { stray in
-                let described =
-                    "\(stray.className) \"\(stray.title)\" with frame "
-                    + "\(stray.frame), sheet of "
-                    + "\(stray.sheetParent?.title ?? "none")"
-                if let parent = stray.sheetParent {
-                    parent.endSheet(stray)
-                }
-                stray.orderOut(nil)
-                stray.close()
-                return described
+            catch is Wait.TimedOut {
+                // What the window server still lists fails the scene.
             }
+        }
+        let visible =
+            visibleAtOnce
+            + NSApplication.shared.windows.filter {
+                $0.isVisible && !visibleAtOnce.contains($0)
+            }
+        let listed =
+            leaving
+            .filter { !visible.contains($0.value) && server.mayShow($0.key) }
+            .sorted { $0.key < $1.key }
+            .map(\.value)
+        let left =
+            visible.map { ($0, "which AppKit calls visible") }
+            + listed.map {
+                ($0, "which the window server still shows after \(limit)")
+            }
+        return left.map { stray, seen in
+            let described =
+                "\(stray.className) \"\(stray.title)\" with frame "
+                + "\(stray.frame), sheet of "
+                + "\(stray.sheetParent?.title ?? "none"), \(seen)"
+            if let parent = stray.sheetParent {
+                parent.endSheet(stray)
+            }
+            stray.orderOut(nil)
+            stray.close()
+            return described
+        }
     }
 
     /// Which view holds the keyboard in `window` when the scene is taken, and
@@ -1011,23 +1055,5 @@ extension NSWindow {
     /// SwiftUI's window for a sheet it presents.
     fileprivate var isSheetPresentation: Bool {
         className.contains("SheetPresentationWindow")
-    }
-
-    /// Whether the window server shows the window on the screen, or gives no
-    /// list that says it does not.
-    fileprivate var mayBeOnScreen: Bool {
-        // A window with no number was never given to the window server.
-        guard windowNumber > 0 else { return false }
-        guard
-            let listed = CGWindowListCopyWindowInfo(
-                [.optionIncludingWindow],
-                CGWindowID(windowNumber)
-            ) as? [[String: Any]]
-        else { return true }
-        // The window server leaves the key out for a window that is not on
-        // the screen.
-        return listed.contains {
-            $0[kCGWindowIsOnscreen as String] as? Bool == true
-        }
     }
 }

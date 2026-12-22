@@ -30,8 +30,9 @@ enum ShotRenderer {
     /// its size in `boardSizes`, whatever its own `size` says. A scene
     /// whose key window needs the Mac's key focus is captured during a turn
     /// of `foreground`. A scene that leaves a window up fails, whether or not
-    /// it was captured. `pointer` leaves `display` before the scene is built,
-    /// so a scene shows hover only when it stages it.
+    /// it was captured. `windowServer` has `windowsLeaveWithin` to drop the
+    /// windows the scene took down. `pointer` leaves `display` before the
+    /// scene is built, so a scene shows hover only when it stages it.
     static func render(
         _ scene: ShotScene,
         in look: some ShotLook,
@@ -39,6 +40,8 @@ enum ShotRenderer {
         on display: ShotDisplay,
         foreground: some ShotForeground,
         pointer: some MacPointer = SystemPointer(),
+        windowServer: some MacWindowServer = SystemWindowServer(),
+        windowsLeaveWithin: Duration = HangGuard.duration,
         clock: ContinuousClock = ContinuousClock()
     ) async throws -> Capture {
         var scene = scene
@@ -46,6 +49,7 @@ enum ShotRenderer {
             scene.size = try boardSizes.size(of: scene.id)
         }
         try display.moveAway(pointer)
+        var takenDown: [CGWindowID: NSWindow] = [:]
         let outcome: Result<Capture, any Error>
         do {
             outcome = .success(
@@ -54,14 +58,21 @@ enum ShotRenderer {
                     in: look,
                     on: display,
                     foreground: foreground,
-                    clock: clock
+                    clock: clock,
+                    takingDownInto: &takenDown
                 )
             )
         }
         catch {
             outcome = .failure(error)
         }
-        let left = closeWindowsLeftUp()
+        let left = try await closeWindowsLeftUp(
+            takenDown: takenDown,
+            on: display,
+            server: windowServer,
+            within: windowsLeaveWithin,
+            clock: clock
+        )
         guard left.isEmpty else {
             let failure: (any Error)? =
                 if case .failure(let error) = outcome { error }
@@ -72,13 +83,15 @@ enum ShotRenderer {
     }
 
     /// `scene` captured in `look` from a window of its own, which is closed
-    /// before this returns or throws.
+    /// before this returns or throws. Each window taken down goes into
+    /// `takenDown`.
     private static func draw(
         _ scene: ShotScene,
         in look: some ShotLook,
         on display: ShotDisplay,
         foreground: some ShotForeground,
-        clock: ContinuousClock
+        clock: ContinuousClock,
+        takingDownInto takenDown: inout [CGWindowID: NSWindow]
     ) async throws -> Capture {
         let stage = try scene.stage()
         let dressing = try look.dress(stage.view, framedAs: scene.frame)
@@ -95,10 +108,11 @@ enum ShotRenderer {
         // window, shown or not, and an alert left up is listed and captured
         // with every scene after it.
         defer {
-            tearDown(window, overlays: dressing.overlays.map(\.panel))
-            // The window server takes the windows off the screen as the
-            // transaction commits, which the check for windows left up reads.
-            CATransaction.flush()
+            takeDown(
+                window,
+                overlays: dressing.overlays.map(\.panel),
+                into: &takenDown
+            )
         }
         // Before the scene's view is up: the app that the key focus goes back
         // to when the scene's own code takes it outside a turn. That app can
@@ -226,8 +240,11 @@ enum ShotRenderer {
             // The scene's windows and the app's activation go before the turn
             // ends, so the key focus goes with them, however the capture
             // ended.
-            tearDown(window, overlays: dressing.overlays.map(\.panel))
-            CATransaction.flush()
+            takeDown(
+                window,
+                overlays: dressing.overlays.map(\.panel),
+                into: &takenDown
+            )
             let failure: (any Error)? =
                 if case .failure(let error) = result { error }
                 else { nil }
@@ -238,6 +255,24 @@ enum ShotRenderer {
             )
             return try result.get()
         }
+    }
+
+    /// Takes down a scene's `window` and its `overlays` (`tearDown`), and adds
+    /// each window they showed to `takenDown`, which the check for windows
+    /// left up waits for the window server to drop.
+    private static func takeDown(
+        _ window: NSWindow,
+        overlays: [NSPanel],
+        into takenDown: inout [CGWindowID: NSWindow]
+    ) {
+        for shown in ([window] + overlays).flatMap(\.withWindowsOverIt)
+        where shown.windowNumber > 0 {
+            takenDown[CGWindowID(shown.windowNumber)] = shown
+        }
+        tearDown(window, overlays: overlays)
+        // The window server takes the windows off the screen once the
+        // transaction commits.
+        CATransaction.flush()
     }
 
     /// Takes down `window`, the sheets over it and the sheets of the
@@ -529,6 +564,13 @@ final class ShotPanel: NSPanel {
 }
 
 extension NSWindow {
+    /// This window, its child windows and its sheet, and those over each.
+    fileprivate var withWindowsOverIt: [NSWindow] {
+        [self]
+            + ((childWindows ?? []) + [attachedSheet].compactMap { $0 })
+            .flatMap(\.withWindowsOverIt)
+    }
+
     /// Lets the content reach the top of the window, under its buttons.
     fileprivate func showOnlyWindowButtonsInShot() {
         styleMask.insert(.fullSizeContentView)

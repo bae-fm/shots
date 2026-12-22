@@ -593,18 +593,7 @@ struct ShotDisplayTests {
     @Test
     func aSceneWithASheetLeavesNoWindowUp() async throws {
         let display = try ShotDisplay.leased()
-        let scene = ShotScene(
-            id: "a scene with a sheet",
-            size: CGSize(width: 600, height: 400),
-            frame: .window(title: "Shot")
-        ) {
-            ShotStage(
-                Color.clear.sheet(isPresented: .constant(true)) {
-                    Text("Sheet words").frame(width: 300, height: 120)
-                },
-                isDrawn: { $0.window?.attachedSheet != nil }
-            )
-        }
+        let scene = sheetScene()
         let before = visibleWindows()
         let capture = try await render(scene, on: display)
         // The list holds the sheet's words, so the sheet was up.
@@ -615,6 +604,73 @@ struct ShotDisplayTests {
             $0.isVisible && !before.contains($0.windowNumber)
         }
         #expect(left.isEmpty, "\(left.map { String(describing: $0.frame) })")
+    }
+
+    /// The window server takes a sheet off the screen on its own time, which
+    /// on a busy Mac can be after AppKit took the sheet down: the scene
+    /// passes once the server drops it.
+    @Test
+    func aSheetTheWindowServerDropsLateLeavesNoWindowUp() async throws {
+        let display = try ShotDisplay.leased()
+        let server = LateWindowServer(lateReads: 3)
+        _ = try await render(
+            sheetScene { server.sheet = CGWindowID($0.windowNumber) },
+            on: display,
+            windowServer: server
+        )
+        #expect(server.sheet != nil)
+    }
+
+    @Test
+    func aSheetTheWindowServerNeverDropsFailsTheScene() async throws {
+        let display = try ShotDisplay.leased()
+        let server = LateWindowServer(lateReads: .max)
+        let error = await #expect(throws: ShotError.self) {
+            try await render(
+                sheetScene { server.sheet = CGWindowID($0.windowNumber) },
+                on: display,
+                windowServer: server,
+                // The server never drops the sheet, so the test waits this
+                // out.
+                windowsLeaveWithin: .milliseconds(100)
+            )
+        }
+        guard case .windowsLeftUp(_, let windows, nil) = error else {
+            Issue.record(
+                "expected a window left up: \(String(describing: error))"
+            )
+            return
+        }
+        #expect(windows.count == 1, "\(windows)")
+        #expect(
+            windows.first?.contains("the window server still shows") == true,
+            "\(windows)"
+        )
+    }
+
+    /// A scene shown in its window with a sheet over it, which gives
+    /// `withSheet` the sheet's window once it is up.
+    private func sheetScene(
+        withSheet: @escaping @MainActor (NSWindow) -> Void = { _ in }
+    ) -> ShotScene {
+        ShotScene(
+            id: "a scene with a sheet",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear.sheet(isPresented: .constant(true)) {
+                    Text("Sheet words").frame(width: 300, height: 120)
+                },
+                isDrawn: {
+                    guard let sheet = $0.window?.attachedSheet else {
+                        return false
+                    }
+                    withSheet(sheet)
+                    return true
+                }
+            )
+        }
     }
 
     /// A system alert's sheet, which the window server shows only through
@@ -1552,6 +1608,7 @@ struct ShotDisplayTests {
         }
         #expect(windows.count == 1, "\(windows)")
         #expect(windows.first?.contains("Left behind") == true, "\(windows)")
+        #expect(windows.first?.contains("AppKit") == true, "\(windows)")
         #expect(!stray.isVisible)
     }
 
@@ -1731,7 +1788,9 @@ struct ShotDisplayTests {
         _ scene: ShotScene,
         in look: some ShotLook = PlainLook(),
         on display: ShotDisplay,
-        pointer: some MacPointer = SystemPointer()
+        pointer: some MacPointer = SystemPointer(),
+        windowServer: some MacWindowServer = SystemWindowServer(),
+        windowsLeaveWithin: Duration = HangGuard.duration
     ) async throws -> ShotRenderer.Capture {
         return try await ShotRenderer.render(
             scene,
@@ -1739,8 +1798,29 @@ struct ShotDisplayTests {
             boardSizes: ShotBoardSizes(""),
             on: display,
             foreground: UnsharedForeground(),
-            pointer: pointer
+            pointer: pointer,
+            windowServer: windowServer,
+            windowsLeaveWithin: windowsLeaveWithin
         )
+    }
+}
+
+/// The Mac's window server, but for the sheet a test's scene hangs: once the
+/// sheet is down, it still lists the sheet on the screen for `lateReads` reads.
+@MainActor
+private final class LateWindowServer: MacWindowServer {
+    var sheet: CGWindowID?
+    private var lateReads: Int
+
+    init(lateReads: Int) {
+        self.lateReads = lateReads
+    }
+
+    func mayShow(_ id: CGWindowID) -> Bool {
+        guard id == sheet else { return SystemWindowServer().mayShow(id) }
+        guard lateReads > 0 else { return false }
+        lateReads -= 1
+        return true
     }
 }
 

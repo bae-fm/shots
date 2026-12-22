@@ -288,6 +288,33 @@ extension Wait {
 
 // Waits for the display a window is on.
 extension Wait {
+    /// Return once `condition` holds, read at once and again at each frame
+    /// `screen` shows, or fail at `deadline`: for what another process
+    /// changes and tells nothing of, such as the window server's list of the
+    /// windows on a screen.
+    @MainActor
+    static func until(
+        atFramesOf screen: NSScreen,
+        by deadline: ContinuousClock.Instant,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @MainActor () -> Bool
+    ) async throws {
+        let frames = FrameTally()
+        let link = screen.displayLink(
+            target: frames,
+            selector: #selector(FrameTally.frame)
+        )
+        link.add(to: .main, forMode: .common)
+        defer { link.invalidate() }
+        try await until(by: deadline, file: file, line: line) {
+            // Read for the observation, so that each frame reads the
+            // condition again.
+            _ = frames.shown
+            return condition()
+        }
+    }
+
     /// Return once the display `view` is on has shown `count` frames: what
     /// the app committed before the call is then on the screen, where the
     /// window server's capture reads it. The window server draws a commit
@@ -314,6 +341,18 @@ extension Wait {
             file: file,
             line: line
         ) { counter.done }
+    }
+
+    /// The frames a display link has shown.
+    @Observable
+    @MainActor
+    fileprivate final class FrameTally: NSObject {
+        private(set) var shown = 0
+
+        @objc
+        func frame(_ link: CADisplayLink) {
+            shown += 1
+        }
     }
 
     /// Signal completion on the last frame without waking the wait on
