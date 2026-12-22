@@ -335,41 +335,6 @@ private struct KeyRecordingView: NSViewRepresentable {
     func updateNSView(_ view: Recorder, context: Context) {}
 }
 
-/// A view that gets lighter at each of the display's first 40 frames, and
-/// stays white after them, as macOS fades an alert's rim after the alert is
-/// up with no layer animation that the app could wait for.
-private struct FadingView: NSViewRepresentable {
-    final class Fader: NSView {
-        private var framesLeft = 40
-        private var link: CADisplayLink?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            link?.invalidate()
-            link = nil
-            guard window != nil else { return }
-            link = displayLink(target: self, selector: #selector(frame(_:)))
-            link?.add(to: .main, forMode: .common)
-        }
-
-        @objc
-        private func frame(_ link: CADisplayLink) {
-            framesLeft -= 1
-            needsDisplay = true
-            if framesLeft == 0 { link.invalidate() }
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            NSColor(white: 1 - CGFloat(framesLeft) / 100, alpha: 1).setFill()
-            bounds.fill()
-        }
-    }
-
-    func makeNSView(context: Context) -> Fader { Fader() }
-
-    func updateNSView(_ view: Fader, context: Context) {}
-}
-
 /// Whether the event a test posts after others has reached the app, which
 /// handles the events it is posted in order.
 @MainActor
@@ -1111,27 +1076,31 @@ struct ShotDisplayTests {
         #expect(image.pixelsHigh == Int(height) * ShotRenderer.scale)
     }
 
-    /// A window that is still being drawn as its first pictures are taken is
-    /// shot once it stands still.
+    /// A scene that changes between its first two pictures over black is taken
+    /// again, and its pictures are the ones from when it stood still.
     @Test
-    func aWindowThatFadesIsShotOnceItStandsStill() async throws {
-        let display = try ShotDisplay.leased()
-        let scene = ShotScene(
-            id: "a window that fades",
-            size: CGSize(width: 400, height: 300),
-            frame: .window(title: "Shot", titleBar: .hidden)
-        ) {
-            ShotStage(FadingView())
+    func aSceneThatChangesIsTakenAgainOnceItStandsStill() async throws {
+        let end = ContinuousClock.now.advanced(by: HangGuard.duration)
+        let id = "a scene that stands still later"
+        let grays: [CGFloat] = [0.1, 0.2, 0.3, 0.4, 0.3]
+        var taken: [ShotBackdrop.Shade] = []
+        let (black, white) = try await ShotRenderer.stillPictures(
+            sceneId: id,
+            by: end
+        ) { shade in
+            let gray = try #require(
+                taken.count < grays.count ? grays[taken.count] : nil
+            )
+            taken.append(shade)
+            return try flatPicture(gray: gray)
         }
-        let capture = try await render(scene, on: display)
-        let image = try #require(NSBitmapImageRep(data: capture.png))
-        var pixel = [Int](repeating: 0, count: 4)
-        image.getPixel(
-            &pixel,
-            atX: image.pixelsWide / 2,
-            y: image.pixelsHigh / 2
+        #expect(taken == [.black, .white, .black, .white, .black])
+        #expect(
+            try ShotImage.areAlike(black, flatPicture(gray: 0.3), sceneId: id)
         )
-        #expect(pixel == [255, 255, 255, 255])
+        #expect(
+            try ShotImage.areAlike(white, flatPicture(gray: 0.4), sceneId: id)
+        )
     }
 
     /// A scene whose pictures over one shade differ until the capture's time
