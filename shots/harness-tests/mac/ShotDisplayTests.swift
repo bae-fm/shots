@@ -1587,7 +1587,18 @@ struct ShotDisplayTests {
             )
         )
         #expect(!PersonInputDrop.isFromPerson(made))
-        let crossing = try #require(
+        #expect(!PersonInputDrop.isFromPerson(try crossing(trackingNumber: 0)))
+    }
+
+    /// The window server names the tracking area that the pointer crossed.
+    @Test
+    func aCrossingOfATrackingAreaIsFromThePerson() throws {
+        #expect(PersonInputDrop.isFromPerson(try crossing(trackingNumber: 7)))
+    }
+
+    /// The pointer's entry to the tracking area with `trackingNumber`.
+    private func crossing(trackingNumber: Int) throws -> NSEvent {
+        try #require(
             NSEvent.enterExitEvent(
                 with: .mouseEntered,
                 location: .zero,
@@ -1596,11 +1607,10 @@ struct ShotDisplayTests {
                 windowNumber: 0,
                 context: nil,
                 eventNumber: 0,
-                trackingNumber: 0,
+                trackingNumber: trackingNumber,
                 userData: nil
             )
         )
-        #expect(!PersonInputDrop.isFromPerson(crossing))
     }
 
     /// A key the person presses while a scene's field has the focus leaves
