@@ -22,7 +22,7 @@ mod words;
 
 use crate::design::DesignSystem;
 pub(crate) use script::RECORDER;
-use script::{Kept, Script};
+use script::{Kept, Script, is_component};
 use std::collections::BTreeSet;
 use style::Style;
 
@@ -82,9 +82,9 @@ impl<'a> Sources<'a> {
     /// The part that the pages with these <texts> draw with. A page's texts are
     /// its files and the class its body gets.
     pub(crate) fn reached<'s>(&'s self, texts: &'s [String]) -> Reached<'s> {
-        let part = self.code.as_ref().and_then(|(script, style)| {
+        let part = self.code.as_ref().map(|(script, style)| {
             let words = texts.iter().flat_map(|text| words::of(text));
-            script.reach(words).map(|kept| (kept, style))
+            (script.reach(words), style)
         });
         Reached {
             design: self.design,
@@ -96,43 +96,71 @@ impl<'a> Sources<'a> {
 /// The part of a design system that some pages draw with.
 pub(crate) struct Reached<'a> {
     design: &'a DesignSystem,
-    /// None when the part is the whole design system.
+    /// None for a design system that this program cannot take apart.
     part: Option<(Kept<'a>, &'a Style)>,
 }
 
 /// The start of each class that the canvas's runtime gives an element.
 const RUNTIME_CLASS: &str = "sc-";
 
-/// The names that a page's `RECORDER` recorded, and the classes of the page's
-/// elements.
+/// What a drawn page gives `check`.
 #[derive(Debug, serde::Deserialize)]
 struct Recorded {
+    /// What the page's `RECORDER` recorded; none for a page without one.
+    names: Option<Names>,
+    /// The classes of the page's elements.
+    classes: Vec<String>,
+}
+
+/// The names that a page's `RECORDER` recorded.
+#[derive(Debug, serde::Deserialize)]
+struct Names {
     /// Those that the page computed and found an entry by.
-    found: Vec<String>,
+    found: Vec<Lookup>,
     /// Those that it computed and found no entry by.
-    absent: Vec<String>,
+    absent: Vec<Lookup>,
     /// The components' names by which it found none among the components.
     missing: Vec<String>,
     /// Whether the page listed the components.
     listed: bool,
-    classes: Vec<String>,
+}
+
+/// A name that a page computed to look up in an object.
+#[derive(Debug, serde::Deserialize)]
+struct Lookup {
+    /// The variable of the design system's script that names the object, when
+    /// it is a table (script.rs).
+    table: Option<String>,
+    name: String,
 }
 
 impl<'a> Reached<'a> {
     /// The part, as the files of a design system.
     pub(crate) fn design(&self) -> DesignSystem {
-        self.with_script(Kept::text)
+        match &self.part {
+            Some((kept, style)) if !kept.whole => DesignSystem {
+                bundle_js: kept.text(),
+                bundle_css: style.reached(&kept.words),
+                ..self.design.clone()
+            },
+            _ => self.design.clone(),
+        }
     }
 
     /// The part with the script that records the names a page computes, which
-    /// `check` reads.
+    /// `check` reads. The whole of a design system that shots can take apart
+    /// has the recorder too, since a browser that loads it for one page also
+    /// draws pages whose own part is less.
     pub(crate) fn watched(&self) -> DesignSystem {
-        self.with_script(|kept| {
-            let namespace = serde_json::to_string(kept.namespace()).expect("a string serializes");
-            format!(
-                r#"window.{RECORDER} = {{
-  found: new Set(),
-  absent: new Set(),
+        let part = self.design();
+        let Some((kept, _)) = &self.part else {
+            return part;
+        };
+        let namespace = serde_json::to_string(kept.namespace()).expect("a string serializes");
+        let bundle_js = format!(
+            r#"window.{RECORDER} = {{
+  found: new Map(),
+  absent: new Map(),
   missing: new Set(),
   listed: false,
   paused: false,
@@ -151,9 +179,12 @@ impl<'a> Reached<'a> {
       this.paused = before;
     }}
   }},
+  // <table> is the name of the table that the page looks <name> up in, or
+  // null for another object.
   record(table, name, found) {{
-    if (this.paused || typeof name !== 'string' || !(table || this.isComponent(name))) return;
-    (found ? this.found : this.absent).add(name);
+    if (this.paused || typeof name !== 'string') return;
+    if (table === null && !this.isComponent(name)) return;
+    (found ? this.found : this.absent).set(`${{table}} ${{name}}`, {{ table, name }});
   }},
   asks(table, name) {{
     this.record(table, name, false);
@@ -174,12 +205,13 @@ impl<'a> Reached<'a> {
 {code}window[{namespace}] = new Proxy(window[{namespace}], {{
   get(components, name) {{
     if (!{RECORDER}.paused && {RECORDER}.isComponent(name)) {{
-      (name in components ? {RECORDER}.found : {RECORDER}.missing).add(name);
+      if (name in components) {RECORDER}.record(null, name, true);
+      else {RECORDER}.missing.add(name);
     }}
     return components[name];
   }},
   has(components, name) {{
-    {RECORDER}.asks(false, name);
+    {RECORDER}.asks(null, name);
     return name in components;
   }},
   ownKeys(components) {{
@@ -188,34 +220,28 @@ impl<'a> Reached<'a> {
   }},
 }});
 "#,
-                code = kept.watched()
-            )
-        })
-    }
-
-    fn with_script(&self, script: impl FnOnce(&Kept<'a>) -> String) -> DesignSystem {
-        let Some((kept, style)) = &self.part else {
-            return self.design.clone();
-        };
-        DesignSystem {
-            bundle_js: script(kept),
-            bundle_css: style.reached(&kept.words),
-            ..self.design.clone()
-        }
+            code = kept.watched()
+        );
+        DesignSystem { bundle_js, ..part }
     }
 
     /// The JavaScript that gives what `check` reads of a drawn page.
     pub(crate) fn recorded() -> String {
         format!(
             r#"(() => {{
-  const {{ found, absent, missing, listed }} = window.{RECORDER}
-    ?? {{ found: [], absent: [], missing: [], listed: false }};
+  const recorder = window.{RECORDER};
   const classes = new Set();
   for (const element of document.querySelectorAll('[class]')) {{
     for (const name of element.classList) classes.add(name);
   }}
   return {{
-    found: [...found], absent: [...absent], missing: [...missing], listed, classes: [...classes],
+    names: recorder ? {{
+      found: [...recorder.found.values()],
+      absent: [...recorder.absent.values()],
+      missing: [...recorder.missing],
+      listed: recorder.listed,
+    }} : null,
+    classes: [...classes],
   }};
 }})()"#
         )
@@ -229,44 +255,66 @@ impl<'a> Reached<'a> {
         let Some((kept, _)) = &self.part else {
             return Ok(());
         };
-        let recorded: Recorded = serde_json::from_value(recorded)
+        let Recorded { names, classes } = serde_json::from_value(recorded)
             .map_err(|e| format!("cannot read the names the page computed: {e}"))?;
-        if recorded.listed {
-            return Err(
-                "the page lists the design system's components, and shots loaded only those that the page's files name: name each component the page draws"
-                    .to_string(),
-            );
+        let names = names.ok_or("the page has no record of the names it computed")?;
+        if !kept.whole {
+            check_part(kept, &names, &classes, runtime)?;
         }
-        let of_runtime = |class: &str| class.starts_with(RUNTIME_CLASS) && runtime.contains(class);
-        // The whole design system may have an entry where the page found none,
-        // and a page finds an entry that its own part lacks when another page
-        // of its group reaches it.
-        let looked_up = recorded.absent.iter().chain(&recorded.missing);
-        let unknown: BTreeSet<&str> = looked_up
-            .filter(|key| !kept.words.names(key))
-            .chain(recorded.found.iter().filter(|key| kept.lacks(key)))
-            .chain(
-                recorded
-                    .classes
-                    .iter()
-                    .filter(|class| !kept.words.styles(class) && !of_runtime(class)),
-            )
-            .map(String::as_str)
-            .collect();
-        if unknown.is_empty() {
-            return match recorded.missing.as_slice() {
-                [] => Ok(()),
-                missing => Err(format!(
-                    "the page uses components that the design system lacks: {}",
-                    missing.join(", ")
-                )),
-            };
+        match names.missing.as_slice() {
+            [] => Ok(()),
+            missing => Err(format!(
+                "the page uses components that the design system lacks: {}",
+                missing.join(", ")
+            )),
         }
-        Err(format!(
-            "the page computes the names {}, which no file it draws with contains, so shots may have left what they name out of the design system: write each name whole in the page or in the component that computes it",
-            unknown.into_iter().collect::<Vec<_>>().join(", ")
-        ))
     }
+}
+
+/// Fails when a page that computed <names> and whose elements have <classes>
+/// may miss what <kept> leaves out.
+fn check_part(kept: &Kept, names: &Names, classes: &[String], runtime: &str) -> Result<(), String> {
+    if names.listed {
+        return Err(
+            "the page lists the design system's components, and shots loaded only those that the page's files name: name each component the page draws"
+                .to_string(),
+        );
+    }
+    let of_runtime = |class: &str| class.starts_with(RUNTIME_CLASS) && runtime.contains(class);
+    // A part leaves out the entries of a table that its code does no more with
+    // than look keys up in, and the entries that name a component.
+    let may_be_left_out = |lookup: &&Lookup| {
+        let table = lookup.table.as_ref();
+        is_component(&lookup.name) || table.is_some_and(|table| !kept.holds(table))
+    };
+    // The whole design system may have an entry where the page found none, and
+    // a page finds an entry that its own part lacks when another page of its
+    // browser reaches it.
+    let absent = names.absent.iter().filter(&may_be_left_out);
+    let found = names.found.iter().filter(&may_be_left_out);
+    let unknown: BTreeSet<&str> = absent
+        .map(|lookup| &lookup.name)
+        .chain(&names.missing)
+        .filter(|name| !kept.words.names(name))
+        .chain(
+            found
+                .map(|lookup| &lookup.name)
+                .filter(|name| kept.lacks(name)),
+        )
+        .chain(
+            classes
+                .iter()
+                .filter(|class| !kept.words.styles(class) && !of_runtime(class)),
+        )
+        .map(String::as_str)
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "the page computes the names {}, which no file it draws with contains, so shots may have left what they name out of the design system: write each name whole in the page or in the component that computes it",
+        unknown.into_iter().collect::<Vec<_>>().join(", ")
+    ))
 }
 
 #[cfg(test)]

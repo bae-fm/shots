@@ -7,11 +7,19 @@ fn script(code: &str) -> Script {
     Script::read(&format!("{header}\n{code}")).unwrap()
 }
 
-/// What stays of <code> for a page that writes <page>.
-fn kept(code: &str, page: &str) -> Option<String> {
+/// What stays of <code> for a page that writes <page> and reaches no code that
+/// lists keys.
+fn kept(code: &str, page: &str) -> String {
     let script = script(code);
-    let kept = script.reach(words::of(page))?;
-    Some(kept.text())
+    let kept = script.reach(words::of(page));
+    assert!(!kept.whole);
+    kept.text()
+}
+
+/// Whether each unit of <code> stays because a page that writes <page> reaches
+/// code that lists keys.
+fn whole(code: &str, page: &str) -> bool {
+    script(code).reach(words::of(page)).whole
 }
 
 /// Two components, one of which draws a third.
@@ -23,35 +31,62 @@ const COMPONENTS: &str = "(function () {
   window.Demo = Object.assign(window.Demo || {}, { Row: Row, Card: Card });
 })();";
 
-#[test]
-fn an_edit_of_a_component_that_a_page_does_not_reach_leaves_its_script_as_it_was() {
-    let before = kept(COMPONENTS, "Demo.Row").unwrap();
-    for (from, to) in [
-        ("'card'", "'a card'"),
-        ("Card", "Tile"),
-        ("  function Card", "  // Draws a card.\n\n  function Card"),
-        ("  window", "  function New() { return null; }\n  window"),
-        ("Card: Card", "Card: Card, New: Card"),
-    ] {
-        let edited = COMPONENTS.replace(from, to);
-        assert_ne!(edited, COMPONENTS, "{from}");
-        assert_eq!(kept(&edited, "Demo.Row").unwrap(), before, "{from}");
-    }
+/// The script of a page that names `Row`, before and after an edit of
+/// `COMPONENTS` that puts <to> in place of <from>.
+fn row_before_and_after(from: &str, to: &str) -> [String; 2] {
+    let edited = COMPONENTS.replace(from, to);
+    assert_ne!(edited, COMPONENTS);
+    [COMPONENTS, &edited].map(|code| kept(code, "Demo.Row"))
 }
 
 #[test]
-fn an_edit_of_a_component_that_a_page_reaches_changes_its_script() {
-    let before = kept(COMPONENTS, "Demo.Row").unwrap();
-    for (from, to) in [("'div'", "'section'"), ("'b'", "'i'")] {
-        let edited = COMPONENTS.replace(from, to);
-        assert_ne!(kept(&edited, "Demo.Row").unwrap(), before, "{from}");
-    }
+fn an_edit_of_a_component_that_a_page_does_not_reach_leaves_its_script_as_it_was() {
+    let [before, after] = row_before_and_after("'card'", "'a card'");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_new_name_of_a_component_that_a_page_does_not_reach_leaves_its_script_as_it_was() {
+    let [before, after] = row_before_and_after("Card", "Tile");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_comment_leaves_a_page_s_script_as_it_was() {
+    let [before, after] =
+        row_before_and_after("  function Card", "  // Draws a card.\n\n  function Card");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_new_component_leaves_the_script_of_a_page_that_does_not_reach_it_as_it_was() {
+    let [before, after] =
+        row_before_and_after("  window", "  function New() { return null; }\n  window");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_new_entry_leaves_the_script_of_a_page_that_does_not_reach_it_as_it_was() {
+    let [before, after] = row_before_and_after("Card: Card", "Card: Card, New: Card");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_edit_of_a_component_that_a_page_names_changes_its_script() {
+    let [before, after] = row_before_and_after("'div'", "'section'");
+    assert_ne!(after, before);
+}
+
+#[test]
+fn an_edit_of_a_component_that_a_page_reaches_through_another_changes_its_script() {
+    let [before, after] = row_before_and_after("'b'", "'i'");
+    assert_ne!(after, before);
 }
 
 #[test]
 fn a_component_that_stays_keeps_the_names_it_has_and_no_other_component() {
     let named = COMPONENTS.replace("Card: Card", "Card: Card, Text: Text, Words: Text");
-    let row = kept(&named, "Demo.Row").unwrap();
+    let row = kept(&named, "Demo.Row");
     assert!(row.contains("Row: Row, Text: Text, Words: Text}"), "{row}");
     assert!(!row.contains("Card"), "{row}");
     // `MacText` names what `P.Text` of the row finds.
@@ -61,14 +96,14 @@ fn a_component_that_stays_keeps_the_names_it_has_and_no_other_component() {
             "MacCard = MAC.Card, MacText = MAC.Text",
         )
         .replace("MacCard: MacCard", "MacCard: MacCard, MacText: MacText");
-    let row = kept(&named, "Demo.MacRow").unwrap();
+    let row = kept(&named, "Demo.MacRow");
     assert!(
         row.contains("var MacRow = MAC.Row, MacText = MAC.Text;"),
         "{row}"
     );
     assert!(row.contains("{MacRow: MacRow, MacText: MacText}"), "{row}");
     assert!(!row.contains("Card"), "{row}");
-    let card = kept(&named, "Demo.MacCard").unwrap();
+    let card = kept(&named, "Demo.MacCard");
     assert!(!card.contains("Text"), "{card}");
 }
 
@@ -96,38 +131,93 @@ const PLATFORM: &str = "(function () {
 
 #[test]
 fn a_component_is_reached_through_the_keys_of_an_object_that_a_loop_fills() {
-    let before = kept(PLATFORM, "Demo.MacRow").unwrap();
+    let before = kept(PLATFORM, "Demo.MacRow");
     assert!(before.contains("props.value"), "{before}");
     assert!(!before.contains("Card"), "{before}");
     let of_card = PLATFORM.replace("'card'", "'a card'");
-    assert_eq!(kept(&of_card, "Demo.MacRow").unwrap(), before);
+    assert_eq!(kept(&of_card, "Demo.MacRow"), before);
     let of_text = PLATFORM.replace("props.value", "props.text");
-    assert_ne!(kept(&of_text, "Demo.MacRow").unwrap(), before);
+    assert_ne!(kept(&of_text, "Demo.MacRow"), before);
+}
+
+/// Checks that a page that reaches a component with <code> has the whole
+/// script, and that a page that does not reach the component has a part.
+fn check_that_it_lists(code: &str) {
+    let edited = COMPONENTS.replace(
+        "return h('p', null, 'card');",
+        &format!("{code} return null;"),
+    );
+    assert!(whole(&edited, "Demo.Card"));
+    assert!(!whole(&edited, "Demo.Row"));
 }
 
 #[test]
-fn a_page_that_reaches_code_that_lists_keys_has_no_part() {
-    let listing = |code: &str| {
-        COMPONENTS.replace(
-            "return h('p', null, 'card');",
-            &format!("{code} return null;"),
-        )
-    };
-    for code in [
-        "Object.keys(props).map(h);",
-        "Object.entries(props);",
-        "for (var key in props) h(key);",
-        "var all = Object; all.keys(props);",
-        "Reflect.ownKeys(props);",
-        "props.hasOwnProperty(props.name);",
-        "eval(props.code);",
-        "Object.keys(props).forEach(function (key) { h(key); });",
+fn object_keys_can_list_keys() {
+    check_that_it_lists("Object.keys(props).map(h);");
+}
+
+#[test]
+fn object_entries_can_list_keys() {
+    check_that_it_lists("Object.entries(props);");
+}
+
+#[test]
+fn a_for_in_loop_can_list_keys() {
+    check_that_it_lists("for (var key in props) h(key);");
+}
+
+#[test]
+fn another_name_for_object_can_list_keys() {
+    check_that_it_lists("var all = Object; all.keys(props);");
+}
+
+#[test]
+fn reflect_can_list_keys() {
+    check_that_it_lists("Reflect.ownKeys(props);");
+}
+
+#[test]
+fn has_own_property_can_list_keys() {
+    check_that_it_lists("props.hasOwnProperty(props.name);");
+}
+
+#[test]
+fn eval_can_list_keys() {
+    check_that_it_lists("eval(props.code);");
+}
+
+#[test]
+fn a_loop_over_keys_that_copies_nothing_can_list_keys() {
+    check_that_it_lists("Object.keys(props).forEach(function (key) { h(key); });");
+}
+
+#[test]
+fn a_loop_over_keys_that_calls_a_function_can_list_keys() {
+    check_that_it_lists(
         "Object.keys(props).forEach(function (key) { out[key] = h(props[key]); });",
-    ] {
-        let edited = listing(code);
-        assert!(kept(&edited, "Demo.Card").is_none(), "{code}");
-        assert!(kept(&edited, "Demo.Row").is_some(), "{code}");
-    }
+    );
+}
+
+#[test]
+fn a_loop_over_keys_that_names_its_object_again_can_list_keys() {
+    check_that_it_lists(
+        "Object.keys(props).forEach(function (key) { var props = other[key]; out[key] = props[key]; });",
+    );
+}
+
+#[test]
+fn another_name_for_has_own_can_list_keys() {
+    check_that_it_lists("var has = Object.hasOwn; has(props, props.name);");
+}
+
+#[test]
+fn a_call_of_has_own_through_another_function_can_list_keys() {
+    check_that_it_lists("Object.hasOwn.call(null, props, props.name);");
+}
+
+#[test]
+fn has_own_of_spread_arguments_can_list_keys() {
+    check_that_it_lists("Object.hasOwn(props, ...props.names);");
 }
 
 /// A table that code only looks up in, and one that it passes on.
@@ -141,18 +231,18 @@ const TABLES: &str = "(function () {
 
 #[test]
 fn a_table_keeps_the_entries_whose_words_the_page_writes() {
-    let icon = kept(TABLES, "Demo.Icon name='gear'").unwrap();
+    let icon = kept(TABLES, "Demo.Icon name='gear'");
     assert!(icon.contains("M1"), "{icon}");
     for other in ["M2", "M3", "bold", "heart", "WORDS"] {
         assert!(!icon.contains(other), "{other}: {icon}");
     }
-    let bold = kept(TABLES, "Demo.Icon name='gear' weight=':bold'").unwrap();
+    let bold = kept(TABLES, "Demo.Icon name='gear' weight=':bold'");
     assert!(bold.contains("M2"), "{bold}");
 }
 
 #[test]
 fn a_table_that_code_does_more_with_than_look_up_keeps_each_entry() {
-    let words = kept(TABLES, "Demo.Words").unwrap();
+    let words = kept(TABLES, "Demo.Words");
     assert!(
         words.contains("Settings") && words.contains("Love"),
         "{words}"
@@ -161,30 +251,30 @@ fn a_table_that_code_does_more_with_than_look_up_keeps_each_entry() {
         "function Icon(props) {",
         "function Icon(props) { ICONS.x = 1;",
     );
-    let icon = kept(&filled, "Demo.Icon").unwrap();
+    let icon = kept(&filled, "Demo.Icon");
     assert!(icon.contains("M3"), "{icon}");
 }
 
 #[test]
 fn a_watched_script_records_each_key_that_code_computes() {
     let script = script(TABLES);
-    let watched = script.reach(words::of("Demo.Icon")).unwrap().watched();
+    let watched = script.reach(words::of("Demo.Icon")).watched();
     assert!(
         watched.contains(
-            "__shotsPart.from(ICONS)[__shotsPart.reads(true, (props.name + props.weight))]"
+            "__shotsPart.from(ICONS)[__shotsPart.reads(\"ICONS\", (props.name + props.weight))]"
         ),
         "{watched}"
     );
     let read = "(function () { function A(o, k) { return k in o || Object.hasOwn(o, k) || o[k] || o['b']; } A(); })();";
     let read = self::script(read);
-    let watched = read.reach(words::of("")).unwrap().watched();
+    let watched = read.reach(words::of("")).watched();
     assert_eq!(
-        watched.matches("__shotsPart.asks(false, (k))").count(),
+        watched.matches("__shotsPart.asks(null, (k))").count(),
         2,
         "{watched}"
     );
     assert!(
-        watched.contains("__shotsPart.from(o)[__shotsPart.reads(false, (k))]"),
+        watched.contains("__shotsPart.from(o)[__shotsPart.reads(null, (k))]"),
         "{watched}"
     );
     assert!(watched.contains("o['b']"), "{watched}");
@@ -192,8 +282,7 @@ fn a_watched_script_records_each_key_that_code_computes() {
 
 #[test]
 fn a_page_s_part_lacks_the_entries_left_out_of_the_objects_that_stay() {
-    let lacks =
-        |code: &str, page: &str, key: &str| script(code).reach(words::of(page)).unwrap().lacks(key);
+    let lacks = |code: &str, page: &str, key: &str| script(code).reach(words::of(page)).lacks(key);
     assert!(lacks(TABLES, "Demo.Icon gear", "heart"));
     assert!(lacks(TABLES, "Demo.Icon gear", "gear:bold"));
     assert!(!lacks(TABLES, "Demo.Icon gear", "gear"));
@@ -207,30 +296,47 @@ fn a_page_s_part_lacks_the_entries_left_out_of_the_objects_that_stay() {
 #[test]
 fn a_watched_loop_that_copies_entries_records_none_of_them() {
     let script = script(PLATFORM);
-    let watched = script.reach(words::of("Demo.MacRow")).unwrap().watched();
+    let watched = script.reach(words::of("Demo.MacRow")).watched();
     assert!(watched.contains("var draw = made[name];"), "{watched}");
     assert!(!watched.contains(RECORDER), "{watched}");
 }
 
-/// A group's part has what each scene of the group draws with, and the
-/// scene's own part taken from it is the one taken from the whole script.
 #[test]
-fn a_page_s_script_is_the_same_from_the_whole_script_and_from_a_group_s() {
-    for (code, group, page) in [
-        (COMPONENTS, "Demo.Row Demo.Card", "Demo.Card"),
-        (PLATFORM, "Demo.MacRow Demo.MacCard", "Demo.MacCard"),
-        (PLATFORM, "Demo.MacRow Demo.MacCard", "Demo.MacRow"),
-        (TABLES, "Demo.Icon Demo.Words gear", "Demo.Icon gear"),
-        (TABLES, "Demo.Icon gear", "Demo.Icon"),
-    ] {
-        let of_group = kept(code, group).unwrap();
-        let again = Script::read(&of_group).unwrap();
-        assert_eq!(
-            again.reach(words::of(page)).unwrap().text(),
-            kept(code, page).unwrap(),
-            "{page} of {group}"
-        );
-    }
+fn a_watched_loop_that_copies_entries_records_the_keys_it_looks_up_in_another_object() {
+    let script = script(&PLATFORM.replace("var draw = made[name];", "var draw = OTHERS[name];"));
+    let watched = script.reach(words::of("Demo.MacRow")).watched();
+    assert!(watched.contains("__shotsPart.from(OTHERS)["), "{watched}");
+}
+
+/// Checks that the script of a page that writes <page>, taken from the script
+/// of a group whose pages write <group>, is the one taken from <code>.
+fn check_a_page_of_a_group(code: &str, group: &str, page: &str) {
+    assert_eq!(kept(&kept(code, group), page), kept(code, page));
+}
+
+#[test]
+fn a_page_s_script_is_the_same_from_a_group_s_with_another_component() {
+    check_a_page_of_a_group(COMPONENTS, "Demo.Row Demo.Card", "Demo.Card");
+}
+
+#[test]
+fn a_page_s_script_is_the_same_from_a_group_s_with_another_component_of_a_platform() {
+    check_a_page_of_a_group(PLATFORM, "Demo.MacRow Demo.MacCard", "Demo.MacCard");
+}
+
+#[test]
+fn a_page_s_script_is_the_same_from_a_group_s_when_it_reaches_a_part_of_a_platform() {
+    check_a_page_of_a_group(PLATFORM, "Demo.MacRow Demo.MacCard", "Demo.MacRow");
+}
+
+#[test]
+fn a_page_s_script_is_the_same_from_a_group_s_with_another_table() {
+    check_a_page_of_a_group(TABLES, "Demo.Icon Demo.Words gear", "Demo.Icon gear");
+}
+
+#[test]
+fn a_page_s_script_is_the_same_from_a_group_s_with_an_entry_the_page_does_not_name() {
+    check_a_page_of_a_group(TABLES, "Demo.Icon gear", "Demo.Icon");
 }
 
 #[test]
@@ -243,7 +349,7 @@ fn statements_that_a_line_break_ends_stay_apart_without_what_was_between_them() 
   function Other() {}
   (function () { draw(2) })()
 })()";
-    let kept = kept(code, "").unwrap();
+    let kept = kept(code, "");
     assert!(kept.contains("setUp();\n"), "{kept}");
     assert!(kept.contains("[made].forEach(draw);\n"), "{kept}");
 }

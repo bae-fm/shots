@@ -6,7 +6,10 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
 (function () {
   function Row(props) { return React.createElement('div', { className: 'row' }, props.label); }
   function Card() { return React.createElement('div', { className: 'card' }); }
-  window.Demo = Object.assign({}, { Row: Row, Card: Card });
+  var SIZES = { small: 1 };
+  function Sizes() { return React.createElement('p', null, JSON.stringify(SIZES)); }
+  function Listing(props) { return React.createElement('p', null, Object.keys(props).join()); }
+  window.Demo = Object.assign({}, { Row: Row, Card: Card, Sizes: Sizes, Listing: Listing });
 })();"#;
 
 const STYLES: &str = ".row { top: 0 }\n.card { top: 1px }\n";
@@ -30,56 +33,128 @@ fn a_part_has_the_code_and_the_styles_its_page_reaches_and_each_token() {
     assert!(!part.bundle_js.contains("Card"), "{}", part.bundle_js);
 }
 
-#[test]
-fn a_design_system_that_does_not_parse_is_each_page_s_part_whole() {
-    for design in [
-        system("tokens", STYLES, "window.Demo = {};"),
-        system("tokens", ".row {", SCRIPT),
-    ] {
-        let texts = ["Demo.Row".to_string()];
-        let sources = Sources::of(&design);
-        assert_eq!(sources.reached(&texts).design(), design);
-        assert_eq!(sources.reached(&texts).watched(), design);
-    }
+fn check_that_a_page_draws_with_the_whole_of(design: DesignSystem) {
+    let texts = ["Demo.Row".to_string()];
+    let sources = Sources::of(&design);
+    assert_eq!(sources.reached(&texts).design(), design);
+    assert_eq!(sources.reached(&texts).watched(), design);
 }
 
-/// What a page recorded that computed no name and draws no class, with <field>
-/// set to <value>.
+#[test]
+fn a_script_that_does_not_parse_is_in_each_page_s_part_whole() {
+    check_that_a_page_draws_with_the_whole_of(system("tokens", STYLES, "window.Demo = {};"));
+}
+
+#[test]
+fn a_style_sheet_that_does_not_parse_is_in_each_page_s_part_whole() {
+    check_that_a_page_draws_with_the_whole_of(system("tokens", ".row {", SCRIPT));
+}
+
+/// What a page gives that computed no name and draws no class, with <field> of
+/// its names set to <value>.
 fn recorded(field: &str, value: serde_json::Value) -> serde_json::Value {
-    let mut recorded = json!({
-        "found": [], "absent": [], "missing": [], "listed": false, "classes": [],
-    });
-    recorded[field] = value;
-    recorded
+    let mut names = json!({ "found": [], "absent": [], "missing": [], "listed": false });
+    names[field] = value;
+    json!({ "names": names, "classes": [] })
+}
+
+/// A look-up of <name> in the object <table>, or in one that is no table.
+fn lookup(table: Option<&str>, name: &str) -> serde_json::Value {
+    json!([{ "table": table, "name": name }])
+}
+
+/// What a page gives that computed no name and whose element has <class>.
+fn drew(class: &str) -> serde_json::Value {
+    let mut drawn = recorded("listed", json!(false));
+    drawn["classes"] = json!([class]);
+    drawn
 }
 
 #[test]
-fn a_page_that_finds_what_its_files_name_passes() {
-    for (field, names) in [
-        ("found", json!(["Row", "toString"])),
-        ("absent", json!(["label"])),
-        ("classes", json!(["row", "sc-host-x"])),
-    ] {
-        check("Demo.Row", recorded(field, names)).unwrap();
-    }
+fn a_page_that_finds_a_component_its_files_name_passes() {
+    check("Demo.Row", recorded("found", lookup(None, "Row"))).unwrap();
 }
 
 #[test]
-fn a_page_that_computes_a_name_its_part_may_lack_fails_with_the_name() {
-    for (field, name) in [
-        ("found", "Card"),
-        ("absent", "gear"),
-        ("missing", "Gone"),
-        ("classes", "card"),
-        // A word of the runtime's script that is no class of its own.
-        ("classes", "canvas"),
-    ] {
-        let error = check("Demo.Row", recorded(field, json!([name]))).unwrap_err();
-        assert!(
-            error.contains(&format!("the names {name},")),
-            "{field}: {error}"
-        );
-    }
+fn a_page_that_finds_what_the_design_system_leaves_in_each_part_passes() {
+    check("Demo.Row", recorded("found", lookup(None, "toString"))).unwrap();
+}
+
+#[test]
+fn a_page_that_finds_no_entry_by_a_name_its_files_have_passes() {
+    check(
+        "Demo.Row",
+        recorded("absent", lookup(Some("SIZES"), "label")),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_page_that_draws_a_class_its_code_has_passes() {
+    check("Demo.Row", drew("row")).unwrap();
+}
+
+#[test]
+fn a_page_that_draws_a_class_of_the_runtime_passes() {
+    check("Demo.Row", drew("sc-host-x")).unwrap();
+}
+
+fn check_that_the_page_fails_with(name: &str, recorded: serde_json::Value) {
+    let error = check("Demo.Row", recorded).unwrap_err();
+    assert!(error.contains(&format!("the names {name},")), "{error}");
+}
+
+#[test]
+fn a_page_that_finds_a_component_its_part_lacks_fails_with_the_name() {
+    check_that_the_page_fails_with("Card", recorded("found", lookup(None, "Card")));
+}
+
+#[test]
+fn a_page_that_finds_no_entry_by_a_name_no_file_has_fails_with_the_name() {
+    check_that_the_page_fails_with("gear", recorded("absent", lookup(Some("SIZES"), "gear")));
+}
+
+#[test]
+fn a_page_that_finds_no_component_by_a_name_no_file_has_fails_with_the_name() {
+    check_that_the_page_fails_with("Gone", recorded("missing", json!(["Gone"])));
+}
+
+#[test]
+fn a_page_that_draws_a_class_no_file_has_fails_with_the_class() {
+    check_that_the_page_fails_with("card", drew("card"));
+}
+
+#[test]
+fn a_page_that_draws_a_word_of_the_runtime_that_is_no_class_of_it_fails() {
+    check_that_the_page_fails_with("canvas", drew("canvas"));
+}
+
+/// A page's own part has each entry of a table that its code passes on, so a
+/// name that finds none there is no miss.
+#[test]
+fn a_page_that_finds_no_entry_in_a_table_its_part_has_whole_passes() {
+    check(
+        "Demo.Sizes",
+        recorded("absent", lookup(Some("SIZES"), "gear")),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_page_without_a_record_of_its_names_fails() {
+    let error = check("Demo.Row", json!({ "names": null, "classes": [] })).unwrap_err();
+    assert!(error.contains("no record"), "{error}");
+}
+
+#[test]
+fn a_page_that_lists_keys_passes_with_a_name_no_file_has() {
+    check("Demo.Listing", recorded("found", lookup(None, "Card"))).unwrap();
+}
+
+#[test]
+fn a_page_that_lists_keys_and_uses_a_component_the_design_system_lacks_fails() {
+    let error = check("Demo.Listing", recorded("missing", json!(["Gone"]))).unwrap_err();
+    assert!(error.contains("lacks: Gone"), "{error}");
 }
 
 #[test]

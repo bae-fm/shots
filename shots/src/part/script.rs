@@ -25,9 +25,9 @@
 //!   it records each such key and whether the object has it (part.rs), and a
 //!   draw fails for a key that finds nothing and that nothing writes down.
 //! - List an object's keys. A page that reaches code that does gets the whole
-//!   script (`reach` gives nothing), unless the code is a loop that copies the
-//!   entries to another object, which misses nothing that a lookup in the
-//!   copy does not miss.
+//!   script (`Kept::whole`), unless the code is a loop that copies the entries
+//!   to another object, which misses nothing that a lookup in the copy does
+//!   not miss.
 //!
 //! The printed script has no trace of the units it leaves out, not a name or a
 //! blank line, and no comments. Reading a printed script again and reaching
@@ -89,13 +89,13 @@ struct Unit {
 #[derive(Debug)]
 enum Piece {
     Text(String),
-    /// A key that code computes to look up in an object, which <table> names
-    /// when it is a variable. <asked> when the code asks whether the object
+    /// A key that code computes to look up in an object, which <variable>
+    /// names when it is one. <asked> when the code asks whether the object
     /// has the key, and otherwise it reads what the object has there, and an
     /// `Object` piece comes ahead of the key.
     Key {
         key: Vec<Piece>,
-        table: Option<String>,
+        variable: Option<String>,
         asked: bool,
     },
     /// An object that code reads a computed key of.
@@ -156,7 +156,7 @@ impl Script {
         let mut reader = Reader {
             text,
             units: Vec::new(),
-            copying: HashSet::new(),
+            known: HashSet::new(),
         };
         reader.unit(Found::Loading, PROGRAM);
         let program = reader.pieces(tree.root_node(), PROGRAM);
@@ -182,11 +182,12 @@ impl Script {
         })
     }
 
-    /// The units that a page with the words <page> can find; none when code
-    /// that the page reaches can list an object's keys.
-    pub(crate) fn reach<'a>(&'a self, page: impl Iterator<Item = &'a str>) -> Option<Kept<'a>> {
+    /// The units that a page with the words <page> can find, or each unit when
+    /// code that the page reaches can list an object's keys.
+    pub(crate) fn reach<'a>(&'a self, page: impl Iterator<Item = &'a str>) -> Kept<'a> {
         let mut kept = Kept {
             script: self,
+            whole: false,
             units: vec![false; self.units.len()],
             named: HashSet::new(),
             keys: HashSet::new(),
@@ -202,7 +203,9 @@ impl Script {
         while let Some(id) = pending.pop() {
             let unit = &self.units[id];
             if unit.lists {
-                return None;
+                kept.whole = true;
+                kept.units.fill(true);
+                return kept;
             }
             let mut candidates = unit.children.clone();
             for name in &unit.uses {
@@ -233,7 +236,13 @@ impl Script {
             }
         }
         kept.name_components();
-        Some(kept)
+        kept
+    }
+
+    /// Whether <name> is a variable set to an object of data.
+    fn has_table(&self, name: &str) -> bool {
+        let mut declared = self.declared.get(name).into_iter().flatten();
+        declared.any(|&id| self.units[id].table)
     }
 }
 
@@ -241,6 +250,10 @@ impl Script {
 #[derive(Debug)]
 pub(crate) struct Kept<'a> {
     script: &'a Script,
+    /// Whether code that the page reaches can list an object's keys, so that
+    /// each unit stays. The other fields then have what was read before that
+    /// code.
+    pub(crate) whole: bool,
     units: Vec<bool>,
     /// The units besides those that only name a component that stays.
     named: HashSet<UnitId>,
@@ -328,7 +341,13 @@ impl<'a> Kept<'a> {
     }
 
     fn held(&self, found: &Found) -> bool {
-        matches!(found, Found::Name(name) if self.holds.contains(name.as_str()))
+        matches!(found, Found::Name(name) if self.holds(name))
+    }
+
+    /// Whether code that stays does more with the variable <name> than look up
+    /// a key, so that a table of that name keeps each entry.
+    pub(crate) fn holds(&self, name: &str) -> bool {
+        self.holds.contains(name)
     }
 
     /// Whether an object that stays has an entry <key> that is left out.
@@ -358,9 +377,10 @@ impl<'a> Kept<'a> {
     }
 
     /// The code of `text`, which passes each key it computes to the page's
-    /// `RECORDER`, with whether it looks the key up in a table: to `asks`
-    /// when it asks whether an object has the key, and to `reads` when it reads
-    /// what the object has there, after it passes the object to `from`.
+    /// `RECORDER`, with the name of the table it looks the key up in, or null
+    /// for an object that is no table: to `asks` when it asks whether an object
+    /// has the key, and to `reads` when it reads what the object has there,
+    /// after it passes the object to `from`.
     pub(crate) fn watched(&self) -> String {
         let mut out = String::new();
         self.print(&self.script.program, true, &mut out);
@@ -379,19 +399,15 @@ impl<'a> Kept<'a> {
                     self.print(object, watched, out);
                     out.push(')');
                 }
-                Piece::Key { key, table, asked } => {
-                    let looked_up = table.as_ref().is_some_and(|name| {
-                        !self.holds.contains(name.as_str())
-                            && self
-                                .script
-                                .declared
-                                .get(name)
-                                .into_iter()
-                                .flatten()
-                                .any(|&id| self.script.units[id].table)
-                    });
+                Piece::Key {
+                    key,
+                    variable,
+                    asked,
+                } => {
+                    let table = variable.as_ref().filter(|name| self.script.has_table(name));
+                    let table = serde_json::to_string(&table).expect("a name serializes");
                     let record = if *asked { "asks" } else { "reads" };
-                    out.push_str(&format!("{RECORDER}.{record}({looked_up}, ("));
+                    out.push_str(&format!("{RECORDER}.{record}({table}, ("));
                     self.print(key, watched, out);
                     out.push_str("))");
                 }
@@ -429,9 +445,8 @@ impl<'a> Kept<'a> {
     }
 }
 
-/// The functions of `Object` that list no keys and look none up, besides
-/// `hasOwn`, whose key is recorded.
-const OBJECT_FUNCTIONS: [&str; 4] = ["assign", "freeze", "hasOwn", "is"];
+/// The functions of `Object` that list no keys and look none up.
+const OBJECT_FUNCTIONS: [&str; 3] = ["assign", "freeze", "is"];
 
 /// The statements that a `;` ends.
 const ENDED: [&str; 7] = [
@@ -515,16 +530,17 @@ fn is_computed(node: Node) -> bool {
 }
 
 /// Whether <name> can name a component: a capital, then letters and digits.
-fn is_component(name: &str) -> bool {
+pub(crate) fn is_component(name: &str) -> bool {
     boards::component_key::ComponentKey::of(name).is_some()
 }
 
 struct Reader<'t> {
     text: &'t str,
     units: Vec<Unit>,
-    /// The ids of the `Object.keys` nodes of the loops that copy entries, and
-    /// of the lookups of an entry that they copy.
-    copying: HashSet<usize>,
+    /// The ids of the nodes that find no entry that is left out: the
+    /// `Object.keys` of a loop that copies entries, its lookups of the entry it
+    /// copies, and the `Object.hasOwn` of a call whose key is recorded.
+    known: HashSet<usize>,
 }
 
 impl<'t> Reader<'t> {
@@ -716,7 +732,7 @@ impl<'t> Reader<'t> {
                 },
                 kind => {
                     let copying = self.copy_loop(statement);
-                    self.copying.extend(copying.into_iter().flatten());
+                    self.known.extend(copying.into_iter().flatten());
                     let mut pieces = self.pieces(statement, unit);
                     if ENDED.contains(&kind) && !self.slice(statement).ends_with(';') {
                         push(&mut pieces, ";");
@@ -890,7 +906,7 @@ impl<'t> Reader<'t> {
             self.units[unit].lists = true;
         }
         let known = match self.slice(object) {
-            "Object" => OBJECT_FUNCTIONS.contains(&read) || self.copying.contains(&node.id()),
+            "Object" => OBJECT_FUNCTIONS.contains(&read) || self.known.contains(&node.id()),
             _ => false,
         };
         self.join(node, |reader, child| {
@@ -913,7 +929,7 @@ impl<'t> Reader<'t> {
         // code can pass on.
         let recorded = reads
             && is_computed(index)
-            && !self.copying.contains(&node.id())
+            && !self.known.contains(&node.id())
             && object.kind() != "super";
         self.join(node, |reader, child| {
             if child.id() == object.id() {
@@ -938,8 +954,12 @@ impl<'t> Reader<'t> {
         if !is_computed(node) {
             return key;
         }
-        let table = (object.kind() == "identifier").then(|| self.slice(object).to_string());
-        vec![Piece::Key { key, table, asked }]
+        let variable = (object.kind() == "identifier").then(|| self.slice(object).to_string());
+        vec![Piece::Key {
+            key,
+            variable,
+            asked,
+        }]
     }
 
     /// Notes that <node>, which sets what its target names, sets a key of a
@@ -983,10 +1003,14 @@ impl<'t> Reader<'t> {
 
     fn call(&mut self, node: Node<'t>, unit: UnitId) -> Vec<Piece> {
         let arguments = field(node, "arguments");
-        let asked = match arguments.map(parts).as_deref() {
-            Some(&[object, key])
-                if field(node, "function").is_some_and(|f| self.slice(f) == "Object.hasOwn") =>
+        let question = field(node, "function").filter(|asks| self.slice(*asks) == "Object.hasOwn");
+        let asked = match (question, arguments.map(parts).as_deref()) {
+            (Some(question), Some(&[object, key]))
+                if [object, key]
+                    .iter()
+                    .all(|part| part.kind() != "spread_element") =>
             {
+                self.known.insert(question.id());
                 Some((object, key))
             }
             _ => None,
@@ -1011,6 +1035,8 @@ impl<'t> Reader<'t> {
     /// entry it copies, when it is a loop that copies entries:
     /// `Object.keys(from).forEach(function (key) { ... })`, whose function only
     /// reads entries of that key into variables and sets entries of that key.
+    /// `from` has each such entry. A lookup of the key in another object may
+    /// miss one, and so may a lookup in a function that runs later.
     fn copy_loop(&self, statement: Node<'t>) -> Option<Vec<usize>> {
         let only = |node: Node<'t>| match parts(node).as_slice() {
             &[part] => Some(part),
@@ -1029,7 +1055,7 @@ impl<'t> Reader<'t> {
         if self.slice(keys) != "Object.keys" || self.slice(field(each, "property")?) != "forEach" {
             return None;
         }
-        is(only(field(listing, "arguments")?), "identifier")?;
+        let from = is(only(field(listing, "arguments")?), "identifier")?;
         let copy = is(only(field(call, "arguments")?), "function_expression")?;
         let key = is(only(field(copy, "parameters")?), "identifier")?;
         let at_key = |node: Node<'t>| {
@@ -1037,10 +1063,18 @@ impl<'t> Reader<'t> {
                 && field(node, "object").is_some_and(|object| object.kind() == "identifier")
                 && field(node, "index").is_some_and(|index| self.slice(index) == self.slice(key))
         };
+        let renames = |declared: Node<'t>| {
+            field(declared, "name").is_none_or(|name| {
+                name.kind() != "identifier"
+                    || [from, key]
+                        .map(|node| self.slice(node))
+                        .contains(&self.slice(name))
+            })
+        };
         let copies = |step: Node<'t>| match step.kind() {
             "variable_declaration" | "lexical_declaration" => parts(step)
                 .into_iter()
-                .all(|declared| field(declared, "value").is_some_and(at_key)),
+                .all(|declared| !renames(declared) && field(declared, "value").is_some_and(at_key)),
             "expression_statement" => is(only(step), "assignment_expression").is_some_and(|set| {
                 field(set, "left").is_some_and(at_key) && field(set, "right").is_some_and(is_quiet)
             }),
@@ -1053,8 +1087,12 @@ impl<'t> Reader<'t> {
         let mut found = vec![keys.id()];
         let mut pending = vec![body];
         while let Some(node) = pending.pop() {
-            found.extend(at_key(node).then(|| node.id()));
-            pending.extend(parts(node));
+            if at_key(node)
+                && field(node, "object").map(|o| self.slice(o)) == Some(self.slice(from))
+            {
+                found.push(node.id());
+            }
+            pending.extend(parts(node).into_iter().filter(|part| !is_function(*part)));
         }
         Some(found)
     }

@@ -131,16 +131,9 @@ impl Drawer<'_> {
         }
         let sources = Sources::of(self.tree.design);
         for (scale, drawn) in &by_scale {
-            let texts = design::page_texts(
-                self.tree.root,
-                drawn.iter().copied(),
-                self.previews,
-                self.settings,
-            )
-            .map_err(|e| e.to_string())?;
-            let watched = sources.reached(&texts).watched();
+            let loaded = self.loaded(&sources, drawn)?;
             let tree = Tree {
-                design: &watched,
+                design: &loaded,
                 ..self.tree
             };
             with_browser(
@@ -148,29 +141,34 @@ impl Drawer<'_> {
                 self.folders,
                 self.pages,
                 *scale,
-                async |server, chrome| {
-                    self.draw_with(tree, &sources, drawn, out, server, chrome)
-                        .await
-                },
+                async |server, chrome| self.draw_with(&sources, drawn, out, server, chrome).await,
             )?;
         }
         Ok(())
     }
 
-    /// Draws the boards <names> of <server>, which serves <tree>, into <out>.
-    /// Each board is checked against the part of <sources> that it reaches
-    /// itself, which its hash is made from (`hashes`), and not against what
-    /// another board of the browser reaches.
+    /// The part of <sources> that the boards <names> load, which one browser
+    /// draws.
+    fn loaded(&self, sources: &Sources<'_>, names: &[&Name]) -> Result<DesignSystem, String> {
+        let names = names.iter().copied();
+        let texts = design::page_texts(self.tree.root, names, self.previews, self.settings)
+            .map_err(|e| e.to_string())?;
+        Ok(sources.reached(&texts).watched())
+    }
+
+    /// Draws the boards <names> into <out>. <server> serves them with what
+    /// `loaded` gives for them. Each board is checked against the part of
+    /// <sources> that it reaches itself, which its hash is made from
+    /// (`hashes`), and not against what another board of the browser reaches.
     async fn draw_with(
         &self,
-        tree: Tree<'_>,
         sources: &Sources<'_>,
         names: &[&Name],
         out: &Path,
         server: &serve::Server,
         chrome: &chrome::Chrome,
     ) -> Result<(), String> {
-        let settings = self.settings;
+        let Self { tree, settings, .. } = *self;
         for &name in names {
             let board = name.to_string();
             let texts = design::page_texts(tree.root, [name], self.previews, settings)
