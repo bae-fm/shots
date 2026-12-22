@@ -362,7 +362,7 @@ final class ShotRunnerTests: XCTestCase {
         host.buttons["Edit"].tap()
         XCTAssertTrue(
             host.keyboards.firstMatch.waitForExistence(
-                timeout: HangGuard.seconds
+                timeout: HangGuard.markSeconds
             )
         )
         let field = host.textFields["late-caret-field"]
