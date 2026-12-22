@@ -20,7 +20,7 @@
 use crate::before::Before;
 use crate::names::Prefix;
 use crate::settings::Settings;
-use crate::{Checker, CheckerVersions, capture, pairs, verify};
+use crate::{CheckerVersions, capture, pairs, verify};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
@@ -84,9 +84,6 @@ enum Step {
         /// The commit the shots were taken of, for the report.
         #[arg(long)]
         commit: String,
-        /// The build volume, whose caches the checker is given.
-        #[arg(long)]
-        volume: PathBuf,
         #[arg(long)]
         into: PathBuf,
     },
@@ -136,7 +133,6 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
             before_report,
             empty_before,
             commit,
-            volume,
             into,
         } => compare(
             root,
@@ -154,7 +150,6 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
                     _ => unreachable!("clap refuses any other set of the base's flags"),
                 },
                 commit,
-                volume: &volume,
                 into: &into,
             },
         ),
@@ -185,16 +180,10 @@ struct Comparing<'a> {
     matched: &'a [PathBuf],
     before: Base,
     commit: String,
-    volume: &'a Path,
     into: &'a Path,
 }
 
 fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(), String> {
-    let folders = crate::draw_program::folders(job.volume);
-    let checker = Checker {
-        versions,
-        folders: &folders,
-    };
     let settings = Settings::load(root).map_err(|e| e.to_string())?;
     let declared = crate::declared::read(root, &settings.declared).map_err(|e| e.to_string())?;
     let before = match &job.before {
@@ -242,7 +231,7 @@ fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(
         },
     })?;
     let base = before.as_ref().map(|b| b.commit().to_string());
-    let header = crate::header(&checker, &taken.names, job.commit.clone(), base, &outcome);
+    let header = crate::header(versions, &taken.names, job.commit.clone(), base, &outcome);
     let passed = crate::write_report(&outcome, &header, &job.into.join("report"))?;
     let exit_code = job.into.join(EXIT_CODE);
     std::fs::write(&exit_code, if passed { "0" } else { "1" })

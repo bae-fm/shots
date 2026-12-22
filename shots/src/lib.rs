@@ -467,7 +467,7 @@ fn repository_root(git: &boards::Git) -> Result<PathBuf, String> {
 /// its capture version is that of their platforms: a run whose capture
 /// failed before any shot is still a run of its platform.
 fn header(
-    checker: &Checker,
+    versions: &CheckerVersions,
     names: &[Name],
     commit: String,
     base: Option<String>,
@@ -477,10 +477,8 @@ fn header(
         .iter()
         .chain(outcome.failed.iter().map(|failed| &failed.name));
     report::Header {
-        capture_version: checker
-            .versions
-            .capture_of_run(tried.map(Name::platform).collect()),
-        version: checker.versions.comparison.clone(),
+        capture_version: versions.capture_of_run(tried.map(Name::platform).collect()),
+        version: versions.comparison.clone(),
         commit,
         base,
         runtime: outcome.runtime.clone(),
@@ -591,7 +589,13 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                 },
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
-            let header = header(checker, &taken.names, commit(git, &root)?, base, &outcome);
+            let header = header(
+                checker.versions,
+                &taken.names,
+                commit(git, &root)?,
+                base,
+                &outcome,
+            );
             finish(&outcome, &header, &shots.join("report"))
         }
         Action::BoardSizes { selection, boards } => {
@@ -655,7 +659,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                 pairs: verify::Pairs::Draw { checker, out: &out },
                 comparison: verify::Comparison::Nothing,
             })?;
-            let header = header(checker, &names, sha, None, &outcome);
+            let header = header(checker.versions, &names, sha, None, &outcome);
             finish(&outcome, &header, &out)
         }
         Action::Lint => {
@@ -785,15 +789,6 @@ mod tests {
             web: "w".to_string(),
             comparison: "k".to_string(),
         };
-        let folders = boards::Folders {
-            cache: PathBuf::from("cache"),
-            fonts: None,
-            volume: PathBuf::from("volume"),
-        };
-        let checker = Checker {
-            versions: &versions,
-            folders: &folders,
-        };
         let outcome = verify::Outcome {
             runtime: String::new(),
             checked: Vec::new(),
@@ -806,7 +801,7 @@ mod tests {
             }],
             components: Default::default(),
         };
-        let header = header(&checker, &[], "abc".to_string(), None, &outcome);
+        let header = header(&versions, &[], "abc".to_string(), None, &outcome);
         assert_eq!(header.capture_version, "i");
     }
 

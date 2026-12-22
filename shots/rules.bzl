@@ -4,14 +4,24 @@ board picture and each comparison by what it is made from.
 
 `builds shots take` writes, for each take, a BUILD file that declares these
 targets for the scenes it takes (take.bzl gives the file to the app's repo).
-Each action runs on a Mac: the drawing program draws in the pinned Chrome,
-and both programs read the SF Mono files of Terminal.app
-(src/draw_program.rs, src/compare_program.rs).
+The drawing program's actions (ShotsDesignSystem, ShotsPrepare and ShotsDraw)
+run on a Mac: it draws in the pinned Chrome and serves the pages the SF Mono
+files of Terminal.app (src/draw_program.rs). The comparing program's actions
+(ShotsMatch, ShotsCompare and ShotsRecheck) run on Linux on x86-64: it reads
+pictures, element lists and design files and needs nothing of macOS
+(src/compare_program.rs). A take's findings and those of its base's run, which
+the program compares again, thus come from one platform: a Mac and Linux can
+differ in the last digit of a colour distance. The app's repo registers the
+Linux execution platform and compiles the comparing program with a Linux Rust
+toolchain, as its `box` config does.
 """
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 
 _MAC = "mac"
+
+# The exec group of the actions that compare.
+_COMPARING = "comparing"
 
 # The exec group of the action that draws: a shots_draw target asks its worker
 # for the action's cores under this group's name.
@@ -29,16 +39,23 @@ _DRAWING_CORES = "2"
 
 _ON_A_MAC = exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])
 
-_EXEC_GROUPS = {_MAC: _ON_A_MAC}
+_ON_LINUX = exec_group(exec_compatible_with = [
+    str(Label("@platforms//os:linux")),
+    str(Label("@platforms//cpu:x86_64")),
+])
+
+_DRAWING_EXEC_GROUPS = {_MAC: _ON_A_MAC}
+
+_COMPARING_EXEC_GROUPS = {_COMPARING: _ON_LINUX}
 
 # The design system's bundler runs the Mac's python3 (boards).
 _ENV = {"PATH": "/usr/bin:/bin"}
 
-def _program(name):
+def _program(name, group):
     return attr.label(
         default = Label("//shots:" + name),
         executable = True,
-        cfg = config.exec(_MAC),
+        cfg = config.exec(group),
     )
 
 def _design_system_impl(ctx):
@@ -61,9 +78,9 @@ shots_design_system = rule(
     attrs = {
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches the build uses."),
-        "_draw": _program("shots-draw"),
+        "_draw": _program("shots-draw", _MAC),
     },
-    exec_groups = _EXEC_GROUPS,
+    exec_groups = _DRAWING_EXEC_GROUPS,
 )
 
 def _names(names):
@@ -113,9 +130,9 @@ shots_prepare = rule(
         "design_system": attr.label(allow_single_file = True, mandatory = True),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
         "groups": attr.string_list_dict(mandatory = True, doc = "The scenes of each group, by the name of the group's shots_draw target."),
-        "_draw": _program("shots-draw"),
+        "_draw": _program("shots-draw", _MAC),
     },
-    exec_groups = _EXEC_GROUPS,
+    exec_groups = _DRAWING_EXEC_GROUPS,
 )
 
 def _draw_impl(ctx):
@@ -158,7 +175,7 @@ _shots_draw = rule(
         "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
         "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
-        "_draw": _program("shots-draw"),
+        "_draw": _program("shots-draw", _MAC),
     },
     exec_groups = {_MAC: _ON_A_MAC, _DRAWING: _ON_A_MAC},
 )
@@ -190,7 +207,7 @@ def _recheck_impl(ctx):
         arguments = ["recheck", "--report", ctx.file.findings.dirname, "--into", out.path],
         inputs = ctx.files.findings + ctx.files.pictures,
         outputs = [out],
-        exec_group = _MAC,
+        exec_group = _COMPARING,
         mnemonic = "ShotsRecheck",
         progress_message = "Comparing the base's shots again for %{label}",
     )
@@ -202,9 +219,9 @@ shots_recheck = rule(
     attrs = {
         "findings": attr.label(allow_single_file = True, mandatory = True, doc = "The report's findings.json."),
         "pictures": attr.label_list(allow_files = True, doc = "The report's pictures and element lists."),
-        "_compare": _program("shots-compare"),
+        "_compare": _program("shots-compare", _COMPARING),
     },
-    exec_groups = _EXEC_GROUPS,
+    exec_groups = _COMPARING_EXEC_GROUPS,
 )
 
 def _repo_path(ctx, folder):
@@ -227,7 +244,7 @@ def _match(ctx, drawing, settings, taken):
         ] + _names(drawing.names),
         inputs = [drawing.folder] + settings + [f for name in drawing.names for f in taken.get(name, [])],
         outputs = [out],
-        exec_group = _MAC,
+        exec_group = _COMPARING,
         mnemonic = "ShotsMatch",
         progress_message = "Comparing pictures and elements for " + drawing.folder.basename,
     )
@@ -246,8 +263,6 @@ def _compare_impl(ctx):
         _repo_path(ctx, ctx.attr.taken_folder),
         "--commit",
         ctx.attr.commit,
-        "--volume",
-        ctx.attr.volume,
         "--into",
         out.path,
     ]
@@ -287,7 +302,7 @@ def _compare_impl(ctx):
         tools = [ctx.executable._compare],
         inputs = ctx.files.inputs + ctx.files.taken + matched + before,
         outputs = [out, output],
-        exec_group = _MAC,
+        exec_group = _COMPARING,
         mnemonic = "ShotsCompare",
         progress_message = "Checking regressions and writing the report for %{label}",
     )
@@ -310,9 +325,8 @@ comparison printed.""",
         "prefix": attr.string(mandatory = True),
         "taken": attr.label_list(allow_files = True, doc = "The shots the app's shots test took."),
         "taken_folder": attr.string(mandatory = True, doc = "The folder of the taken shots, in the repo of this target."),
-        "volume": attr.string(mandatory = True),
         "windows": attr.bool(doc = "The take took the shots that take the keyboard focus."),
-        "_compare": _program("shots-compare"),
+        "_compare": _program("shots-compare", _COMPARING),
     },
-    exec_groups = _EXEC_GROUPS,
+    exec_groups = _COMPARING_EXEC_GROUPS,
 )

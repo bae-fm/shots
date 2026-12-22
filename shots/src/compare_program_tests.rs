@@ -4,9 +4,8 @@ fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("shots-compare").chain(args.iter().copied()))
 }
 
-const COMPARE: [&str; 11] = [
-    "compare", "--app", "mac", "--select", "mac.a.", "--taken", "t", "--commit", "c", "--volume",
-    "v",
+const COMPARE: [&str; 9] = [
+    "compare", "--app", "mac", "--select", "mac.a.", "--taken", "t", "--commit", "c",
 ];
 
 fn compare_with(base: &[&str]) -> Result<Cli, clap::Error> {
