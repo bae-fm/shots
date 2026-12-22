@@ -26,7 +26,15 @@ private final class HoverState {
     var wasHovered = false
 }
 
-/// What a scene shows whatever the person's pointer did before its shot.
+/// The scroll view below `view`, or `view` itself.
+@MainActor
+private func scrollView(in view: NSView) -> NSScrollView? {
+    view as? NSScrollView
+        ?? view.subviews.lazy.compactMap(scrollView(in:)).first
+}
+
+/// What a scene shows whatever the person's pointer and the scene's own scroll
+/// did before its shot.
 extension ShotDisplayTests {
     /// The window of a scene opens where the person's pointer rests, which
     /// stays where it is, and the view under the pointer never hovers.
@@ -63,5 +71,45 @@ extension ShotDisplayTests {
             try await Wait.frames(1, of: host)
         }
         #expect(!state.wasHovered)
+    }
+
+    /// AppKit shows an overlay scroll bar as a view scrolls, and fades it once
+    /// the scroll ends. The shot shows the page and no scroll bar.
+    @Test
+    func aSceneThatScrollsItselfIsShotWithoutItsScrollBar() async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a page that scrolls itself",
+            size: CGSize(width: 300, height: 200)
+        ) {
+            ShotStage(
+                ScrollView {
+                    Color.gray.frame(width: 300, height: 1_000)
+                },
+                isDrawn: { host in
+                    guard let page = scrollView(in: host) else { return false }
+                    let clip = page.contentView
+                    guard clip.bounds.minY != 200 else { return true }
+                    page.scrollerStyle = .overlay
+                    clip.scroll(to: NSPoint(x: 0, y: 200))
+                    page.reflectScrolledClipView(clip)
+                    return false
+                }
+            )
+        }
+        let capture = try await render(scene, on: display)
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        // The scroll bar's strip, at the right edge.
+        let greens = Set(
+            try (0..<image.pixelsHigh)
+                .flatMap { y in
+                    try (image.pixelsWide - 32..<image.pixelsWide)
+                        .map { x in
+                            try #require(image.colorAt(x: x, y: y))
+                                .greenComponent
+                        }
+                }
+        )
+        #expect(greens.count == 1, "\(greens)")
     }
 }

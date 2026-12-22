@@ -530,6 +530,37 @@ extension ShotRenderer {
         }
     }
 
+    /// Returns once no overlay scroll bar of `windows` shows. AppKit shows one
+    /// as a view scrolls, as a scene that scrolls itself does, and fades it
+    /// once the scroll ends. A scroll bar of the legacy style never fades, so
+    /// the wait leaves it out.
+    static func scrollBarsFaded(
+        in windows: [NSWindow],
+        scene: ShotScene,
+        requiring placement: Wait.Requirement,
+        by end: ContinuousClock.Instant
+    ) async throws {
+        guard let view = windows.first?.contentView else {
+            throw ShotError.noContentView(scene.id)
+        }
+        do {
+            while windows.contains(where: { $0.showsOverlayScrollBar }) {
+                try await Wait.frames(
+                    1,
+                    of: view,
+                    requiring: placement,
+                    by: end
+                )
+            }
+        }
+        catch is Wait.TimedOut {
+            throw ShotError.sceneNeverSettled(
+                scene.id,
+                waitingFor: "its scroll bars to fade"
+            )
+        }
+    }
+
     /// Hides the text carets of `windows` (`ShotCaret`), and returns once
     /// the display has drawn them hidden and at rest: the window server
     /// draws a commit at the display's next frame, and the second frame
@@ -599,6 +630,12 @@ extension ShotRenderer {
             try await shownOnScreen(
                 drawn,
                 over: over,
+                scene: scene,
+                requiring: placement,
+                by: end
+            )
+            try await scrollBarsFaded(
+                in: shown,
                 scene: scene,
                 requiring: placement,
                 by: end
@@ -944,6 +981,22 @@ extension NSWindow {
                 $0.className.contains("GlassEffectWindow")
             }
         return glass.isEmpty ? [self] : glass
+    }
+
+    /// Whether a view of the window draws an overlay scroll bar. The scroller
+    /// view itself stays opaque: the layers in it, its knob and the knob's
+    /// track, take the opacity that AppKit fades.
+    fileprivate var showsOverlayScrollBar: Bool {
+        func shows(_ view: NSView) -> Bool {
+            guard !view.isHidden else { return false }
+            guard let scroller = view as? NSScroller else {
+                return view.subviews.contains(where: shows)
+            }
+            return scroller.scrollerStyle == .overlay
+                && (scroller.layer?.sublayers ?? [])
+                    .contains { !$0.isHidden && $0.opacity > 0 }
+        }
+        return (contentView?.superview ?? contentView).map(shows) == true
     }
 
     /// SwiftUI's window for a sheet it presents.
