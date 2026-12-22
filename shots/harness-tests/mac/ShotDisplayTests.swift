@@ -915,7 +915,7 @@ struct ShotDisplayTests {
             by: ContinuousClock.now.advanced(by: HangGuard.duration)
         )
         let window = NSWindow(
-            contentRect: try ShotDisplay.leased().visibleFrame()
+            contentRect: try ShotDisplay.leased().screen().visibleFrame
                 .insetBy(dx: 400, dy: 300),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
@@ -1262,7 +1262,8 @@ struct ShotDisplayTests {
         }
         let window = ShotPanel(
             contentRect: NSRect(origin: .zero, size: scene.size),
-            style: .borderless
+            style: .borderless,
+            screen: try display.screen()
         )
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false

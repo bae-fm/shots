@@ -501,7 +501,7 @@ final class ShotPanel: NSPanel {
     convenience init(
         contentRect: NSRect,
         style: NSWindow.StyleMask,
-        screen: NSScreen? = nil
+        screen: NSScreen
     ) {
         self.init(
             contentRect: contentRect,

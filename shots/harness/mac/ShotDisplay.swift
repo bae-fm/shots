@@ -80,10 +80,6 @@ final class ShotDisplay {
         return ShotDisplay(id: id)
     }
 
-    func visibleFrame() throws -> CGRect {
-        try screen().visibleFrame
-    }
-
     /// The screen AppKit lists for the display, with its free area.
     func screen() throws -> NSScreen {
         guard let screen = Self.screen(for: id) else {

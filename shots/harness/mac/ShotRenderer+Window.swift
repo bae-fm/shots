@@ -203,8 +203,8 @@ extension ShotRenderer {
         _ window: NSWindow,
         dressing: any ShotDressing,
         scene: ShotScene,
-        requiring placement: Wait.Requirement? = nil,
-        by deadline: ContinuousClock.Instant? = nil
+        requiring placement: Wait.Requirement,
+        by deadline: ContinuousClock.Instant
     ) async throws {
         let changes = KeyAppearance.changes.map { Wait.Notice($0, of: nil) }
         do {
