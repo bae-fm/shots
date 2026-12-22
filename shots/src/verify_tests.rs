@@ -453,7 +453,7 @@ fn a_run_passes_without_findings_or_problems() {
         components: Vec::new(),
         strays: vec![crate::component_files::Stray {
             file: "app/Shots/Components/MacGone.swift".into(),
-            stem: "MacGone".to_string(),
+            platform: crate::names::Platform::Mac,
             why: "no preview".to_string(),
         }],
         unnamed: Vec::new(),

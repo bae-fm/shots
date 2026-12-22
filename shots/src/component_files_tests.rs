@@ -1,5 +1,4 @@
 use super::*;
-use crate::names::Platform;
 
 const MAC: &str = "app/Shots";
 const ANDROID: &str = "app/shots";
@@ -564,5 +563,42 @@ fn gpui_capture_names_both_modules_when_two_files_split_a_components_rows() {
     assert!(
         error.contains("src/gpui_window.rs") && error.contains("src/controls/gpui_window.rs"),
         "{error}"
+    );
+}
+
+#[test]
+fn gpui_capture_lists_the_empty_module_under_its_actual_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    std::fs::remove_file(root.join("app/component-shots/src/gpui_window.rs")).unwrap();
+    let window = "app/component-shots/src/controls/gpui_window.rs";
+    write(root, window, "");
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    assert_eq!(found.components[0].file, Path::new(window));
+    assert!(found.components[0].file_exists);
+    assert_eq!(found.components[0].rows[0].place, Place::Nowhere);
+}
+
+#[test]
+fn gpui_capture_finds_a_stray_module_by_component_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    write(
+        root,
+        "app/component-shots/src/gpui_qr_scanner.rs",
+        r#"fn scenes() { component("gpui.component.qr-scanner.ready", scanner); }"#,
+    );
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    let requested = ["GpuiQRScanner".to_string()];
+    check_names(&found, &requested).unwrap();
+    let output = lines(&found, &requested);
+    assert!(
+        output
+            .iter()
+            .any(|line| line.contains("gpui_qr_scanner.rs"))
     );
 }

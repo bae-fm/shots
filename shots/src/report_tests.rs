@@ -49,7 +49,7 @@ fn component_gaps() -> Listing {
         }],
         strays: vec![component_files::Stray {
             file: "app/Shots/Components/MacGone.swift".into(),
-            stem: "MacGone".to_string(),
+            platform: crate::names::Platform::Mac,
             why: "no folder design/system/components/MacGone holds a preview.html".to_string(),
         }],
         unnamed: Vec::new(),

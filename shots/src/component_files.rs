@@ -14,7 +14,7 @@
 
 use crate::backend;
 use crate::declared::{self, DeclarationFolders, Declared};
-use crate::names::{App, Name, Previews};
+use crate::names::{App, Name, Platform, Previews};
 use crate::settings::{Settings, split_design_only};
 use std::path::{Path, PathBuf};
 
@@ -77,9 +77,15 @@ pub(crate) enum Place {
 pub(crate) struct Stray {
     /// The file, relative to the repo's top.
     pub(crate) file: PathBuf,
-    /// The file's name without its extension, the component it is named for.
-    pub(crate) stem: String,
+    pub(crate) platform: Platform,
     pub(crate) why: String,
+}
+
+impl Stray {
+    fn named_for(&self, name: &str) -> bool {
+        let stem = backend::of(self.platform).component_stem(name);
+        self.file.file_stem() == Some(std::ffi::OsStr::new(&stem))
+    }
 }
 
 impl Listing {
@@ -148,14 +154,18 @@ pub(crate) fn list(
             .iter()
             .map(|(name, key)| (backend.component_stem(name), (name, key)))
             .collect();
-        for file in
-            declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?
-        {
+        let rust = matches!(backend.folders(), DeclarationFolders::Crates { .. });
+        let files =
+            declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?;
+        // Rust registries and helpers share the component crate with the capture files.
+        for file in files.into_iter().filter(|file| {
+            !rust
+                || by_stem
+                    .get(&file.stem)
+                    .is_some_and(|(_, key)| key.applies_to(app.platform))
+                || declared.iter().any(|scene| scene.file == file.path)
+        }) {
             let stem = file.stem;
-            let rust = matches!(backend.folders(), DeclarationFolders::Crates { .. });
-            if rust && !declared.iter().any(|scene| scene.file == file.path) {
-                continue;
-            }
             let why = match by_stem.get(&stem) {
                 Some((name, key)) => match key.other_owner(app.platform) {
                     Some(owner) => format!(
@@ -167,7 +177,7 @@ pub(crate) fn list(
                             && let Some(other) = modules.insert((*app, *name), relative(&file.path))
                         {
                             return Err(format!(
-                                "{} and {} both declare scenes for {name}.",
+                                "{} and {} both use the module name for {name}.",
                                 other.display(),
                                 relative(&file.path).display()
                             ));
@@ -185,7 +195,7 @@ pub(crate) fn list(
             };
             strays.push(Stray {
                 file: relative(&file.path),
-                stem,
+                platform: app.platform,
                 why,
             });
         }
@@ -304,7 +314,7 @@ fn preview_rows(root: &Path, name: &str, settings: &Settings) -> Result<Vec<Stri
 pub(crate) fn check_names(listing: &Listing, only: &[String]) -> Result<(), String> {
     for name in only {
         if !listing.components.iter().any(|c| &c.name == name)
-            && !listing.strays.iter().any(|s| &s.stem == name)
+            && !listing.strays.iter().any(|s| s.named_for(name))
         {
             return Err(format!(
                 "no component {name} has a preview, and no capture file is named {name}"
@@ -338,7 +348,7 @@ pub(crate) fn lines(listing: &Listing, only: &[String]) -> Vec<String> {
     let strays: Vec<&Stray> = listing
         .strays
         .iter()
-        .filter(|s| only.is_empty() || named(&s.stem))
+        .filter(|s| only.is_empty() || only.iter().any(|name| s.named_for(name)))
         .collect();
 
     let mut lines = Vec::new();
