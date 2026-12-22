@@ -65,11 +65,13 @@ impl Corners {
         let cutouts = std::array::from_fn(|corner| {
             let shot = &shot[corner];
             let board = &board[corner];
-            // A GPUI window also needs a shape check when its shot lost
-            // the rounded corner and the outermost pixel became opaque.
+            // An opaque tip can mean a square GPUI window in place of a
+            // rounded one, but an inset window leaves the preview margin there.
+            let (x, y) = board.point(0, 0, 0.5);
             let rounded = shot.at(0, 0)[3] < HALF_ALPHA
                 || (frame == WindowFrame::CaptionButtons
-                    && !board.covers(0, 0, 0.5)
+                    && window.frame.contains(x, y)
+                    && !window.contains(x, y)
                     && board.covers(limit - 1, limit - 1, 0.5));
             (rounded && shot.at(limit - 1, limit - 1)[3] == 255)
                 .then(|| Cutout::read(board, shot, limit))
@@ -153,10 +155,15 @@ struct BoardCorner<'a> {
 }
 
 impl BoardCorner<'_> {
-    /// Whether the window covers the point `x` and `y` grid pixels from the
+    fn covers(&self, x: usize, y: usize, middle: f64) -> bool {
+        let (x, y) = self.point(x, y, middle);
+        self.window.contains(x, y)
+    }
+
+    /// The point `x` and `y` grid pixels from the
     /// tip of the corner along the two edges: its middle when `middle` is
     /// 0.5, the grid pixel's corner nearest the tip when it is 0.
-    fn covers(&self, x: usize, y: usize, middle: f64) -> bool {
+    fn point(&self, x: usize, y: usize, middle: f64) -> (f64, f64) {
         let x = (x as f64 + middle) / self.scale;
         let y = (y as f64 + middle) / self.scale;
         let x = if self.corner & 1 != 0 {
@@ -165,7 +172,7 @@ impl BoardCorner<'_> {
             x
         };
         let y = if self.corner >= 2 { self.height - y } else { y };
-        self.window.contains(x, y)
+        (x, y)
     }
 }
 

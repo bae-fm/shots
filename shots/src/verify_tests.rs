@@ -1197,3 +1197,28 @@ fn gpui_capture_reports_a_square_corner_on_a_rounded_window() {
     );
     assert!(pair.warnings.contains(&Warning::WindowCorners));
 }
+
+#[test]
+fn gpui_capture_compares_an_inset_window_on_an_opaque_background() {
+    let scene = name("gpui.component.window.window");
+    let mut list = cells_list(&[]);
+    list.board = scene.to_string();
+    list.platform = scene.platform();
+    let picture = window_picture(1, 0, [40, 40, 40, 255], false);
+    let shot = Shot {
+        list: list.clone(),
+        picture,
+    };
+    list.window = Some(crate::shots::WindowShape {
+        frame: crate::shots::Bounds {
+            x: 4.0,
+            y: 4.0,
+            width: 56.0,
+            height: 56.0,
+        },
+        radius: 8.0,
+        exponent: 2.0,
+    });
+    let pair = analyze(&scene, &list, &shot.picture, &shot);
+    assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
+}
