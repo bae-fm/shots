@@ -158,11 +158,13 @@ struct ShotElementList: Encodable {
         // too: it shows on the screen only while the person scrolls, and a
         // board, which crops its window, draws none. A stepper's arrow buttons
         // belong to the platform's control: the stepper is the one element.
+        // The text that Live Text read in a picture is part of the picture.
         tree = tree.leavingOut { node in
             node.subrole.map(AccessibilityTree.windowButtons.contains)
                 == true
                 || node.subrole.map(stepperArrows.contains) == true
                 || node.role == NSAccessibility.Role.scrollBar.rawValue
+                || node.isPictureText
         }
         return Self(
             board: board,

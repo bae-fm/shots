@@ -73,6 +73,8 @@ struct AccessibilityTree: Sendable {
         /// the bounds of the text's whole range. The element's own box is
         /// its container's when it is the container's only child.
         var wordsBox: CGRect?
+        /// Whether the element is the text that Live Text read in a picture.
+        var isPictureText = false
     }
 
     /// The window's elements, each before the ones it holds, in the order an
@@ -94,10 +96,13 @@ struct AccessibilityTree: Sendable {
         let listed = try listedWindow(window, subject: subject)
         let typing = TypingField.find(in: window).map { ReadMark($0) }
         defer { typing?.remove() }
+        let pictureTexts = PictureText.areas(in: window).map { ReadMark($0) }
+        defer { for text in pictureTexts { text.remove() } }
         var reader = Reader(
             origin: listed.origin,
             subject: subject,
-            typingField: typing?.token
+            typingField: typing?.token,
+            pictureTexts: Set(pictureTexts.map(\.token))
         )
         try reader.add(heldBy: listed.element)
         return Self(nodes: reader.nodes)
@@ -143,6 +148,9 @@ struct AccessibilityTree: Sendable {
         /// window drawn as key (`TypingField`), which the read lists as
         /// focused.
         let typingField: String?
+        /// The identifiers of the text areas that hold the text in a picture
+        /// (`PictureText`).
+        var pictureTexts: Set<String> = []
         var nodes: [Node] = []
 
         /// Lists the elements `top` holds, at any depth.
@@ -350,7 +358,8 @@ struct AccessibilityTree: Sendable {
                 parent: parent,
                 wordsBox:
                     try Self.wordsBox(of: element, words: words)
-                    .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+                    .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) },
+                isPictureText: try isPictureText(element, role: role)
             )
         }
 
@@ -366,6 +375,19 @@ struct AccessibilityTree: Sendable {
                 try Self.string(element, kAXIdentifierAttribute) == typingField
             else { return reported }
             return true
+        }
+
+        private func isPictureText(
+            _ element: AXUIElement,
+            role: String
+        ) throws -> Bool {
+            guard !pictureTexts.isEmpty, role == kAXTextAreaRole,
+                let identifier = try Self.string(
+                    element,
+                    kAXIdentifierAttribute
+                )
+            else { return false }
+            return pictureTexts.contains(identifier)
         }
 
         /// The roles of the fields a person types text into, which can hold a
@@ -1050,7 +1072,8 @@ extension AccessibilityTree.Node {
             selection: selection,
             style: style,
             parent: parent,
-            wordsBox: wordsBox?.offsetBy(dx: dx, dy: dy)
+            wordsBox: wordsBox?.offsetBy(dx: dx, dy: dy),
+            isPictureText: isPictureText
         )
     }
 }

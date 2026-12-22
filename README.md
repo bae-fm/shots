@@ -68,6 +68,9 @@ reaches in the scene's frame, in the order it reads them:
 - On a Mac, the harness draws a scene's window as the key window without
   making it key, and the field that takes the keys typed in that window counts
   as focused.
+- On a Mac, the list leaves out the text that Live Text reads in a picture, which
+  VisionKit's overlay lists as a text area over the picture. A board draws the
+  picture whole.
 
 ## Develop
 
