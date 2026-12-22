@@ -299,3 +299,27 @@ fn a_shots_failing_line_names_an_app_s_failing_warning_kinds() {
     assert_eq!(settings.failing.of("ios"), [WarningKind::Moved].into());
     assert!(settings.failing.of("mac").is_empty());
 }
+
+#[test]
+fn the_lines_a_drawing_reads_give_its_boards_the_markers_of_the_whole_file() {
+    let text = "shots-preview .row .row-name .row-cell\n\
+         shots-unshot .keyboard\n\
+         shots-animated .spinner\n\
+         shots-picture .cover\n\
+         shots-slot .slot\n\
+         shots-glyph svg.glyph\n\
+         shots-window mac .window\n\
+         shots-focus mac .focused\n\
+         shots-selection mac .selected\n\
+         shots-body-class mac on-mac\n\
+         shots-window android .dialog\n";
+    let mac = App::named_for(Platform::Mac);
+    let lines = drawing_lines(text, &BTreeSet::from([&mac]));
+    assert!(!lines.contains("android"), "{lines}");
+    let whole = Settings::parse(text).unwrap();
+    let drawn = Settings::parse(&lines).unwrap();
+    assert_eq!(drawn.markers(&mac), whole.markers(&mac));
+    assert_eq!(drawn.preview, whole.preview);
+    let edited = format!("# A comment.\n{}", text.replace(".dialog", ".popup"));
+    assert_eq!(drawing_lines(&edited, &BTreeSet::from([&mac])), lines);
+}

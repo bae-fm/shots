@@ -1,5 +1,5 @@
 {
-  "checksum": "f7a114834be6a2de700fd7771be3d96fdcf4e03743dcd372f3166336ad473f37",
+  "checksum": "ec818094a885270f99ab3d23dcedf7201cb8980ab98d01479efaa5b229fed3f8",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -806,6 +806,45 @@
         }
       ],
       "version": "1.12.1"
+    },
+    "cc 1.15.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "find-msvc-tools 0.1.18",
+            "target": "find_msvc_tools"
+          },
+          {
+            "id": "shlex 2.0.1",
+            "target": "shlex"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "cc",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "cc",
+      "package_url": "https://github.com/rust-lang/cc-rs",
+      "repository": {
+        "Http": {
+          "sha256": "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915",
+          "url": "https://static.crates.io/crates/cc/1.15.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "cc",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "1.15.0"
     },
     "cfg-if 1.0.5": {
       "common_attrs": {
@@ -1811,6 +1850,35 @@
         }
       ],
       "version": "0.3.7"
+    },
+    "find-msvc-tools 0.1.18": {
+      "common_attrs": {
+        "edition": "2021"
+      },
+      "library_target_name": "find_msvc_tools",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "find-msvc-tools",
+      "package_url": "https://github.com/rust-lang/cc-rs",
+      "repository": {
+        "Http": {
+          "sha256": "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1",
+          "url": "https://static.crates.io/crates/find-msvc-tools/0.1.18/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "find_msvc_tools",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.1.18"
     },
     "flate2 1.1.10": {
       "common_attrs": {
@@ -5574,6 +5642,39 @@
       ],
       "version": "0.10.9"
     },
+    "shlex 2.0.1": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "shlex",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "shlex",
+      "package_url": "https://github.com/comex/rust-shlex",
+      "repository": {
+        "Http": {
+          "sha256": "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba",
+          "url": "https://static.crates.io/crates/shlex/2.0.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "shlex",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "2.0.1"
+    },
     "shots 0.1.0": {
       "common_attrs": {
         "deps": [
@@ -5632,6 +5733,18 @@
           {
             "id": "toml 1.1.8+spec-1.1.0",
             "target": "toml"
+          },
+          {
+            "id": "tree-sitter 0.27.3",
+            "target": "tree_sitter"
+          },
+          {
+            "id": "tree-sitter-css 0.25.0",
+            "target": "tree_sitter_css"
+          },
+          {
+            "id": "tree-sitter-javascript 0.25.0",
+            "target": "tree_sitter_javascript"
           },
           {
             "id": "unicode-normalization 0.1.26",
@@ -5866,6 +5979,35 @@
         }
       ],
       "version": "1.2.1"
+    },
+    "streaming-iterator 0.1.9": {
+      "common_attrs": {
+        "edition": "2021"
+      },
+      "library_target_name": "streaming_iterator",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "streaming-iterator",
+      "package_url": "https://github.com/sfackler/streaming-iterator",
+      "repository": {
+        "Http": {
+          "sha256": "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520",
+          "url": "https://static.crates.io/crates/streaming-iterator/0.1.9/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "streaming_iterator",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.1.9"
     },
     "strsim 0.11.1": {
       "common_attrs": {
@@ -6945,6 +7087,231 @@
         }
       ],
       "version": "0.1.36"
+    },
+    "tree-sitter 0.27.3": {
+      "build_script_attrs": {
+        "deps": [
+          {
+            "id": "cc 1.15.0",
+            "target": "cc"
+          }
+        ],
+        "link_deps": [
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ],
+        "links": "tree-sitter"
+      },
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "regex 1.13.1",
+            "target": "regex"
+          },
+          {
+            "id": "streaming-iterator 0.1.9",
+            "target": "streaming_iterator"
+          },
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ],
+        "edition": "2024",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "tree_sitter",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tree-sitter",
+      "package_url": "https://github.com/tree-sitter/tree-sitter",
+      "repository": {
+        "Http": {
+          "sha256": "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc",
+          "url": "https://static.crates.io/crates/tree-sitter/0.27.3/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tree_sitter",
+            "crate_root": "binding_rust/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "binding_rust/build.rs"
+          }
+        }
+      ],
+      "version": "0.27.3"
+    },
+    "tree-sitter-css 0.25.0": {
+      "build_script_attrs": {
+        "deps": [
+          {
+            "id": "cc 1.15.0",
+            "target": "cc"
+          }
+        ],
+        "link_deps": [
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ]
+      },
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "tree_sitter_css",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tree-sitter-css",
+      "package_url": "https://github.com/tree-sitter/tree-sitter-css",
+      "repository": {
+        "Http": {
+          "sha256": "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f",
+          "url": "https://static.crates.io/crates/tree-sitter-css/0.25.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tree_sitter_css",
+            "crate_root": "bindings/rust/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "bindings/rust/build.rs"
+          }
+        }
+      ],
+      "version": "0.25.0"
+    },
+    "tree-sitter-javascript 0.25.0": {
+      "build_script_attrs": {
+        "deps": [
+          {
+            "id": "cc 1.15.0",
+            "target": "cc"
+          }
+        ],
+        "link_deps": [
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ]
+      },
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "tree-sitter-language 0.1.9",
+            "target": "tree_sitter_language"
+          }
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "tree_sitter_javascript",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tree-sitter-javascript",
+      "package_url": "https://github.com/tree-sitter/tree-sitter-javascript",
+      "repository": {
+        "Http": {
+          "sha256": "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5",
+          "url": "https://static.crates.io/crates/tree-sitter-javascript/0.25.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tree_sitter_javascript",
+            "crate_root": "bindings/rust/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "bindings/rust/build.rs"
+          }
+        }
+      ],
+      "version": "0.25.0"
+    },
+    "tree-sitter-language 0.1.9": {
+      "build_script_attrs": {
+        "links": "tree-sitter-language",
+        "use_cc_toolchain": 0
+      },
+      "common_attrs": {
+        "edition": "2024",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "tree_sitter_language",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tree-sitter-language",
+      "package_url": "https://github.com/tree-sitter/tree-sitter",
+      "repository": {
+        "Http": {
+          "sha256": "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a",
+          "url": "https://static.crates.io/crates/tree-sitter-language/0.1.9/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tree_sitter_language",
+            "crate_root": "src/language.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.1.9"
     },
     "try-lock 0.2.5": {
       "common_attrs": {
@@ -8552,6 +8919,9 @@
     "thiserror 2.0.21",
     "tokio 1.54.1",
     "toml 1.1.8+spec-1.1.0",
+    "tree-sitter 0.27.3",
+    "tree-sitter-css 0.25.0",
+    "tree-sitter-javascript 0.25.0",
     "unicode-normalization 0.1.26"
   ],
   "direct_dev_deps": [],

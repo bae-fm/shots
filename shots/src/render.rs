@@ -16,6 +16,7 @@ pub(crate) mod web_fonts;
 
 use crate::design::{self, DesignSystem};
 use crate::names::{self, Name, Previews};
+use crate::part::{Reached, Sources};
 use crate::settings::{Markers, Settings};
 use crate::shots::{ElementList, Size};
 use chrome::Pages;
@@ -29,7 +30,9 @@ pub(crate) type Scales = std::collections::BTreeMap<Name, f64>;
 
 /// The hash of the board picture of each board in `scales`: everything the
 /// picture depends on (design.rs), the pinned browser, this program's version
-/// and the board's scale included. Starts no browser.
+/// and the board's scale included. Of <design>, that is the part the board
+/// draws with, so the whole design system and the part that a group of scenes
+/// draws with give each scene of the group one hash. Starts no browser.
 pub(crate) fn hashes(
     root: &Path,
     scales: &Scales,
@@ -40,19 +43,23 @@ pub(crate) fn hashes(
     settings: &Settings,
 ) -> Result<std::collections::BTreeMap<Name, String>, String> {
     let mut hashes = std::collections::BTreeMap::new();
+    let sources = Sources::of(design);
     for (name, &scale) in scales {
         let shot = name.to_string();
+        let texts = design::page_texts(root, [name], previews, settings)
+            .map_err(|e| format!("{shot}: {e}"))?;
         let common = design::Common {
-            design,
+            design: &sources.reached(&texts).design(),
             browser_version: chrome::PINNED,
             program_version: version,
-            settings,
+            markers: settings.markers(name.app()),
             scale,
         };
         let hash = match name {
             Name::Screen(_) => design::board_hash(root, &shot, runtime_sha256, &common),
             Name::Component(c) => {
-                design::preview_hash(root, &shot, &c.component(previews), &common)
+                let rows = settings.preview.as_ref();
+                design::preview_hash(root, &shot, &c.component(previews), rows, &common)
             }
         }
         .map_err(|e| format!("{shot}: {e}"))?;
@@ -105,7 +112,9 @@ impl Drawer<'_> {
     /// `<name>.json`, in the Chrome kept in the program's cache folder;
     /// starts no browser when there is nothing to render. A browser has one
     /// device scale, so each scale among <scales> gets a browser of its own,
-    /// one after the other.
+    /// one after the other. The boards of one browser load the part of the
+    /// design system that they draw with (part.rs), and a board that computes a
+    /// name the part may lack fails.
     fn boards(&self, names: &[Name], scales: &Scales, out: &Path) -> Result<(), String> {
         if names.is_empty() {
             return Ok(());
@@ -120,25 +129,113 @@ impl Drawer<'_> {
                 None => by_scale.push((scale, vec![name])),
             }
         }
+        let sources = Sources::of(self.tree.design);
         for (scale, drawn) in &by_scale {
+            let texts = design::page_texts(
+                self.tree.root,
+                drawn.iter().copied(),
+                self.previews,
+                self.settings,
+            )
+            .map_err(|e| e.to_string())?;
+            let watched = sources.reached(&texts).watched();
+            let tree = Tree {
+                design: &watched,
+                ..self.tree
+            };
             with_browser(
-                self.tree,
+                tree,
                 self.folders,
                 self.pages,
                 *scale,
                 async |server, chrome| {
-                    draw_with(
-                        self.tree,
-                        self.settings,
-                        self.previews,
-                        drawn,
-                        out,
-                        server,
-                        chrome,
-                    )
-                    .await
+                    self.draw_with(tree, &sources, drawn, out, server, chrome)
+                        .await
                 },
             )?;
+        }
+        Ok(())
+    }
+
+    /// Draws the boards <names> of <server>, which serves <tree>, into <out>.
+    /// Each board is checked against the part of <sources> that it reaches
+    /// itself, which its hash is made from (`hashes`), and not against what
+    /// another board of the browser reaches.
+    async fn draw_with(
+        &self,
+        tree: Tree<'_>,
+        sources: &Sources<'_>,
+        names: &[&Name],
+        out: &Path,
+        server: &serve::Server,
+        chrome: &chrome::Chrome,
+    ) -> Result<(), String> {
+        let settings = self.settings;
+        for &name in names {
+            let board = name.to_string();
+            let texts = design::page_texts(tree.root, [name], self.previews, settings)
+                .map_err(|e| format!("{board}: {e}"))?;
+            let part = sources.reached(&texts);
+            let drawn = chrome
+                .with_page(&format!("board {board}"), async |page| {
+                    let drawn = match name {
+                        Name::Screen(_) => {
+                            let markers = settings.markers(name.app());
+                            draw_screen(tree.root, markers, &board, page, server, name.platform())
+                                .await
+                        }
+                        Name::Component(component) => {
+                            draw_component(
+                                settings,
+                                self.previews,
+                                component,
+                                page,
+                                server,
+                                name.app(),
+                            )
+                            .await
+                        }
+                    };
+                    let recorded = page.evaluate(Reached::recorded()).await;
+                    let checked = recorded
+                        .map_err(|e| e.to_string())
+                        .and_then(|recorded| recorded.into_value().map_err(|e| e.to_string()))
+                        .and_then(|recorded| part.check(recorded, tree.runtime));
+                    // A page that fails because its part lacks a component
+                    // says so with the name it computed.
+                    match (drawn, checked) {
+                        (Ok(drawn), Ok(())) => Ok(drawn),
+                        (Ok(_), Err(why)) => Err(format!("{board}: {why}")),
+                        (Err(failed), Ok(())) => Err(failed),
+                        (Err(failed), Err(why)) => Err(format!("{failed}; {why}")),
+                    }
+                })
+                .await?;
+            let file = out.join(format!("{board}.png"));
+            std::fs::write(&file, &drawn.png)
+                .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            let list = ElementList {
+                board: board.clone(),
+                platform: name.platform(),
+                size: drawn.size,
+                scale: chrome.scale(),
+                elements: drawn.read.elements,
+                unshot: drawn.read.unshot,
+                animated: drawn.read.animated,
+                pictures: drawn.read.pictures,
+                slots: drawn.read.slots,
+                window: Some(drawn.read.window),
+                states_selection: settings.markers(name.app()).selection.is_some(),
+                clips: Vec::new(),
+                materials: Vec::new(),
+            };
+            let file = out.join(format!("{board}.json"));
+            std::fs::write(
+                &file,
+                serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            crate::log::note(format_args!("rendered {board}"));
         }
         Ok(())
     }
@@ -174,57 +271,6 @@ pub(crate) struct Drawn {
     pub(crate) png: Vec<u8>,
     pub(crate) size: Size,
     pub(crate) read: Read,
-}
-
-async fn draw_with(
-    tree: Tree<'_>,
-    settings: &Settings,
-    previews: &names::Previews,
-    names: &[&Name],
-    out: &Path,
-    server: &serve::Server,
-    chrome: &chrome::Chrome,
-) -> Result<(), String> {
-    for &name in names {
-        let board = name.to_string();
-        let drawn = chrome
-            .with_page(&format!("board {board}"), async |page| match name {
-                Name::Screen(_) => {
-                    let markers = settings.markers(name.app());
-                    draw_screen(tree.root, markers, &board, page, server, name.platform()).await
-                }
-                Name::Component(component) => {
-                    draw_component(settings, previews, component, page, server, name.app()).await
-                }
-            })
-            .await?;
-        let file = out.join(format!("{board}.png"));
-        std::fs::write(&file, &drawn.png)
-            .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-        let list = ElementList {
-            board: board.clone(),
-            platform: name.platform(),
-            size: drawn.size,
-            scale: chrome.scale(),
-            elements: drawn.read.elements,
-            unshot: drawn.read.unshot,
-            animated: drawn.read.animated,
-            pictures: drawn.read.pictures,
-            slots: drawn.read.slots,
-            window: Some(drawn.read.window),
-            states_selection: settings.markers(name.app()).selection.is_some(),
-            clips: Vec::new(),
-            materials: Vec::new(),
-        };
-        let file = out.join(format!("{board}.json"));
-        std::fs::write(
-            &file,
-            serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-        crate::log::note(format_args!("rendered {board}"));
-    }
-    Ok(())
 }
 
 async fn draw_screen(
@@ -331,3 +377,7 @@ async fn draw_component(
     .await
     .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod tests;

@@ -61,7 +61,6 @@ fn a_prepared_folder_holds_the_group_s_boards_and_parts_and_no_other_board() {
     assert_eq!(
         canvas,
         serde_json::json!({
-            "designSystems": [{"namespace": "demo"}],
             "boards": {"mac.a.b.dc.html": {"w": 690, "h": 600}},
         })
     );
@@ -79,12 +78,13 @@ fn a_board_hashes_alike_in_its_prepared_folder_and_in_the_repo() {
     let root = repo();
     let into = prepared(root.path(), &["mac.a.b"]);
     let settings = Settings::default();
+    let mac = crate::names::App::named_for(crate::names::Platform::Mac);
     let design = system("tokens", "css", "js");
     let common = Common {
         design: &design,
         browser_version: "chrome",
         program_version: "program",
-        settings: &settings,
+        markers: settings.markers(&mac),
         scale: 2.0,
     };
     let in_repo = board_hash(root.path(), "mac.a.b", "runtime", &common).unwrap();
@@ -170,4 +170,57 @@ fn two_groups_prepared_by_one_run_have_the_files_that_two_runs_give() {
     prepare_groups(root.path(), &design_system, &groups).unwrap();
     assert_eq!(files(&groups[0].into), files(alone[0].path()));
     assert_eq!(files(&groups[1].into), files(alone[1].path()));
+}
+
+/// The folder of the group of `mac.a.b`, whose board mounts `Demo.Row`,
+/// prepared with a design system whose script is <script>.
+fn prepared_with(script: &str) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let root = repo();
+    write(
+        root.path(),
+        "design/mocks/mac.parts.two.dc.html",
+        r#"<x-dc><x-import component="Demo.Row"></x-import></x-dc>"#,
+    );
+    let design_system = root.path().join("built");
+    system("tokens", ".row { top: 0 }\n.card { top: 1px }\n", script)
+        .write(&design_system)
+        .unwrap();
+    let into = tempfile::tempdir().unwrap();
+    prepare(
+        root.path(),
+        &design_system,
+        &["mac.a.b".to_string()],
+        into.path(),
+    )
+    .unwrap();
+    files(into.path())
+}
+
+/// A row, which draws a text, and a card.
+const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
+(function () {
+  function Text(props) { return React.createElement('b', null, props.value); }
+  function Row(props) { return React.createElement(Text, props); }
+  function Card() { return React.createElement('div', { className: 'card' }); }
+  window.Demo = Object.assign({}, { Row: Row, Card: Card });
+})();"#;
+
+#[test]
+fn an_edit_of_a_component_changes_the_folders_of_the_groups_that_draw_it() {
+    let before = prepared_with(SCRIPT);
+    let edited = |from: &str, to: &str| {
+        let script = SCRIPT.replace(from, to);
+        assert_ne!(script, SCRIPT, "{from}");
+        prepared_with(&script)
+    };
+    assert_eq!(edited("'div'", "'p'"), before);
+    assert_ne!(edited("(Text, props)", "(Text, null)"), before);
+    assert_ne!(edited("'b'", "'i'"), before);
+}
+
+#[test]
+fn a_group_that_draws_with_code_that_lists_names_has_the_whole_design_system() {
+    let listing = SCRIPT.replace("null, props.value", "null, Object.keys(props)");
+    let whole = String::from_utf8(prepared_with(&listing).into_values().flatten().collect());
+    assert!(whole.unwrap().contains("Card"));
 }

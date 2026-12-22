@@ -13,6 +13,7 @@
 //! wrote a runtime error to the console fails.
 
 use crate::design::Frame;
+use crate::part::RECORDER;
 use crate::render::chrome::DrawPage;
 use crate::shots::Bounds;
 use chromiumoxide::cdp::browser_protocol::emulation::{
@@ -108,6 +109,10 @@ fn watch_script(mounted: &str, body_class: Option<&str>) -> String {
   watch.components = () => {{
     if (found) return found;
     const map = new Map();
+    // These look-ups are the reader's, and the recorder is of the page's
+    // (part.rs).
+    const recorder = window.{RECORDER};
+    if (recorder) recorder.paused = true;
     for (const name of Object.getOwnPropertyNames(window)) {{
       if (watch.globals.has(name) || name.startsWith('__')
         || name === 'React' || name === 'ReactDOM') continue;
@@ -120,6 +125,7 @@ fn watch_script(mounted: &str, body_class: Option<&str>) -> String {
         if (component && !map.has(value)) map.set(value, key);
       }}
     }}
+    if (recorder) recorder.paused = false;
     found = map;
     return map;
   }};

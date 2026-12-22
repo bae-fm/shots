@@ -24,6 +24,7 @@ mod lists;
 mod log;
 mod names;
 mod pairs;
+mod part;
 pub mod program;
 mod recheck;
 mod render;

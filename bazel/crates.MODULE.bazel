@@ -133,6 +133,13 @@ crate.annotation(
 )
 
 crate.annotation(
+    crate = "tree-sitter-language",
+    build_script_use_cc_toolchain = "off",
+    repositories = ["shots_crates"],
+    version = "0.1.9",
+)
+
+crate.annotation(
     crate = "zerocopy",
     build_script_use_cc_toolchain = "off",
     repositories = ["shots_crates"],

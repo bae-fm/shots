@@ -95,6 +95,7 @@
 use crate::backend;
 use crate::failing::{Failing, WarningKind};
 use crate::names::{App, Apps};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// A `shots-design-only` name split into its component and, for the form
@@ -176,7 +177,7 @@ pub(crate) struct Settings {
 }
 
 /// The selectors and the class that one app's boards are drawn and read with.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Markers<'a> {
     /// The parts the app draws no counterpart for (`shots-unshot`).
     pub(crate) unshot: &'a [String],
@@ -190,6 +191,34 @@ pub(crate) struct Markers<'a> {
     /// What draws a field's text selection (`shots-selection`).
     pub(crate) selection: Option<&'a str>,
     pub(crate) body_class: Option<&'a str>,
+}
+
+/// The lines of <text>, a repo's `.shots`, that drawing the boards of <apps>
+/// reads: an edit to another line, such as the list of an app's design-only
+/// components, changes no drawing.
+pub(crate) fn drawing_lines(text: &str, apps: &BTreeSet<&App>) -> String {
+    let drawn = |line: &str| {
+        let mut words = line.split_whitespace();
+        let keyword = words.next().unwrap_or_default();
+        match keyword {
+            "app" | "shots-window" | "shots-focus" | "shots-selection" | "shots-body-class" => {
+                words
+                    .next()
+                    .is_some_and(|name| apps.iter().any(|app| app.name == name))
+            }
+            "shots-stage"
+            | "shots-declared"
+            | "shots-preview-calls"
+            | "shots-design-only"
+            | "shots-failing" => false,
+            _ => keyword.starts_with("shots-"),
+        }
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|line| drawn(line))
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 impl Settings {

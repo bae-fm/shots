@@ -1,9 +1,11 @@
 //! The design files the boards render from: the design system the boards
-//! load, a board's frame, and the hash of everything a board's picture
-//! depends on, which a comparison records beside each picture.
+//! load, the files and the text of a scene's page, a board's frame, and the
+//! hash of everything a board's picture depends on, which a comparison records
+//! beside each picture.
 
+use crate::names::{Name, Previews};
 use crate::render::preview::{REACT, REACT_DOM};
-use crate::settings::Settings;
+use crate::settings::{Markers, Preview, Settings};
 use boards::{MOCKS, Source, board_path};
 use regex::Regex;
 use serde::Deserialize;
@@ -277,6 +279,51 @@ pub(crate) fn reached(root: &Path, name: &str) -> Result<BTreeMap<String, PathBu
     Ok(files)
 }
 
+/// The paths in the repo at <root> of the files that the scene <name> is drawn
+/// from besides the design system: its board with the parts it mounts, or its
+/// component's preview.
+pub(crate) fn page_files(
+    root: &Path,
+    name: &Name,
+    previews: &Previews,
+) -> Result<BTreeSet<String>, DesignError> {
+    Ok(match name {
+        Name::Screen(_) => reached(root, &name.to_string())?
+            .keys()
+            .map(|part| board_path(part))
+            .collect(),
+        Name::Component(component) => BTreeSet::from([boards::preview::preview_path(
+            &component.component(previews),
+        )]),
+    })
+}
+
+/// What the pages of the scenes <names> of the repo at <root> write down, from
+/// which the part of the design system they draw with is computed (part.rs):
+/// the text of their files, and the class that <settings> give the body of a
+/// component's preview.
+pub(crate) fn page_texts<'n>(
+    root: &Path,
+    names: impl IntoIterator<Item = &'n Name>,
+    previews: &Previews,
+    settings: &Settings,
+) -> Result<Vec<String>, DesignError> {
+    let mut files = BTreeSet::new();
+    let mut classes = BTreeSet::new();
+    for name in names {
+        files.extend(page_files(root, name, previews)?);
+        if let Name::Component(_) = name {
+            classes.extend(settings.markers(name.app()).body_class);
+        }
+    }
+    let mut texts = Vec::new();
+    for file in files {
+        texts.push(String::from_utf8_lossy(&read(&root.join(file))?).into_owned());
+    }
+    texts.extend(classes.into_iter().map(str::to_string));
+    Ok(texts)
+}
+
 fn feed(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
     hasher.update(label.as_bytes());
     hasher.update([0]);
@@ -284,14 +331,15 @@ fn feed(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-/// What every board's picture depends on besides its own files: the design
-/// system's built files, the browser, the program that draws and reads it, the
-/// settings it draws with, and the pixels per point it draws at.
+/// What every board's picture depends on besides its own files: the part of
+/// the design system it draws with (part.rs), the browser, the program that
+/// draws and reads it, the markers of its app, and the pixels per point it
+/// draws at.
 pub(crate) struct Common<'a> {
     pub(crate) design: &'a DesignSystem,
     pub(crate) browser_version: &'a str,
     pub(crate) program_version: &'a str,
-    pub(crate) settings: &'a Settings,
+    pub(crate) markers: Markers<'a>,
     pub(crate) scale: f64,
 }
 
@@ -302,27 +350,34 @@ impl Common<'_> {
         }
         feed(hasher, "browser", self.browser_version.as_bytes());
         feed(hasher, "program", self.program_version.as_bytes());
-        let settings = self.settings;
-        feed(hasher, "unshot", settings.unshot.join("\n").as_bytes());
+        let Markers {
+            unshot,
+            animated,
+            pictures,
+            slot,
+            glyph,
+            window,
+            focus,
+            selection,
+            body_class,
+        } = self.markers;
         for (label, selectors) in [
-            ("animated", &settings.animated),
-            ("pictures", &settings.pictures),
+            ("unshot", unshot),
+            ("animated", animated),
+            ("pictures", pictures),
         ] {
-            if !selectors.is_empty() {
-                feed(hasher, label, selectors.join("\n").as_bytes());
-            }
+            feed(hasher, label, selectors.join("\n").as_bytes());
         }
-        for (label, selector) in [("slot", &settings.slot), ("glyph", &settings.glyph)] {
-            if let Some(selector) = selector {
-                feed(hasher, label, selector.as_bytes());
-            }
-        }
-        for (label, markers) in [
-            ("window", &settings.window),
-            ("body class", &settings.body_class),
+        for (label, marker) in [
+            ("slot", slot),
+            ("glyph", glyph),
+            ("window", window),
+            ("focus", focus),
+            ("selection", selection),
+            ("body class", body_class),
         ] {
-            for (app, marker) in markers {
-                feed(hasher, &format!("{label} {}", app.name), marker.as_bytes());
+            if let Some(marker) = marker {
+                feed(hasher, label, marker.as_bytes());
             }
         }
         feed(hasher, "scale", self.scale.to_string().as_bytes());
@@ -355,12 +410,13 @@ pub(crate) fn board_hash(
 
 /// What the picture of the component shot `name`, which draws the row
 /// `state` of <component>'s preview, depends on: the preview page, the shot's
-/// name (its platform and state), the copies of React, the marks of a
+/// name (its platform and state), the copies of React, the marks <rows> of a
 /// preview's rows, and what every board's picture depends on (`Common`).
 pub(crate) fn preview_hash(
     root: &Path,
     name: &str,
     component: &str,
+    rows: Option<&Preview>,
     common: &Common,
 ) -> Result<String, DesignError> {
     let mut hasher = Sha256::new();
@@ -373,7 +429,7 @@ pub(crate) fn preview_hash(
     feed(&mut hasher, "shot", name.as_bytes());
     feed(&mut hasher, "react", REACT.as_bytes());
     feed(&mut hasher, "react-dom", REACT_DOM.as_bytes());
-    if let Some(marks) = &common.settings.preview {
+    if let Some(marks) = rows {
         feed(
             &mut hasher,
             "preview marks",

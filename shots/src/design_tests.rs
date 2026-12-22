@@ -17,6 +17,11 @@ pub(crate) fn system(tokens: &str, css: &str, js: &str) -> DesignSystem {
     }
 }
 
+/// The app of the platform mac.
+fn mac() -> crate::names::App {
+    crate::names::App::named_for(crate::names::Platform::Mac)
+}
+
 /// A design tree with a board on its canvas.
 fn tree() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
@@ -61,7 +66,7 @@ fn hash_with(
             design,
             browser_version: browser,
             program_version: program,
-            settings,
+            markers: settings.markers(&mac()),
             scale: 2.0,
         },
     )
@@ -92,7 +97,7 @@ fn a_board_hash_depends_on_the_scale() {
                 design: &design,
                 browser_version: "chrome-1",
                 program_version: "program-1",
-                settings: &Settings::default(),
+                markers: Settings::default().markers(&mac()),
                 scale,
             },
         )
@@ -124,7 +129,7 @@ fn a_part_that_is_missing_is_named() {
             design: &system("t", "c", "j"),
             browser_version: "c",
             program_version: "p",
-            settings: &Settings::default(),
+            markers: Settings::default().markers(&mac()),
             scale: 2.0,
         },
     )
@@ -235,7 +240,8 @@ fn the_board_hash_changes_with_each_marker_line() {
         "shots-slot .b",
         "shots-glyph .a",
         "shots-window mac .a",
-        "shots-window android .a",
+        "shots-focus mac .a",
+        "shots-selection mac .a",
         "shots-body-class mac a",
         "shots-animated .a",
         "shots-picture .a",
@@ -243,7 +249,8 @@ fn the_board_hash_changes_with_each_marker_line() {
     .into_iter()
     .map(of)
     .collect();
-    assert_eq!(hashes.len(), 9);
+    assert_eq!(hashes.len(), 10);
+    assert_eq!(of("shots-window android .a"), of(""));
 }
 
 #[test]
@@ -261,11 +268,12 @@ fn a_preview_hash_names_its_shot_so_each_row_of_a_preview_has_its_own() {
             r,
             shot,
             "MacRow",
+            settings.preview.as_ref(),
             &Common {
                 design: &design,
                 browser_version: "chrome-1",
                 program_version: "program-1",
-                settings,
+                markers: settings.markers(&mac()),
                 scale: 2.0,
             },
         )
