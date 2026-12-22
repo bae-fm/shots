@@ -380,6 +380,30 @@ private struct HoldingView: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
+/// A square in the middle of a white field with a shadow below it, which
+/// SwiftUI draws by itself, or rasterizes with its square first.
+private struct ShadowedSquare: View {
+    let rasterized: Bool
+
+    var body: some View {
+        ZStack {
+            Color.white
+            if rasterized {
+                square.padding(80).drawingGroup()
+            }
+            else {
+                square
+            }
+        }
+    }
+
+    private var square: some View {
+        Color(.sRGB, white: 128.0 / 255)
+            .frame(width: 80, height: 80)
+            .shadow(color: .black, radius: 12, y: 30)
+    }
+}
+
 /// What the harness does with a real window and a real display. The tests run
 /// one at a time, since each reads the process's windows.
 @MainActor
@@ -1023,6 +1047,114 @@ struct ShotDisplayTests {
         }
         let middle = try #require(image.colorAt(x: right / 2, y: bottom / 2))
         #expect(middle.alphaComponent == 1)
+    }
+
+    /// A component's shot draws a SwiftUI shadow as a window's shot does,
+    /// as far below its face and as wide.
+    @Test(arguments: [false, true])
+    func aComponentsShadowReachesAsFarAsAWindows(rasterized: Bool)
+        async throws
+    {
+        let display = try ShotDisplay.leased()
+        let size = CGSize(width: 400, height: 300)
+        /// The grey levels down the middle of the square's shot, from above
+        /// the square to past its shadow.
+        func levels(_ frame: ShotFrame) async throws -> [Int] {
+            let scene = ShotScene(
+                id: "a shadowed square",
+                size: size,
+                frame: frame
+            ) {
+                ShotStage(
+                    ShadowedSquare(rasterized: rasterized).ignoresSafeArea()
+                )
+            }
+            let capture = try await ShotRenderer.render(
+                scene,
+                in: PlainLook(),
+                boardSizes: ShotBoardSizes("a shadowed square@400x300"),
+                on: display,
+                foreground: UnsharedForeground()
+            )
+            let image = try #require(NSBitmapImageRep(data: capture.png))
+            return stride(from: 40, to: 280, by: 5)
+                .map { y in
+                    var pixel = [Int](repeating: 0, count: 4)
+                    image.getPixel(
+                        &pixel,
+                        atX: image.pixelsWide / 2,
+                        y: y * ShotRenderer.scale
+                    )
+                    return pixel[0]
+                }
+        }
+        let window = try await levels(
+            .window(title: "Shot", titleBar: .hidden)
+        )
+        let component = try await levels(.component)
+        // The shadow shows under the square, which ends 190 pt down.
+        #expect(window[(200 - 40) / 5] < 200, "\(window)")
+        let furthest = zip(window, component).map { abs($0 - $1) }.max() ?? 0
+        #expect(furthest <= 3, "window \(window)\ncomponent \(component)")
+    }
+
+    /// A board can be as tall as the shot display, menu bar included, and a
+    /// fraction of a point off the whole points a window takes.
+    @Test
+    func aViewAsTallAsTheDisplayIsShotWhole() async throws {
+        let image = try await redView(
+            size: CGSize(width: 300.5, height: ShotDisplay.size.height),
+            in: PlainLook()
+        )
+        let right = 300 * ShotRenderer.scale - 1
+        let bottom = Int(ShotDisplay.size.height) * ShotRenderer.scale - 1
+        #expect(image.pixelsWide == right + 1)
+        #expect(image.pixelsHigh == bottom + 1)
+        for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
+            let corner = try #require(image.colorAt(x: x, y: y))
+            #expect(isRed(corner), "\(x), \(y): \(corner)")
+        }
+    }
+
+    /// The app's panel over a view shows in the view's shot.
+    @Test
+    func aPanelOverAViewIsShotOverIt() async throws {
+        let image = try await redView(
+            size: CGSize(width: 300, height: 200),
+            in: CoverLook(cover: Cover(.blue, inset: 50))
+        )
+        let middle = try #require(
+            image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)
+        )
+        #expect(!isRed(middle), "\(middle)")
+        let corner = try #require(image.colorAt(x: 0, y: 0))
+        #expect(isRed(corner), "\(corner)")
+    }
+
+    /// The shot of a component that is red all over, at the board size
+    /// `size`.
+    private func redView(
+        size: CGSize,
+        in look: some ShotLook
+    ) async throws -> NSBitmapImageRep {
+        let scene = ShotScene(id: "a red view", size: .zero, frame: .component)
+        {
+            ShotStage(Color.red)
+        }
+        let capture = try await ShotRenderer.render(
+            scene,
+            in: look,
+            boardSizes: ShotBoardSizes(
+                "a red view@\(size.width)x\(size.height)"
+            ),
+            on: try ShotDisplay.leased(),
+            foreground: UnsharedForeground()
+        )
+        return try #require(NSBitmapImageRep(data: capture.png))
+    }
+
+    private func isRed(_ color: NSColor) -> Bool {
+        color.redComponent > 0.8 && color.blueComponent < 0.4
     }
 
     /// The picture `cover` leaves of a window with rounded corners.

@@ -20,12 +20,12 @@ extension ShotRenderer {
             // The content reaches under the title bar. Sizing the content
             // would add the title bar's height below it.
             window.setFrame(
-                NSRect(origin: window.frame.origin, size: scene.size),
+                NSRect(origin: window.frame.origin, size: scene.contentSize),
                 display: false
             )
         }
         else {
-            window.setContentSize(scene.size)
+            window.setContentSize(scene.contentSize)
         }
     }
 
@@ -33,7 +33,16 @@ extension ShotRenderer {
         NSPoint(x: room.minX, y: room.maxY - height)
     }
 
-    /// Put `window` wholly on `display`, at the top left of its free area:
+    /// The part of `screen` that `scene`'s window goes in: a window with a
+    /// title bar stays below the menu bar, and a view's panel, which is above
+    /// the menu bar, can take the whole screen.
+    private static func room(for scene: ShotScene, on screen: NSScreen)
+        -> CGRect
+    {
+        scene.frame.isWindow ? screen.visibleFrame : screen.frame
+    }
+
+    /// Put `window` wholly on `display`, at the top left of its room there:
     /// the screen capture takes only what is on a display, and would cut off
     /// or refuse a window past a display's edge, or a title bar under the
     /// menu bar.
@@ -48,21 +57,21 @@ extension ShotRenderer {
     ) throws {
         if let change { logger.info(change.description) }
         let screen = try display.screen()
-        let room = screen.visibleFrame
-        if window.contentView?.frame.size != scene.size {
+        let room = room(for: scene, on: screen)
+        if window.contentView?.frame.size != scene.contentSize {
             window.setFrameOrigin(room.origin)
             sizeWindow(window, for: scene)
         }
         logger.info(
             "The renderer is placing scene \(scene.id), window \(window.windowNumber) with frame \(window.frame), "
                 + "on display \(display.id) with frame \(screen.frame) at \(screen.backingScaleFactor)x "
-                + "and free area \(room)."
+                + "in \(room)."
         )
         guard let shown = window.contentView?.frame.size else {
             throw ShotError.noContentView(scene.id)
         }
         guard
-            shown == scene.size,
+            shown == scene.contentSize,
             window.frame.width <= room.width,
             window.frame.height <= room.height
         else {
@@ -109,11 +118,11 @@ extension ShotRenderer {
         capturedSize: CGSize? = nil,
         changedDuringCapture: Bool = false
     ) throws {
-        let room = try display.visibleFrame()
+        let room = room(for: scene, on: try display.screen())
         let frame = window.frame
         guard
             !changedDuringCapture,
-            window.contentView?.frame.size == scene.size,
+            window.contentView?.frame.size == scene.contentSize,
             capturedSize == nil || frame.size == capturedSize,
             frame.origin == origin(in: room, height: frame.height),
             room.contains(frame)
@@ -450,11 +459,12 @@ extension ShotRenderer {
         }
     }
 
-    /// The panels the app puts over the window, once each is shown, as the
+    /// The panels the app puts over `window`, once each is shown, as the
     /// app puts an alert up: a clear panel of its own over the window, which
     /// the window server holds apart from the window it sits on.
     static func shownPanels(
         of dressing: any ShotDressing,
+        over window: NSWindow,
         requiring placement: Wait.Requirement,
         by end: ContinuousClock.Instant
     ) async throws -> [NSPanel] {
@@ -467,6 +477,10 @@ extension ShotRenderer {
             let panels = dressing.overlays.map(\.panel)
             for panel in panels {
                 panel.hidesOnDeactivate = false
+                // The app's level for its panel is below a view's panel.
+                if panel.level.rawValue < window.level.rawValue {
+                    panel.level = window.level
+                }
                 if !panel.isVisible { panel.orderFront(nil) }
             }
             return panels.allSatisfy { $0.isVisible }
@@ -541,10 +555,11 @@ extension ShotRenderer {
     }
 
     /// The pixels of `window` and its overlays once the window server shows
-    /// them. A window it does not show fails with what the window server and
-    /// the displays hold then.
+    /// them, `size` points from the window's top left. A window it does not
+    /// show fails with what the window server and the displays hold then.
     static func windowPNG(
         of window: NSWindow,
+        size pictured: CGSize,
         panels: [NSPanel],
         dressing: any ShotDressing,
         active: Bool,
@@ -636,7 +651,7 @@ extension ShotRenderer {
                             corner: ShotImage.cornerPoints * scale,
                             sceneId: sceneID
                         ),
-                        size: size,
+                        size: pictured,
                         sceneId: sceneID
                     )
                 }
@@ -828,13 +843,22 @@ extension ShotRenderer {
         return try await SCScreenshotManager.captureImage(in: area)
     }
 
-    /// `image` as the bytes of a PNG of `size` points.
+    /// The top left `size` points of `image` as the bytes of a PNG.
     nonisolated private static func png(
         _ image: CGImage,
         size: CGSize,
         sceneId: String
     ) throws -> Data {
-        let rep = NSBitmapImageRep(cgImage: image)
+        let pixels = CGRect(
+            x: 0,
+            y: 0,
+            width: Int(size.width) * scale,
+            height: Int(size.height) * scale
+        )
+        guard let cropped = image.cropping(to: pixels) else {
+            throw ShotError.bitmapAllocationFailed(sceneId)
+        }
+        let rep = NSBitmapImageRep(cgImage: cropped)
         rep.size = size
         guard let data = rep.representation(using: .png, properties: [:])
         else {

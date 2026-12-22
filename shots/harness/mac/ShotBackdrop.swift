@@ -33,7 +33,7 @@ final class ShotBackdrop {
     private let panel: NSPanel
     /// The bottom right point of the backdrop, in the window server's
     /// coordinates, which tells whether the server shows the backdrop
-    /// (`draw`). The scene's window is at the top left of the free area, and
+    /// (`draw`). The scene's window is at the top left, and
     /// its pictures leave this point out.
     let probe: CGRect
 

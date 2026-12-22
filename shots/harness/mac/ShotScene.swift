@@ -17,12 +17,23 @@ struct ShotScene {
     let id: String
     /// The view's size, in points; a scene shown in its window adds the
     /// window's title bar.
-    let size: CGSize
+    var size: CGSize
     var frame: ShotFrame = .content
     /// Whether drawing the scene takes the keyboard focus from the person,
     /// so only a run with `BUILDS_SHOTS_WINDOWS_MAC` set takes it.
     var takesFocus = false
     let stage: () throws -> ShotStage
+}
+
+extension ShotScene {
+    /// The size of the content of the scene's window, which AppKit keeps in
+    /// whole points.
+    var contentSize: CGSize {
+        CGSize(
+            width: size.width.rounded(.up),
+            height: size.height.rounded(.up)
+        )
+    }
 }
 
 /// A scene's view, built with its fixture, and whether what the view shows
@@ -54,8 +65,7 @@ struct ShotStage {
 
 /// What a shot takes in: the scene's view alone, or the window it is shown
 /// in, title bar and toolbar included, for a scene whose toolbar is part of
-/// what it shows. A window is drawn through the window server on the shot
-/// display.
+/// what it shows.
 enum ShotFrame {
     case content
     /// A design-system component, drawn at its board's size, the preview
@@ -76,5 +86,27 @@ enum ShotFrame {
         case themed
         /// The content reaches under the window buttons.
         case hidden
+    }
+}
+
+extension ShotFrame {
+    /// Whether the shot takes in the scene's window.
+    var isWindow: Bool {
+        if case .window = self {
+            true
+        }
+        else {
+            false
+        }
+    }
+
+    /// Whether the scene's window is drawn neither key nor main.
+    var isInactive: Bool {
+        if case .window(_, _, let inactive) = self {
+            inactive
+        }
+        else {
+            false
+        }
     }
 }

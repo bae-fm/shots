@@ -168,7 +168,7 @@ enum ShotError: Error, CustomStringConvertible {
         ):
             "scene \(id) asks for \(content) points of content, and its "
                 + "window of \(window) points shows \(shown) of it, on a shot "
-                + "display with a free area of \(room) points"
+                + "display with room for \(room) points"
         case .noBoardSize(let id):
             "the boards' sizes list none for component scene \(id)"
         case .accentNotMulticolor(let value):

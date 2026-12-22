@@ -3,11 +3,11 @@ import ScreenCaptureKit
 import SwiftUI
 
 /// Renders a `ShotScene` into a deterministic 2x PNG. The view is hosted in a
-/// window dressed by the app's look, laid out, settled, then captured at
-/// a fixed pixel scale regardless of the host machine's display: a scene's
-/// view alone from a window past the edge of every display into a manually
-/// sized bitmap; a scene shown in its window through the window server,
-/// which draws the toolbar's glass, from a window on the `ShotDisplay`. A
+/// window on the `ShotDisplay` dressed by the app's look, laid out, settled,
+/// then captured through the window server, which draws it as a screen shows
+/// it: the window of a scene shown in its window, or a borderless panel for a
+/// scene's view alone. AppKit's own drawing of a view into a bitmap
+/// (`cacheDisplay`) draws SwiftUI's shadows otherwise than the screen does. A
 /// scene drawn in use draws its windows as key and main (`KeyAppearance`)
 /// without making them key, unless its key window needs the Mac's key focus
 /// (`ShotForeground`): such a scene settles, then takes a turn, activates the
@@ -26,8 +26,8 @@ enum ShotRenderer {
         let elements: ShotElementList
     }
 
-    /// `scene` captured in `look`; a component scene is drawn at its size in
-    /// `boardSizes`, and a scene shown in its window on `display`. A scene
+    /// `scene` captured in `look` on `display`; a component scene is drawn at
+    /// its size in `boardSizes`, whatever its own `size` says. A scene
     /// whose key window needs the Mac's key focus is captured during a turn
     /// of `foreground`. A scene that leaves a window up fails, whether or not
     /// it was captured.
@@ -35,19 +35,21 @@ enum ShotRenderer {
         _ scene: ShotScene,
         in look: some ShotLook,
         boardSizes: ShotBoardSizes,
-        on display: ShotDisplay?,
+        on display: ShotDisplay,
         foreground: some ShotForeground,
         clock: ContinuousClock = ContinuousClock()
     ) async throws -> Capture {
-        let windowScene = try WindowScene(scene: scene, display: display)
+        var scene = scene
+        if case .component = scene.frame {
+            scene.size = try boardSizes.size(of: scene.id)
+        }
         let outcome: Result<Capture, any Error>
         do {
             outcome = .success(
                 try await draw(
                     scene,
                     in: look,
-                    boardSizes: boardSizes,
-                    windowScene: windowScene,
+                    on: display,
                     foreground: foreground,
                     clock: clock
                 )
@@ -71,8 +73,7 @@ enum ShotRenderer {
     private static func draw(
         _ scene: ShotScene,
         in look: some ShotLook,
-        boardSizes: ShotBoardSizes,
-        windowScene: WindowScene?,
+        on display: ShotDisplay,
         foreground: some ShotForeground,
         clock: ContinuousClock
     ) async throws -> Capture {
@@ -82,8 +83,7 @@ enum ShotRenderer {
         let (window, captured) = try hostWindow(
             dressing.rootView.shotStill(),
             for: scene,
-            size: try frameSize(of: scene, boardSizes: boardSizes),
-            windowScene: windowScene
+            on: display
         )
         dressing.dress(window)
         window.isReleasedWhenClosed = false
@@ -104,13 +104,8 @@ enum ShotRenderer {
             front: NSWorkspace.shared.frontmostApplication,
             excluding: []
         )
-        if let windowScene {
-            try place(window, on: windowScene.display, scene: scene)
-            try show(window, inactive: windowScene.inactive, scene: scene)
-        }
-        else {
-            window.orderFront(nil)
-        }
+        try place(window, on: display, scene: scene)
+        try show(window, inactive: scene.frame.isInactive, scene: scene)
 
         func settleScene(by end: ContinuousClock.Instant) async throws {
             try await settle(
@@ -121,13 +116,7 @@ enum ShotRenderer {
                 until: stage.isReady
             ) { host in
                 let drawn = stage.isDrawn(host)
-                if let windowScene {
-                    try checkPlacement(
-                        window,
-                        on: windowScene.display,
-                        scene: scene
-                    )
-                }
+                try checkPlacement(window, on: display, scene: scene)
                 return drawn
             }
         }
@@ -139,11 +128,11 @@ enum ShotRenderer {
                 window,
                 host: captured,
                 scene: scene,
-                windowScene: windowScene,
+                on: display,
                 dressing: dressing,
                 by: end
             )
-            guard windowScene == nil || clock.now < end else {
+            guard clock.now < end else {
                 throw ShotError.sceneNeverSettled(
                     scene.id,
                     waitingFor: "the scene's picture and accessibility data"
@@ -159,14 +148,9 @@ enum ShotRenderer {
             after change: WindowCapturePlacementChanged,
             by end: ContinuousClock.Instant
         ) async throws {
-            guard let windowScene, clock.now < end else { throw change }
+            guard clock.now < end else { throw change }
             try Task.checkCancellation()
-            try place(
-                window,
-                on: windowScene.display,
-                scene: scene,
-                after: change
-            )
+            try place(window, on: display, scene: scene, after: change)
             try await Wait.nextIdle(before: end, file: #filePath, line: #line)
         }
 
@@ -197,7 +181,7 @@ enum ShotRenderer {
         settling: while true {
             do {
                 try await settleScene(by: end)
-                if windowScene?.inactive != true,
+                if !scene.frame.isInactive,
                     needsKeyFocus(window, dressing: dressing)
                 {
                     break settling
@@ -281,50 +265,43 @@ enum ShotRenderer {
         tearDown(sheet, overlays: [])
     }
 
-    /// The pixels of `host` and the elements below it, once settled.
+    /// The pixels of `window` and the elements below `host`, once settled.
     private static func capture(
         _ window: NSWindow,
         host: NSView,
         scene: ShotScene,
-        windowScene: WindowScene?,
+        on display: ShotDisplay,
         dressing: any ShotDressing,
         by end: ContinuousClock.Instant
     ) async throws -> Capture {
-        let pixels: Data
-        if let windowScene {
-            // The app shows the alerts a few run loop passes after AppKit
-            // orders the window in, so the renderer waits for them before it
-            // makes the top one key.
-            let placement = placementRequirement(
-                of: window,
-                on: windowScene.display,
-                scene: scene
-            )
-            let panels = try await shownPanels(
-                of: dressing,
-                requiring: placement,
-                by: end
-            )
-            pixels = try await windowPNG(
-                of: window,
-                panels: panels,
-                dressing: dressing,
-                active: !windowScene.inactive,
-                on: windowScene.display,
-                scene: scene,
-                requiring: placement,
-                by: end
-            )
-        }
-        else {
-            // An AppKit control draws its key look, such as a focused field's
-            // ring and its selection in the accent colour, only in a window
-            // that draws as key.
-            try await drawInUse(window, dressing: dressing, scene: scene)
-            logFocus(of: window, scene: scene)
-            ShotCaret.hide(in: [window])
-            pixels = try png(of: host, size: host.bounds.size, scene: scene)
-        }
+        // The app shows the alerts a few run loop passes after AppKit orders
+        // the window in, so the renderer waits for them before it makes the
+        // top one key.
+        let placement = placementRequirement(
+            of: window,
+            on: display,
+            scene: scene
+        )
+        let panels = try await shownPanels(
+            of: dressing,
+            over: window,
+            requiring: placement,
+            by: end
+        )
+        // A scene shown in its window takes the whole window, its title bar
+        // and toolbar included.
+        let size = scene.frame.isWindow ? host.bounds.size : scene.size
+        let pixels = try await windowPNG(
+            of: window,
+            size: size,
+            panels: panels,
+            dressing: dressing,
+            active: !scene.frame.isInactive,
+            on: display,
+            scene: scene,
+            requiring: placement,
+            by: end
+        )
         // Nothing awaits between the pixels and the tree, so both read the
         // same settled state.
         return Capture(
@@ -333,35 +310,38 @@ enum ShotRenderer {
                 board: scene.id,
                 window: window,
                 overlays: dressing.overlays,
-                size: host.bounds.size,
+                size: size,
                 scale: scale
             )
         )
     }
 
-    /// The window `rootView` is shown in for `scene`, and the view the
-    /// capture settles: the view alone in a borderless window, or for a
-    /// scene shown in its window, the whole frame, title bar and toolbar
+    /// The window on `display` that `rootView` is shown in for `scene`, and
+    /// the view the capture settles: the view alone in a borderless panel, or
+    /// for a scene shown in its window, the whole frame, title bar and toolbar
     /// included, the way the app's window controller hosts it.
     private static func hostWindow(
         _ rootView: some View,
         for scene: ShotScene,
-        size: CGSize,
-        windowScene: WindowScene?
+        on display: ShotDisplay
     ) throws -> (NSWindow, NSView) {
-        let bounds = NSRect(origin: .zero, size: size)
-        if let windowScene {
+        let window: NSWindow
+        let host: NSView
+        switch scene.frame {
+        case .window(let title, let titleBar, _):
             let hosting = NSHostingController(rootView: rootView)
             // A window with a hidden title bar has no toolbar either: its
             // content holds what a toolbar would.
             hosting.sceneBridgingOptions =
-                windowScene.titleBar == .hidden ? [] : .toolbars
+                titleBar == .hidden ? [] : .toolbars
             // The window's size is the scene's, whatever the content asks for.
             hosting.sizingOptions = []
-            // Made on the shot display, so AppKit sizes it against that
-            // display rather than the Mac's own.
-            let window = try shownWindow(for: scene, on: windowScene.display)
-            if windowScene.titleBar == .hidden {
+            window = try shownWindow(
+                for: scene,
+                style: [.titled, .closable, .miniaturizable, .resizable],
+                on: display
+            )
+            if titleBar == .hidden {
                 // SwiftUI's hidden-title-bar window lets its content reach
                 // the top edge; the hosting view otherwise keeps the title
                 // bar's height as a safe area and shifts the content down.
@@ -373,48 +353,64 @@ enum ShotRenderer {
             window.animationBehavior = .none
             window.contentViewController = hosting
             sizeWindow(window, for: scene)
-            window.title = windowScene.title
+            window.title = title
             guard let frame = window.contentView?.superview else {
                 window.close()
                 throw ShotError.noFrameView(scene.id)
             }
-            // Whole on the shot display before the run loop turns, which can
-            // begin a sheet that AppKit moves the window to the Mac's own
-            // display for, and back from when the sheet ends.
-            do { try place(window, on: windowScene.display, scene: scene) }
-            catch {
-                window.close()
-                throw error
-            }
-            return (window, frame)
+            host = frame
+        case .content, .component:
+            // A board can be a fraction of a point off the whole points a
+            // window takes, so the view keeps the board's size at the top left
+            // of its panel.
+            let hosting = NSHostingView(
+                rootView:
+                    rootView
+                    .frame(width: scene.size.width, height: scene.size.height)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .topLeading
+                    )
+            )
+            // The size is the board's, whatever the content asks for: a scene
+            // taller than its board would otherwise grow the host's window on
+            // some runs and not on others.
+            hosting.sizingOptions = []
+            window = try shownWindow(
+                for: scene,
+                style: .borderless,
+                on: display
+            )
+            // Above the menu bar, so that a view as tall as the display shows
+            // whole.
+            window.level = .statusBar
+            window.animationBehavior = .none
+            window.contentView = hosting
+            sizeWindow(window, for: scene)
+            host = hosting
         }
-        let host = NSHostingView(rootView: rootView)
-        // The size is the board's, whatever the content asks for: a scene
-        // taller than its board would otherwise grow the host's window on
-        // some runs and not on others.
-        host.sizingOptions = []
-        host.frame = bounds
-        // The borderless panel sits past the edge of every display.
-        let window = ShotPanel(
-            contentRect: NSRect(origin: offscreenOrigin, size: size),
-            style: .borderless
-        )
-        // Ordering a window in plays its zoom-in on a thread of its own,
-        // paced by the display it is on; past every display there is
-        // none, and the animation would never end.
-        window.animationBehavior = .none
-        window.contentView = host
+        // Whole on the shot display before the run loop turns, which can
+        // begin a sheet that AppKit moves the window to the Mac's own display
+        // for, and back from when the sheet ends.
+        do { try place(window, on: display, scene: scene) }
+        catch {
+            window.close()
+            throw error
+        }
         return (window, host)
     }
 
-    /// The empty window of a scene shown in its window: a panel that does
-    /// not activate the app.
+    /// The empty window of a scene in `style`: a panel that does not activate
+    /// the app.
     ///
     /// A titled window made with no screen moves onto the display with the
     /// menu bar whatever origin it is given, so it is made on `display`'s
-    /// screen, at the origin of that screen's free area.
+    /// screen, at the origin of that screen's free area. AppKit then sizes it
+    /// against that display rather than the Mac's own.
     private static func shownWindow(
         for scene: ShotScene,
+        style: NSWindow.StyleMask,
         on display: ShotDisplay
     ) throws -> NSWindow {
         let screen = try display.screen()
@@ -423,69 +419,10 @@ enum ShotRenderer {
             y: screen.visibleFrame.minY - screen.frame.minY
         )
         return ShotPanel(
-            contentRect: NSRect(origin: origin, size: scene.size),
-            style: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(origin: origin, size: scene.contentSize),
+            style: style,
             screen: screen
         )
-    }
-
-    /// The size a scene is drawn at: a component's is its board's, which
-    /// the view is proposed and the shot is cut to; any other scene's is its
-    /// own.
-    private static func frameSize(
-        of scene: ShotScene,
-        boardSizes: ShotBoardSizes
-    ) throws -> CGSize {
-        switch scene.frame {
-        case .component: try boardSizes.size(of: scene.id)
-        case .content, .window: scene.size
-        }
-    }
-
-    /// A point past the right edge of every display, where a window shows
-    /// on none of them.
-    private static var offscreenOrigin: NSPoint {
-        let right = NSScreen.screens.map(\.frame.maxX).max() ?? 0
-        return NSPoint(x: right + 1_000, y: 0)
-    }
-
-    /// `host`'s pixels at `size` points and `scale`, over the window
-    /// background, as PNG bytes.
-    private static func png(
-        of host: NSView,
-        size: CGSize,
-        scene: ShotScene
-    ) throws -> Data {
-        let bounds = NSRect(origin: .zero, size: size)
-        guard
-            let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil,
-                pixelsWide: Int(size.width) * scale,
-                pixelsHigh: Int(size.height) * scale,
-                bitsPerSample: 8,
-                samplesPerPixel: 4,
-                hasAlpha: true,
-                isPlanar: false,
-                colorSpaceName: .deviceRGB,
-                bytesPerRow: 0,
-                bitsPerPixel: 0
-            )?
-            .retagging(with: .sRGB)
-        else {
-            throw ShotError.bitmapAllocationFailed(scene.id)
-        }
-        // Point size on a 2x-pixel backing → cacheDisplay renders at 2x.
-        rep.size = size
-        host.cacheDisplay(in: bounds, to: rep)
-        // The app draws the window's background under what the view leaves
-        // unpainted; the capture alone would leave it transparent.
-        let composed = try WindowBackdrop.composite(rep, of: host, size: size)
-
-        guard let data = composed.representation(using: .png, properties: [:])
-        else {
-            throw ShotError.pngEncodingFailed(scene.id)
-        }
-        return data
     }
 
     /// Wait until the scene says what it shows has arrived, then until no
@@ -548,28 +485,6 @@ enum ShotRenderer {
     /// still resize, and every view below it.
     private static func settledFrames(of host: NSView) -> [CGRect] {
         [host.frame] + frames(below: host)
-    }
-}
-
-@MainActor
-private struct WindowScene {
-    let display: ShotDisplay
-    let title: String
-    let titleBar: ShotFrame.TitleBar
-    let inactive: Bool
-
-    init?(scene: ShotScene, display: ShotDisplay?) throws {
-        guard case .window(let title, let titleBar, let inactive) = scene.frame
-        else {
-            return nil
-        }
-        guard let display else {
-            throw ShotDisplayError("No display lease exists for \(scene.id).")
-        }
-        self.display = display
-        self.title = title
-        self.titleBar = titleBar
-        self.inactive = inactive
     }
 }
 
