@@ -152,6 +152,22 @@ struct ShotImageTests {
         )
     }
 
+    /// White lightens each colour of a corner's pixel alike, but for rounding:
+    /// not one that gets darker, or lighter in one colour alone.
+    @Test(arguments: [[40, 0, 36, 255], [140, 36, 36, 255]] as [[UInt8]])
+    func aCornersPixelThatWhiteLightensUnevenlyFails(
+        white: [UInt8]
+    ) throws {
+        do {
+            _ = try cut(
+                black: window([(0, 0, [40, 36, 36, 255])]),
+                white: window([(0, 0, white)])
+            )
+            Issue.record("the pixel was taken for a clear one")
+        }
+        catch ShotError.unevenCorner {}
+    }
+
     @Test
     func picturesAreAlikeWhenEachPixelIsTheSame() throws {
         func areAlike(_ first: [[Pixel]], _ second: [[Pixel]]) throws -> Bool {

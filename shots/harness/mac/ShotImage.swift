@@ -96,11 +96,11 @@ enum ShotImage {
     /// through is lighter over white by what it lets through. The picture over
     /// black already has each colour multiplied by its alpha.
     ///
-    /// The window server rounds the colours of a pixel that lets the backdrop
-    /// through more than once, so white adds a few steps more to one colour
-    /// than to another, by the window's colour and size. Those steps say
-    /// nothing of whether the window stood still, which two pictures over one
-    /// shade do (`areAlike`).
+    /// White adds as much to each colour of a pixel, but for the window
+    /// server's rounding (`roundingError`), which goes by the window's colour
+    /// and size. A pixel whose colours are further apart fails. The rounding
+    /// says nothing of whether the window stood still, which two pictures over
+    /// one shade do (`areAlike`).
     ///
     /// The backdrop shows only outside the curves of the window's corners,
     /// which reach at most `corner` pixels along each edge: in each row there
@@ -134,22 +134,33 @@ enum ShotImage {
                 .assumingMemoryBound(to: UInt8.self)
             /// Whether the pixel in `column` lets the backdrop through, once
             /// it is taken out.
-            func clearPixel(_ column: Int) -> Bool {
+            func clearPixel(_ column: Int) throws -> Bool {
                 let blue = column * 4
                 let added = (blue..<blue + 3)
                     .map { Int(over[$0]) - Int(under[$0]) }
                 guard added != [0, 0, 0] else { return false }
+                let least = added.min() ?? 0
+                let most = added.max() ?? 0
+                guard least >= -roundingError,
+                    most - least <= 2 * roundingError
+                else {
+                    throw ShotError.unevenCorner(
+                        sceneId,
+                        black: (blue..<blue + 3).map { under[$0] },
+                        white: (blue..<blue + 3).map { over[$0] }
+                    )
+                }
                 // Rounding can leave a pixel that hides nearly all of the
-                // backdrop a step darker over white.
+                // backdrop darker over white.
                 under[blue + 3] = UInt8(255 - max(0, added[1]))
                 return true
             }
             var shown = (left: 0, right: 0)
-            while shown.left < left, clearPixel(shown.left) {
+            while shown.left < left, try clearPixel(shown.left) {
                 shown.left += 1
             }
             while shown.right < right,
-                clearPixel(cut.width - 1 - shown.right)
+                try clearPixel(cut.width - 1 - shown.right)
             {
                 shown.right += 1
             }
@@ -181,6 +192,14 @@ enum ShotImage {
         }
         return image
     }
+
+    /// How far rounding puts the lightness that white adds to one colour of a
+    /// pixel from what the pixel lets through, at most. Over 16 greys, the
+    /// colours of corner pixels lie up to 1.2 steps from a straight line, so
+    /// the window server rounds each colour more than twice, by up to half a
+    /// step each time. Three times put a colour off by up to 1.5 steps, and
+    /// the difference of two pictures by up to 3.
+    nonisolated private static let roundingError = 3
 
     /// `image` drawn in a bitmap of its own colour space, each pixel its
     /// blue, green, red and alpha bytes.

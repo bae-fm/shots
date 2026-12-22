@@ -1347,6 +1347,11 @@ struct ShotDisplayTests {
     @Test(arguments: [
         ShotError.changedDuringCapture("a window that moves and comes back"),
         ShotError.backdropShowsThrough("a window that moves and comes back"),
+        ShotError.unevenCorner(
+            "a window that moves and comes back",
+            black: [40, 36, 36],
+            white: [40, 0, 36]
+        ),
         ShotError.backdropCovered("a window that moves and comes back", .zero),
     ])
     func aFailureAMoveCausesRestagesTheWindow(

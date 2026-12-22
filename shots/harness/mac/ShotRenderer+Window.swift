@@ -698,7 +698,7 @@ extension ShotRenderer {
             switch error {
             case is WindowNotDrawn, ShotError.windowNotListed,
                 ShotError.backdropCovered, ShotError.changedDuringCapture,
-                ShotError.backdropShowsThrough:
+                ShotError.backdropShowsThrough, ShotError.unevenCorner:
                 result = .failure(error)
             default:
                 throw error

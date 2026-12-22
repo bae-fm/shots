@@ -44,6 +44,10 @@ enum ShotError: Error, CustomStringConvertible {
     /// The scene, standing still, drew its window's face differently over the
     /// two backdrops of its picture.
     case backdropShowsThrough(String)
+    /// A pixel at the scene's rounded corners got lighter over the white
+    /// backdrop by other amounts in each colour than rounding explains. The
+    /// two values are its blue, green and red over each backdrop.
+    case unevenCorner(String, black: [UInt8], white: [UInt8])
     /// A window of the scene, with this frame, reaches the point of the
     /// shot display where the capture reads its backdrop.
     case backdropCovered(String, CGRect)
@@ -113,6 +117,10 @@ enum ShotError: Error, CustomStringConvertible {
         case .backdropShowsThrough(let id):
             "scene \(id) lets what is under its window show through the "
                 + "window's face, away from its rounded corners"
+        case .unevenCorner(let id, let black, let white):
+            "scene \(id) has a pixel at its window's rounded corners whose "
+                + "blue, green and red are \(black) over black and \(white) "
+                + "over white, further apart than rounding puts them"
         case .backdropCovered(let id, let frame):
             "scene \(id) shows a window with frame \(frame), which covers "
                 + "the bottom right of the shot display's free area, where "
