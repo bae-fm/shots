@@ -150,7 +150,7 @@ fn a_browser_that_prints_no_address_fails_saying_that_one_launch_stopped() {
     let error = tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(with_executable(
-            browser,
+            Start::of(browser),
             Duration::from_secs(2),
             Some(Slots::of_host(&crate::render::fixture::volume()).unwrap()),
             1.0,

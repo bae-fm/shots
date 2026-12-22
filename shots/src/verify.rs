@@ -494,8 +494,10 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
             },
             settings: job.settings,
             previews: &previews,
-            folders: checker.folders,
-            pages: render::chrome::Pages::OfHost,
+            build: render::chrome::ChromeBuild::Downloaded {
+                folders: checker.folders,
+                pages: render::chrome::Pages::OfHost,
+            },
         }
         .boards_into(&hashes, &scales, &out.join("boards"))?;
     }

@@ -248,10 +248,16 @@ impl Source<'_> {
 
     /// The design system's tokens.css, bundle.css and bundle.js. A commit's
     /// bundles are kept in <cache>, and every build works in a scratch folder
-    /// there.
+    /// there. The machine's `python3` builds the bundles.
     pub fn design_system(&self, cache: &Path) -> Result<[String; 3]> {
+        self.design_system_by(Path::new("python3"), cache)
+    }
+
+    /// `design_system` with the bundles built by the Python at <python>, a
+    /// name on PATH or an absolute path: the build runs in another folder.
+    pub fn design_system_by(&self, python: &Path, cache: &Path) -> Result<[String; 3]> {
         let css = self.tokens_css()?;
-        let [bundle_css, bundle_js] = self.bundles(cache)?;
+        let [bundle_css, bundle_js] = self.bundles(python, cache)?;
         Ok([css, bundle_css, bundle_js])
     }
 
@@ -278,7 +284,7 @@ impl Source<'_> {
 
     /// The design system's bundle.css and bundle.js, which the source's
     /// build-bundle.py builds in a scratch copy of what it reads.
-    fn bundles(&self, cache: &Path) -> Result<[String; 2]> {
+    fn bundles(&self, python: &Path, cache: &Path) -> Result<[String; 2]> {
         let inputs = self.design_system_inputs().map_err(|error| {
             Error::new(format!(
                 "the design system of {} cannot be generated: {error}",
@@ -288,7 +294,7 @@ impl Source<'_> {
         let Source::Commit { git, repo, rev } = self else {
             return in_scratch(cache, |work| {
                 self.copy_out(&inputs, work)?;
-                self.run_bundler(work)?;
+                self.run_bundler(python, work)?;
                 let [css, js] = BUNDLES.map(|rel| {
                     std::fs::read_to_string(work.join(rel))
                         .context(|| format!("reading the generated {rel} of {}", self.name()))
@@ -308,7 +314,7 @@ impl Source<'_> {
         // One folder name for the inputs' hashes: git's hash of the list of them.
         let entry = cache.join(git_hash(git, repo, &key.join("\n"))?);
         if !entry.is_dir() {
-            self.generate(&inputs, cache, &entry)?;
+            self.generate(python, &inputs, cache, &entry)?;
         }
         let read = |rel: &str| {
             let name = rel.rsplit('/').next().expect("a path has a name");
@@ -336,15 +342,15 @@ impl Source<'_> {
 
     /// Runs build-bundle.py in <work>, a copy of what it reads, and fails
     /// unless it wrote both bundles.
-    fn run_bundler(&self, work: &Path) -> Result<()> {
+    fn run_bundler(&self, python: &Path, work: &Path) -> Result<()> {
         let what = self.name();
-        let ran = Command::new("python3")
+        let ran = Command::new(python)
             .arg("-I")
             .arg(BUNDLER)
             .current_dir(work)
             .stdin(Stdio::null())
             .output()
-            .context(|| format!("running python3 {BUNDLER} for {what}"))?;
+            .context(|| format!("running {} {BUNDLER} for {what}", python.display()))?;
         if !ran.status.success() {
             fail!(
                 "{BUNDLER} failed on the design system of {what}: {}",
@@ -361,11 +367,11 @@ impl Source<'_> {
 
     /// Exports <inputs> at the revision, runs build-bundle.py in the export
     /// and moves the two bundles to <entry>.
-    fn generate(&self, inputs: &[String], cache: &Path, entry: &Path) -> Result<()> {
+    fn generate(&self, python: &Path, inputs: &[String], cache: &Path, entry: &Path) -> Result<()> {
         let what = self.name();
         in_scratch(cache, |work| {
             self.copy_out(inputs, work)?;
-            self.run_bundler(work)?;
+            self.run_bundler(python, work)?;
             let out = work.join("out");
             std::fs::create_dir_all(&out).context(|| format!("making {}", out.display()))?;
             for rel in BUNDLES {

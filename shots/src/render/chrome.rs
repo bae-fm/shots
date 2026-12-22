@@ -1,5 +1,7 @@
 //! The pinned Chrome for Testing build the boards render in.
 
+pub(crate) mod given;
+
 use crate::render::slots::{Slot, Slots};
 use chromiumoxide::Page;
 use chromiumoxide::browser::{Browser, BrowserConfig};
@@ -74,12 +76,12 @@ impl Platform {
     }
 }
 
-/// The pinned browser's executable, downloaded and unpacked into the cache
-/// when it is not there. Each run unpacks in a folder of its own and renames
+/// The pinned browser, downloaded and unpacked into the cache when it is not
+/// there. Each run unpacks in a folder of its own and renames
 /// it into place, so the folder is whole or absent; of two runs that fetch at
 /// once, the one that renames second finds the build there and uses it.
 /// The builds are kept in `chrome` in the program's cache folder <cache>.
-fn installed(cache: &Path) -> Result<PathBuf, ChromeError> {
+fn installed(cache: &Path) -> Result<Start, ChromeError> {
     let platform = Platform::of(std::env::consts::OS, std::env::consts::ARCH).ok_or_else(|| {
         ChromeError::Fetch(format!(
             "no Chrome for Testing for {} {}",
@@ -93,7 +95,7 @@ fn installed(cache: &Path) -> Result<PathBuf, ChromeError> {
     let folder = platform.folder(&cache, PINNED);
     let executable = folder.join(platform.executable);
     if executable.is_file() {
-        return Ok(executable);
+        return Ok(Start::of(executable));
     }
     let work = tempfile::tempdir_in(&cache).map_err(fetch)?;
     let archive = work.path().join("chrome.zip");
@@ -121,8 +123,8 @@ fn installed(cache: &Path) -> Result<PathBuf, ChromeError> {
         &["-q", &archive_arg, "-d", &unpacked_arg],
     )?;
     match std::fs::rename(&unpacked, &folder) {
-        Ok(()) => Ok(executable),
-        Err(_) if executable.is_file() => Ok(executable),
+        Ok(()) => Ok(Start::of(executable)),
+        Err(_) if executable.is_file() => Ok(Start::of(executable)),
         Err(e) => Err(fetch(e)),
     }
 }
@@ -216,6 +218,42 @@ impl Pages {
         match self {
             Pages::OfAction => Ok(None),
             Pages::OfHost => Slots::of_host(volume).map(Some),
+        }
+    }
+}
+
+/// The build of Chrome a run draws in.
+#[derive(Clone, Copy)]
+pub(crate) enum ChromeBuild<'a> {
+    /// The pinned build, which the run downloads into the cache folder of
+    /// <folders> and starts on this machine, whose fonts its pages can draw
+    /// with. <pages> says what counts the pages it opens: the host's slots are
+    /// in the build volume <folders> name.
+    Downloaded {
+        folders: &'a boards::Folders,
+        pages: Pages,
+    },
+    /// The pinned build that a Bazel action has as inputs, which draws with no
+    /// font of the machine. Its pages are the action's (`Pages::OfAction`).
+    Given(&'a given::Given),
+}
+
+/// How a browser starts: its executable, what its environment adds to the
+/// program's, and the folder its profile goes in.
+#[derive(Clone, Debug)]
+struct Start {
+    executable: PathBuf,
+    env: Vec<(&'static str, String)>,
+    temporary: PathBuf,
+}
+
+impl Start {
+    /// The browser at <executable>, started as this program was.
+    fn of(executable: PathBuf) -> Self {
+        Self {
+            executable,
+            env: Vec::new(),
+            temporary: std::env::temp_dir(),
         }
     }
 }
@@ -719,19 +757,19 @@ struct Launched {
     profile: tempfile::TempDir,
 }
 
-/// Launches the browser at <executable> at a device scale of <scale>, which
+/// Launches the browser that <start> names at a device scale of <scale>, which
 /// has <launch_deadline> to print its debugging address.
 async fn launch(
-    executable: PathBuf,
+    start: Start,
     launch_deadline: Duration,
     scale: f64,
     check: impl AsyncFnMut(&mut Launched) -> Result<(), ChromeError>,
 ) -> Result<Launched, ChromeError> {
-    let start = || {
-        let executable = executable.clone();
-        async move { connect(&executable, launch_deadline, scale).await }
+    let connect = || {
+        let start = start.clone();
+        async move { connect(&start, launch_deadline, scale).await }
     };
-    launch_with(start, check).await
+    launch_with(connect, check).await
 }
 
 /// Starts a browser with <connect> and runs <check> on it. A browser that
@@ -772,23 +810,26 @@ where
 }
 
 async fn connect(
-    executable: &Path,
+    start: &Start,
     launch_deadline: Duration,
     scale: f64,
 ) -> Result<Launched, ChromeError> {
-    let profile = tempfile::tempdir().map_err(|e| ChromeError::Launch(e.to_string()))?;
+    let profile =
+        tempfile::tempdir_in(&start.temporary).map_err(|e| ChromeError::Launch(e.to_string()))?;
     let watchdog = Watchdog::over(profile.path())?;
-    let config = BrowserConfig::builder()
+    let mut config = BrowserConfig::builder()
         .user_data_dir(profile.path())
-        .chrome_executable(executable)
+        .chrome_executable(&start.executable)
         .viewport(None)
         .window_size(WINDOW.0, WINDOW.1)
         .args(ARGS)
         .arg(format!("force-device-scale-factor={scale}"))
         .launch_timeout(launch_deadline)
-        .request_timeout(DRAW_DEADLINE)
-        .build()
-        .map_err(ChromeError::Launch)?;
+        .request_timeout(DRAW_DEADLINE);
+    for (name, value) in &start.env {
+        config = config.env(*name, value);
+    }
+    let config = config.build().map_err(ChromeError::Launch)?;
     let (browser, events) = Browser::launch(config).await.map_err(|e| {
         let text = e.to_string();
         if matches!(e, chromiumoxide::error::CdpError::LaunchTimeout(_)) {
@@ -842,10 +883,27 @@ impl Launched {
     }
 }
 
-/// `with_chrome_slots` for the browser at <executable>, which has
+/// Runs <work> with <build> started at a device scale of <scale> and closes it,
+/// as `with_chrome` does with the downloaded one.
+pub(crate) async fn with_build<T>(
+    build: ChromeBuild<'_>,
+    scale: f64,
+    work: impl AsyncFnOnce(&Chrome) -> T,
+) -> Result<T, ChromeError> {
+    match build {
+        ChromeBuild::Downloaded { folders, pages } => {
+            with_chrome(folders, pages, scale, work).await
+        }
+        ChromeBuild::Given(given) => {
+            with_executable(given.start(), LAUNCH_DEADLINE, None, scale, work).await
+        }
+    }
+}
+
+/// `with_chrome_slots` for the browser that <start> names, which has
 /// <launch_deadline> to print its debugging address.
 async fn with_executable<T>(
-    executable: PathBuf,
+    start: Start,
     launch_deadline: Duration,
     slots: Option<Slots>,
     scale: f64,
@@ -856,7 +914,7 @@ async fn with_executable<T>(
         mut events,
         watchdog,
         profile: _profile,
-    } = launch(executable, launch_deadline, scale, Launched::check_version).await?;
+    } = launch(start, launch_deadline, scale, Launched::check_version).await?;
     let running = async move {
         let mut chrome = Chrome {
             browser,

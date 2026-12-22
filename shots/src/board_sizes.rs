@@ -5,7 +5,7 @@ use crate::Checker;
 use crate::design::{self, DesignSystem};
 use crate::lint;
 use crate::names::{Name, Previews};
-use crate::render::chrome::Pages;
+use crate::render::chrome::{ChromeBuild, Pages};
 use crate::render::serve::Tree;
 use crate::render::{self, Drawer, Scales, runtime};
 use crate::settings::Settings;
@@ -103,8 +103,10 @@ fn components(
         tree,
         settings,
         previews: &previews,
-        folders: checker.folders,
-        pages: Pages::OfHost,
+        build: ChromeBuild::Downloaded {
+            folders: checker.folders,
+            pages: Pages::OfHost,
+        },
     }
     .boards_into(&hashes, &scales, scratch.path())?;
     components

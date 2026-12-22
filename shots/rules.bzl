@@ -4,21 +4,33 @@ board picture and each comparison by what it is made from.
 
 `builds shots take` writes, for each take, a BUILD file that declares these
 targets for the scenes it takes (take.bzl gives the file to the app's repo).
-The drawing program's actions (ShotsDesignSystem, ShotsPrepare and ShotsDraw)
-run on a Mac: it draws in the pinned Chrome and serves the pages the SF Mono
-files of Terminal.app (src/draw_program.rs). The comparing program's actions
-(ShotsMatch, ShotsCompare and ShotsRecheck) run on Linux on x86-64: it reads
-pictures, element lists and design files and needs nothing of macOS
-(src/compare_program.rs). A take's findings and those of its base's run, which
-the program compares again, thus come from one platform: a Mac and Linux can
-differ in the last digit of a colour distance. The app's repo registers the
-Linux execution platform and compiles the comparing program with a Linux Rust
-toolchain, as its `box` config does.
+Where each action runs (src/draw_program.rs, src/compare_program.rs):
+
+- ShotsDesignSystem and ShotsPrepare run on Linux on x86-64: they read and
+  write design files. The design system's bundler runs on the build's Python.
+- ShotsDraw of Mac and iPhone boards runs on a Mac: those boards draw text in
+  Apple's SF fonts, whose license covers Apple's systems, and the SF Mono files
+  the pages load are Terminal.app's. It downloads the pinned Chrome into the
+  build volume.
+- ShotsDraw of Android, GPUI and web boards runs on Linux on x86-64: the pinned
+  Chrome, the Debian libraries it loads and Unicode's Last Resort font are
+  inputs of the action (MODULE.bazel), and the pages draw with the design
+  system's fonts and no font of the machine.
+- ShotsMatch, ShotsCompare and ShotsRecheck run on Linux on x86-64: the
+  comparing program reads pictures, element lists and design files. A take's
+  findings and those of its base's run, which the program compares again, thus
+  come from one platform: a Mac and Linux can differ in the last digit of a
+  colour distance.
+
+The app's repo registers the Linux execution platform and compiles the programs
+with a Linux Rust toolchain, as its `box` config does.
 """
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 
-_MAC = "mac"
+# The exec group of the actions that build the design system and gather what a
+# group's boards are drawn from.
+_PREPARING = "preparing"
 
 # The exec group of the actions that compare.
 _COMPARING = "comparing"
@@ -44,12 +56,13 @@ _ON_LINUX = exec_group(exec_compatible_with = [
     str(Label("@platforms//cpu:x86_64")),
 ])
 
-_DRAWING_EXEC_GROUPS = {_MAC: _ON_A_MAC}
+_PREPARING_EXEC_GROUPS = {_PREPARING: _ON_LINUX}
 
 _COMPARING_EXEC_GROUPS = {_COMPARING: _ON_LINUX}
 
-# The design system's bundler runs the Mac's python3 (boards).
-_ENV = {"PATH": "/usr/bin:/bin"}
+# A drawing on Linux runs `sh`, `pkill` and `pgrep`, which end what Chrome
+# leaves behind (src/render/chrome.rs, `Watchdog`).
+_LINUX_PATH = {"PATH": "/usr/bin:/bin"}
 
 def _program(name, group):
     return attr.label(
@@ -60,13 +73,13 @@ def _program(name, group):
 
 def _design_system_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
+    python = ctx.attr._python[platform_common.ToolchainInfo].py3_runtime
     ctx.actions.run(
         executable = ctx.executable._draw,
-        arguments = ["design-system", "--root", ".", "--volume", ctx.attr.volume, "--into", out.path],
-        inputs = ctx.files.inputs,
+        arguments = ["design-system", "--root", ".", "--python", python.interpreter.path, "--into", out.path],
+        inputs = depset(ctx.files.inputs, transitive = [ctx.attr._python[DefaultInfo].files]),
         outputs = [out],
-        env = _ENV,
-        exec_group = _MAC,
+        exec_group = _PREPARING,
         mnemonic = "ShotsDesignSystem",
         progress_message = "Building the design system the boards load",
     )
@@ -77,10 +90,14 @@ shots_design_system = rule(
     doc = "The design system the boards load, built from the repo's files.",
     attrs = {
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
-        "volume": attr.string(mandatory = True, doc = "The build volume, whose caches the build uses."),
-        "_draw": _program("shots-draw", _MAC),
+        "_draw": _program("shots-draw", _PREPARING),
+        "_python": attr.label(
+            default = Label("@rules_python//python:current_py_toolchain"),
+            cfg = config.exec(_PREPARING),
+            doc = "The Python that runs the design system's build-bundle.py.",
+        ),
     },
-    exec_groups = _DRAWING_EXEC_GROUPS,
+    exec_groups = _PREPARING_EXEC_GROUPS,
 )
 
 def _names(names):
@@ -112,7 +129,7 @@ def _prepare_impl(ctx):
         arguments = ["prepare-groups", "--root", ".", "--design-system", ctx.file.design_system.path, "--groups", params.path],
         inputs = ctx.files.inputs + [ctx.file.design_system, params],
         outputs = folders.values(),
-        exec_group = _MAC,
+        exec_group = _PREPARING,
         mnemonic = "ShotsPrepare",
         progress_message = "Gathering what the boards of %{label} are drawn from",
     )
@@ -130,12 +147,14 @@ shots_prepare = rule(
         "design_system": attr.label(allow_single_file = True, mandatory = True),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
         "groups": attr.string_list_dict(mandatory = True, doc = "The scenes of each group, by the name of the group's shots_draw target."),
-        "_draw": _program("shots-draw", _MAC),
+        "_draw": _program("shots-draw", _PREPARING),
     },
-    exec_groups = _DRAWING_EXEC_GROUPS,
+    exec_groups = _PREPARING_EXEC_GROUPS,
 )
 
-def _draw_impl(ctx):
+def _draw(ctx, chrome_arguments, chrome_inputs, env):
+    """Draws the target's boards with the Chrome that <chrome_arguments> name,
+    whose files are <chrome_inputs>."""
     if ctx.attr.prepared:
         prepared = ctx.attr.prepared[_Prepared].folders[ctx.label.name]
     else:
@@ -143,44 +162,74 @@ def _draw_impl(ctx):
             fail("%s needs `prepared`, or `design_system` and `inputs` to gather its own folder" % ctx.label)
         prepared = ctx.actions.declare_directory(ctx.label.name + ".inputs")
         ctx.actions.run(
-            executable = ctx.executable._draw,
+            executable = ctx.executable._prepare,
             arguments = ["prepare", "--root", ".", "--design-system", ctx.file.design_system.path] +
                         _names(ctx.attr.names) + ["--into", prepared.path],
             inputs = ctx.files.inputs + [ctx.file.design_system],
             outputs = [prepared],
-            exec_group = _MAC,
+            exec_group = _PREPARING,
             mnemonic = "ShotsPrepare",
             progress_message = "Gathering what the boards of %{label} are drawn from",
         )
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run(
         executable = ctx.executable._draw,
-        arguments = ["draw", "--root", prepared.path, "--volume", ctx.attr.volume, "--scale", ctx.attr.scale] +
+        arguments = ["draw", "--root", prepared.path, "--scale", ctx.attr.scale] + chrome_arguments +
                     _names(ctx.attr.names) + ["--into", out.path],
-        inputs = [prepared],
+        inputs = depset([prepared], transitive = chrome_inputs),
         outputs = [out],
+        env = env,
         exec_group = _DRAWING,
         mnemonic = "ShotsDraw",
         progress_message = "Drawing the boards of %{label}",
     )
     return [DefaultInfo(files = depset([out])), _Drawings(folder = out, names = ctx.attr.names)]
 
-_shots_draw = rule(
-    implementation = _draw_impl,
-    doc = "The rule of `shots_draw`, which gives its drawing action its cores.",
-    attrs = {
-        "design_system": attr.label(allow_single_file = True, doc = "The built design system, for a target without `prepared`."),
-        "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots, for a target without `prepared`."),
-        "prepared": attr.label(providers = [_Prepared], doc = "The shots_prepare target whose folder for this target's group the drawing reads. Without it, the target gathers its own folder."),
-        "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
-        "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
+def _draw_on_mac_impl(ctx):
+    return _draw(ctx, ["--volume", ctx.attr.volume], [], {})
+
+def _draw_on_linux_impl(ctx):
+    libraries = ctx.attr._libraries.label.workspace_root + "/usr/lib/x86_64-linux-gnu"
+    return _draw(
+        ctx,
+        ["--chrome", ctx.file._chrome.path, "--chrome-libraries", libraries, "--last-resort-font", ctx.file._last_resort_font.path],
+        [ctx.attr._chrome_files[DefaultInfo].files, ctx.attr._libraries[DefaultInfo].files, depset([ctx.file._last_resort_font])],
+        _LINUX_PATH,
+    )
+
+_DRAW_ATTRS = {
+    "design_system": attr.label(allow_single_file = True, doc = "The built design system, for a target without `prepared`."),
+    "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots, for a target without `prepared`."),
+    "prepared": attr.label(providers = [_Prepared], doc = "The shots_prepare target whose folder for this target's group the drawing reads. Without it, the target gathers its own folder."),
+    "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
+    "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
+    "_prepare": _program("shots-draw", _PREPARING),
+}
+
+_shots_draw_on_mac = rule(
+    implementation = _draw_on_mac_impl,
+    doc = "The rule of `shots_draw` for Mac and iPhone boards.",
+    attrs = _DRAW_ATTRS | {
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
-        "_draw": _program("shots-draw", _MAC),
+        "_draw": _program("shots-draw", _DRAWING),
     },
-    exec_groups = {_MAC: _ON_A_MAC, _DRAWING: _ON_A_MAC},
+    exec_groups = {_DRAWING: _ON_A_MAC, _PREPARING: _ON_LINUX},
 )
 
-def shots_draw(name, **kwargs):
+_shots_draw_on_linux = rule(
+    implementation = _draw_on_linux_impl,
+    doc = "The rule of `shots_draw` for Android, GPUI and web boards.",
+    attrs = _DRAW_ATTRS | {
+        "_chrome": attr.label(default = Label("@chrome_linux_x86_64//:chrome"), allow_single_file = True),
+        "_chrome_files": attr.label(default = Label("@chrome_linux_x86_64//:files")),
+        "_libraries": attr.label(default = Label("@chrome_libraries_linux_x86_64//:libraries")),
+        "_last_resort_font": attr.label(default = Label("@last_resort_font//file"), allow_single_file = True),
+        "_draw": _program("shots-draw", _DRAWING),
+    },
+    exec_groups = {_DRAWING: _ON_LINUX, _PREPARING: _ON_LINUX},
+)
+
+def shots_draw(name, platform, volume = None, **kwargs):
     """The pictures of the boards of a group of scenes at one scale, each with its element list and hash.
 
     A step first copies what the pictures depend on into a folder, so an edit
@@ -192,13 +241,19 @@ def shots_draw(name, **kwargs):
 
     Args:
       name: The target's name.
-      **kwargs: The attributes of the rule: `design_system`, `inputs`, `names`, `prepared`, `scale` and `volume`.
+      platform: The platform of the scenes' app (`mac`, `ios`, `android`,
+        `gpui` or `web`), which decides where the boards are drawn.
+      volume: The build volume, whose caches hold the Chrome that a drawing of
+        Mac or iPhone boards downloads. A drawing on Linux reads none of it.
+      **kwargs: The attributes of the rule: `design_system`, `inputs`, `names`, `prepared` and `scale`.
     """
-    _shots_draw(
-        name = name,
-        exec_properties = {_DRAWING + ".cpu_count": _DRAWING_CORES},
-        **kwargs
-    )
+    exec_properties = {_DRAWING + ".cpu_count": _DRAWING_CORES}
+    if platform in ["mac", "ios"]:
+        _shots_draw_on_mac(name = name, volume = volume, exec_properties = exec_properties, **kwargs)
+    elif platform in ["android", "gpui", "web"]:
+        _shots_draw_on_linux(name = name, exec_properties = exec_properties, **kwargs)
+    else:
+        fail("%s: no platform is named %r" % (name, platform))
 
 def _recheck_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")

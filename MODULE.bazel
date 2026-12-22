@@ -54,6 +54,43 @@ register_execution_platforms(
 # toolchain for Linux runs on a Mac, so every C step of a Linux target runs on
 # a box, and Xcode's stays the one toolchain for Apple targets.
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+# The Chrome that draws Android, GPUI and web boards on Linux, and the Debian
+# libraries it loads, which the drawing action takes as inputs (shots/rules.bzl).
+# The version is the one every board hash names (PINNED in
+# shots/src/render/chrome.rs): the drawing fails when the two differ.
+http_archive(
+    name = "chrome_linux_x86_64",
+    build_file_content = """exports_files(["chrome"], visibility = ["//visibility:public"])
+
+filegroup(
+    name = "files",
+    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "9223832977a13db3646201b1341c1f9cf08afa3ceae92540116d7b0c062364fb",
+    strip_prefix = "chrome-linux64",
+    url = "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip",
+)
+
+# The one font a drawing on Linux has beside the fonts its pages load: Unicode's
+# Last Resort font, which has a glyph for every character, each a placeholder.
+# Chrome draws its own window's text with it, which with no font at all stops
+# the browser from answering, and a character that no font of a page has draws
+# from it, which the drawing tells apart and fails on
+# (shots/src/render/own_fonts.rs).
+http_file(
+    name = "last_resort_font",
+    downloaded_file_path = "LastResortHE-Regular.ttf",
+    sha256 = "cb7c2262cb86a33e7bdfabd0a51746e738b0dd10924126c4530c414c5fc7e4b6",
+    url = "https://github.com/unicode-org/last-resort-font/releases/download/18.000/LastResortHE-Regular.ttf",
+)
+
+chrome_libraries = use_repo_rule("//shots:chrome_libraries.bzl", "chrome_libraries")
+
+chrome_libraries(name = "chrome_libraries_linux_x86_64")
 
 # Chromium's bullseye amd64 sysroot, which its server names by checksum.
 http_archive(
@@ -249,8 +286,6 @@ register_toolchains(
 # Every third-party crate, from Cargo.lock (the BUILD generator writes the
 # call).
 include("//bazel:crates.MODULE.bazel")
-
-http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 # coven's BUILD generator, which writes this workspace's Bazel files from its
 # Cargo manifests (//:format runs it).

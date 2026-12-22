@@ -19,6 +19,19 @@ for a root module: its toolchains and test-only dependencies are
 `shots-harness <platform> --into <folder>` writes the harness sources of a
 platform into a folder, which an app's tests compile.
 
+## Where boards are drawn
+
+Bazel draws Mac and iPhone boards on a Mac, since they draw text in Apple's
+fonts, and Android, GPUI and web boards on Linux on x86-64. It builds the
+design system and compares the pictures on Linux for every platform. So an app
+repo registers a Linux x86-64 execution platform, with a Rust and a Python
+toolchain that run there.
+
+On Linux a board draws with the fonts its page loads and no font of the
+machine. The design system loads a face for every character that its boards
+draw: a drawing fails, and names the text and the character, when none of the
+page's fonts has one.
+
 ## GPUI scenes
 
 A GPUI app supplies its own Rust harness. The checker reads the two crates

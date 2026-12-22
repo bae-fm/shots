@@ -319,6 +319,7 @@ pub(crate) async fn render_row(
             width: rendered.frame.width,
             height: rendered.frame.height,
         },
+        of: Some(described.result.node.backend_node_id),
         read: crate::render::Read {
             elements,
             unshot,

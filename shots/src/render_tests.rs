@@ -1,5 +1,6 @@
 use super::*;
 use crate::names::Apps;
+use crate::render::chrome::Pages;
 
 /// The components of the design system of these tests. `Pick` draws the
 /// component that its `kind` and its `size` name together, `Icons` reads each
@@ -48,6 +49,7 @@ async fn draw(content: &str, beside: &str, script: &str) -> Result<(Vec<u8>, Str
     };
     let names = ["mac.a.b", "mac.a.c"].map(|name| Name::parse(name, &Apps::default()).unwrap());
     let out = tempfile::tempdir().unwrap();
+    let folders = fixture::folders();
     let drawer = Drawer {
         tree: Tree {
             root: root.path(),
@@ -56,8 +58,10 @@ async fn draw(content: &str, beside: &str, script: &str) -> Result<(Vec<u8>, Str
         },
         settings: &Settings::default(),
         previews: &Previews::of(root.path()).unwrap(),
-        folders: &fixture::folders(),
-        pages: Pages::OfHost,
+        build: ChromeBuild::Downloaded {
+            folders: &folders,
+            pages: Pages::OfHost,
+        },
     };
     let sources = Sources::of(&design);
     let names = names.each_ref();

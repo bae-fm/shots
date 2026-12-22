@@ -349,9 +349,12 @@ fn draw(root: &Path, folders: &boards::Folders) -> Result<Drawn, String> {
         )
         .collect();
     // The components a page draws do not depend on the device scale.
-    let counted = render::chrome::Pages::OfHost;
+    let build = render::chrome::ChromeBuild::Downloaded {
+        folders,
+        pages: render::chrome::Pages::OfHost,
+    };
     let tree = context.tree(root);
-    let found = render::with_browser(tree, folders, counted, 1.0, async |server, chrome| {
+    let found = render::with_browser(tree, build, 1.0, async |server, chrome| {
         futures::stream::iter(
             pages
                 .iter()

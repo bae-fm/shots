@@ -19,6 +19,11 @@
 //!   group gives.
 //! - `draw` draws the boards of a prepared folder at one scale, each picture
 //!   with its element list and hash (verify.rs `Boards::Drawn` reads them).
+//!   On a Mac it draws in the Chrome it downloads into the build volume, and
+//!   its pages load the SF Mono files of Terminal.app. On Linux it draws in the
+//!   Chrome it is given, with no font of the machine, and fails a board that
+//!   draws a character from a font the page did not load
+//!   (render/own_fonts.rs).
 //!
 //! The program's version, which each board's hash names, is a hash of the
 //! program itself (`own_versions`).
@@ -26,7 +31,8 @@
 use crate::design::{self, DesignSystem, Frame};
 use crate::names::{Name, Previews};
 use crate::part::Sources;
-use crate::render::chrome::Pages;
+use crate::render::chrome::given::Given;
+use crate::render::chrome::{ChromeBuild, Pages};
 use crate::render::serve::Tree;
 use crate::render::{self, Drawer, Scales, runtime};
 use crate::settings::{self, Settings};
@@ -48,10 +54,9 @@ enum Step {
     DesignSystem {
         #[arg(long)]
         root: PathBuf,
-        /// The build volume, whose caches hold the scratch folders the
-        /// design system is built in.
+        /// The Python that runs the design system's build-bundle.py.
         #[arg(long)]
-        volume: PathBuf,
+        python: PathBuf,
         #[arg(long)]
         into: PathBuf,
     },
@@ -85,9 +90,20 @@ enum Step {
     Draw {
         #[arg(long)]
         root: PathBuf,
-        /// The build volume, whose caches hold the pinned Chrome.
-        #[arg(long)]
-        volume: PathBuf,
+        /// The build volume, whose caches hold the pinned Chrome that the
+        /// step downloads, on a Mac.
+        #[arg(long, required_unless_present = "chrome", conflicts_with = "chrome")]
+        volume: Option<PathBuf>,
+        /// The pinned Chrome to draw in, on Linux.
+        #[arg(long, requires_all = ["chrome_libraries", "last_resort_font"])]
+        chrome: Option<PathBuf>,
+        /// The folder of the libraries that --chrome loads.
+        #[arg(long, requires = "chrome")]
+        chrome_libraries: Option<PathBuf>,
+        /// The only font --chrome finds beside those its pages load, which a
+        /// character that no font of a page has draws from.
+        #[arg(long, requires = "chrome")]
+        last_resort_font: Option<PathBuf>,
         #[arg(long)]
         scale: f64,
         #[arg(long = "name")]
@@ -106,7 +122,7 @@ const DESIGN_SYSTEM: &str = ".design-system";
 pub fn main(args: &[String]) -> bool {
     let cli = Cli::parse_from(std::iter::once("shots-draw").chain(args.iter().map(String::as_str)));
     let done = match cli.step {
-        Step::DesignSystem { root, volume, into } => design_system(&root, &volume, &into),
+        Step::DesignSystem { root, python, into } => design_system(&root, &python, &into),
         Step::Prepare {
             root,
             design_system,
@@ -121,10 +137,24 @@ pub fn main(args: &[String]) -> bool {
         Step::Draw {
             root,
             volume,
+            chrome,
+            chrome_libraries,
+            last_resort_font,
             scale,
             names,
             into,
-        } => draw(&root, &volume, scale, &names, &into),
+        } => {
+            let browser = match (volume, chrome, chrome_libraries, last_resort_font) {
+                (Some(volume), None, None, None) => Browser::Downloaded { volume },
+                (None, Some(chrome), Some(libraries), Some(font)) => Browser::Given {
+                    chrome,
+                    libraries,
+                    font,
+                },
+                _ => unreachable!("clap takes --volume, or --chrome with what it needs"),
+            };
+            draw(&root, &browser, scale, &names, &into)
+        }
     };
     done.map(|()| true).unwrap_or_else(|message| {
         crate::log::note(message);
@@ -132,9 +162,21 @@ pub fn main(args: &[String]) -> bool {
     })
 }
 
-/// The folders of the build volume <volume> that the drawing uses: the
-/// checker's cache, as builds gives it (builds' shots_program.rs), and the SF
-/// Mono files of Terminal.app.
+/// The Chrome a `draw` draws in.
+enum Browser {
+    /// The one it downloads into the build volume, on a Mac.
+    Downloaded { volume: PathBuf },
+    /// The one it is given, on Linux.
+    Given {
+        chrome: PathBuf,
+        libraries: PathBuf,
+        font: PathBuf,
+    },
+}
+
+/// The folders of the build volume <volume> that a Mac's drawing and the
+/// checker use: the checker's cache, as builds gives it (builds'
+/// shots_program.rs), and the SF Mono files of Terminal.app.
 pub(crate) fn folders(volume: &Path) -> boards::Folders {
     boards::Folders {
         cache: volume.join("caches").join("builds-shots"),
@@ -143,8 +185,11 @@ pub(crate) fn folders(volume: &Path) -> boards::Folders {
     }
 }
 
-fn design_system(root: &Path, volume: &Path, into: &Path) -> Result<(), String> {
-    DesignSystem::of(root, &folders(volume))
+fn design_system(root: &Path, python: &Path, into: &Path) -> Result<(), String> {
+    let python = std::path::absolute(python)
+        .map_err(|e| format!("cannot find {}: {e}", python.display()))?;
+    let scratch = tempfile::tempdir().map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+    DesignSystem::without_fonts(root, scratch.path(), &python)
         .map_err(|e| e.to_string())?
         .write(into)
 }
@@ -283,15 +328,36 @@ fn prepare_group(repo: &Repo<'_>, Group { names, into }: &Group) -> Result<(), S
 
 fn draw(
     root: &Path,
-    volume: &Path,
+    browser: &Browser,
     scale: f64,
     names: &[String],
     into: &Path,
 ) -> Result<(), String> {
     let (settings, names) = parse_names(root, names)?;
-    let folders = folders(volume);
+    // What the build borrows lives as long as the drawing.
+    let (downloaded, given);
+    let (build, fonts) = match browser {
+        Browser::Downloaded { volume } => {
+            downloaded = folders(volume);
+            let build = ChromeBuild::Downloaded {
+                folders: &downloaded,
+                // The step is a Bazel action, which asks its worker for the
+                // cores of the page it draws (rules.bzl, `_DRAWING_CORES`).
+                pages: Pages::OfAction,
+            };
+            (build, downloaded.fonts.clone())
+        }
+        Browser::Given {
+            chrome,
+            libraries,
+            font,
+        } => {
+            given = Given::new(chrome, libraries, font)?;
+            (ChromeBuild::Given(&given), None)
+        }
+    };
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
-    let design = DesignSystem::read(&root.join(DESIGN_SYSTEM), folders.fonts.clone())?;
+    let design = DesignSystem::read(&root.join(DESIGN_SYSTEM), fonts)?;
     let previews = Previews::of(root)?;
     let scales: Scales = names.into_iter().map(|name| (name, scale)).collect();
     let versions = crate::own_versions()?;
@@ -312,10 +378,7 @@ fn draw(
         },
         settings: &settings,
         previews: &previews,
-        folders: &folders,
-        // The step is a Bazel action, which asks its worker for the cores of
-        // the page it draws (rules.bzl, `_DRAWING_CORES`).
-        pages: Pages::OfAction,
+        build,
     }
     .boards_into(&hashes, &scales, into)
 }

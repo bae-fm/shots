@@ -6,6 +6,7 @@ pub(crate) mod chrome;
 pub(crate) mod fixture;
 pub(crate) mod instances;
 pub(crate) mod live;
+pub(crate) mod own_fonts;
 pub(crate) mod pages;
 pub(crate) mod preview;
 pub(crate) mod read;
@@ -19,7 +20,8 @@ use crate::names::{self, Name, Previews};
 use crate::part::{Reached, Sources};
 use crate::settings::{Markers, Settings};
 use crate::shots::{ElementList, Size};
-use chrome::Pages;
+use chrome::ChromeBuild;
+use chromiumoxide::cdp::browser_protocol::dom::BackendNodeId;
 use serve::Tree;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -68,14 +70,11 @@ pub(crate) fn hashes(
     Ok(hashes)
 }
 
-/// Runs <work> on a runtime of its own with <tree> served and the pinned
-/// Chrome, kept in the program's cache folder, started with a device scale of
-/// <scale> pixels per point. <pages> says what counts its pages: the host's
-/// slots are in the build volume <folders> name.
+/// Runs <work> on a runtime of its own with <tree> served and <build> of the
+/// pinned Chrome started with a device scale of <scale> pixels per point.
 pub(crate) fn with_browser<T>(
     tree: Tree<'_>,
-    folders: &boards::Folders,
-    pages: Pages,
+    build: ChromeBuild<'_>,
     scale: f64,
     work: impl AsyncFnOnce(&serve::Server, &chrome::Chrome) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -85,11 +84,9 @@ pub(crate) fn with_browser<T>(
         .map_err(|e| e.to_string())?
         .block_on(async {
             serve::with_server(tree, async |server| {
-                chrome::with_chrome(folders, pages, scale, async |chrome| {
-                    work(server, chrome).await
-                })
-                .await
-                .map_err(|e| e.to_string())?
+                chrome::with_build(build, scale, async |chrome| work(server, chrome).await)
+                    .await
+                    .map_err(|e| e.to_string())?
             })
             .await
             .map_err(|e| e.to_string())?
@@ -97,20 +94,17 @@ pub(crate) fn with_browser<T>(
 }
 
 /// What draws a board: the design tree it is served from, the repo's settings
-/// and previews, the folders of the browser that draws it, and what counts
-/// the browser's pages.
+/// and previews, and the build of Chrome that draws it.
 pub(crate) struct Drawer<'a> {
     pub(crate) tree: Tree<'a>,
     pub(crate) settings: &'a Settings,
     pub(crate) previews: &'a Previews,
-    pub(crate) folders: &'a boards::Folders,
-    pub(crate) pages: Pages,
+    pub(crate) build: ChromeBuild<'a>,
 }
 
 impl Drawer<'_> {
     /// Renders the board of each of <names> into <out> as `<name>.png` and
-    /// `<name>.json`, in the Chrome kept in the program's cache folder;
-    /// starts no browser when there is nothing to render. A browser has one
+    /// `<name>.json`; starts no browser when there is nothing to render. A browser has one
     /// device scale, so each scale among <scales> gets a browser of its own,
     /// one after the other. The boards of one browser load the part of the
     /// design system that they draw with (part.rs), and a board that computes a
@@ -136,13 +130,9 @@ impl Drawer<'_> {
                 design: &loaded,
                 ..self.tree
             };
-            with_browser(
-                tree,
-                self.folders,
-                self.pages,
-                *scale,
-                async |server, chrome| self.draw_with(&sources, drawn, out, server, chrome).await,
-            )?;
+            with_browser(tree, self.build, *scale, async |server, chrome| {
+                self.draw_with(&sources, drawn, out, server, chrome).await
+            })?;
         }
         Ok(())
     }
@@ -193,6 +183,14 @@ impl Drawer<'_> {
                             )
                             .await
                         }
+                    };
+                    // The pictures of a build with no font of the machine draw
+                    // their text with the page's own fonts alone.
+                    let drawn = match (drawn, self.build) {
+                        (Ok(drawn), ChromeBuild::Given(_)) => {
+                            own_fonts::check(page, drawn.of).await.map(|()| drawn)
+                        }
+                        (drawn, _) => drawn,
                     };
                     let recorded = page.evaluate(Reached::recorded()).await;
                     let checked = recorded
@@ -268,6 +266,10 @@ pub(crate) fn hash_file(name: &Name) -> String {
 pub(crate) struct Drawn {
     pub(crate) png: Vec<u8>,
     pub(crate) size: Size,
+    /// The element of the page the picture is of; none for a picture of the
+    /// whole page. A component's preview page also has what its other rows
+    /// and their names draw, which the picture leaves out.
+    pub(crate) of: Option<BackendNodeId>,
     pub(crate) read: Read,
 }
 
@@ -290,6 +292,7 @@ async fn draw_screen(
             width: rendered.frame.width,
             height: rendered.frame.height,
         },
+        of: None,
         read,
     })
 }

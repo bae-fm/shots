@@ -77,10 +77,7 @@ impl DesignSystem {
     /// scratch folder in the cache of <folders>, with rules for the SF Mono
     /// files in its fonts folder; nothing is written into the repo.
     pub(crate) fn of(root: &Path, folders: &boards::Folders) -> Result<Self, DesignError> {
-        let canvas = root.join(boards::CANVAS);
-        let index: serde_json::Value = serde_json::from_slice(&read(&canvas)?)
-            .map_err(|e| DesignError::BadCanvas(canvas, e.to_string()))?;
-        let namespace = boards::design_namespace(&index)?;
+        let namespace = Self::namespace_of(root)?;
         let [tokens_css, bundle_css, bundle_js] = Source::Dir(root).board_design_system(folders)?;
         Ok(Self {
             namespace,
@@ -89,6 +86,34 @@ impl DesignSystem {
             bundle_js,
             fonts: folders.fonts.clone(),
         })
+    }
+
+    /// The design system of the repo at <root> with no rules for the SF Mono
+    /// files, its bundles built by the Python at <python> in a scratch folder
+    /// in <cache>. `read` adds the rules of the machine that draws with it.
+    pub(crate) fn without_fonts(
+        root: &Path,
+        cache: &Path,
+        python: &Path,
+    ) -> Result<Self, DesignError> {
+        let namespace = Self::namespace_of(root)?;
+        let [css, bundle_css, bundle_js] = Source::Dir(root).design_system_by(python, cache)?;
+        Ok(Self {
+            namespace,
+            tokens_css: format!("{css}\n"),
+            bundle_css,
+            bundle_js,
+            fonts: None,
+        })
+    }
+
+    /// The folder that the boards of the repo at <root> load their design
+    /// system from, which canvas.json names.
+    fn namespace_of(root: &Path) -> Result<String, DesignError> {
+        let canvas = root.join(boards::CANVAS);
+        let index: serde_json::Value = serde_json::from_slice(&read(&canvas)?)
+            .map_err(|e| DesignError::BadCanvas(canvas, e.to_string()))?;
+        Ok(boards::design_namespace(&index)?)
     }
 
     /// Writes the namespace and the built files into the folder <into>, which
@@ -110,17 +135,22 @@ impl DesignSystem {
         Ok(())
     }
 
-    /// The design system that `write` wrote into <from>, whose tokens have
-    /// rules for the SF Mono files in <fonts>.
+    /// The design system that `write` wrote into <from>, with rules for the SF
+    /// Mono files in <fonts> added to its tokens; without <fonts>, as it was
+    /// written.
     pub(crate) fn read(from: &Path, fonts: Option<PathBuf>) -> Result<Self, String> {
         let text = |file: &str| {
             let path = from.join(file);
             std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read {}: {e}", path.display()))
         };
+        let mut tokens_css = text(TOKENS_FILE)?;
+        if let Some(fonts) = &fonts {
+            tokens_css.push_str(&boards::fonts::font_face_css(fonts).map_err(|e| e.text())?);
+        }
         Ok(Self {
             namespace: text(NAMESPACE_FILE)?,
-            tokens_css: text(TOKENS_FILE)?,
+            tokens_css,
             bundle_css: text(BUNDLE_CSS_FILE)?,
             bundle_js: text(BUNDLE_JS_FILE)?,
             fonts,
