@@ -79,6 +79,9 @@ enum ShotError: Error, CustomStringConvertible {
     /// The scene never reached the state its shot is taken in; `waitingFor`
     /// is the wait that ran out.
     case sceneNeverSettled(String, waitingFor: String)
+    /// An overlay scroll bar that shows in the scene has no layer, so the
+    /// capture cannot tell whether it faded.
+    case scrollBarWithoutLayer(String)
     case noContentView(String)
     case noFrameView(String)
     case windowTooLarge(
@@ -170,6 +173,9 @@ enum ShotError: Error, CustomStringConvertible {
                 + "time ran out (\(HangGuard.duration) for a wait, "
                 + "\(HangGuard.sceneDuration) for all of them), so no shot "
                 + "was taken"
+        case .scrollBarWithoutLayer(let id):
+            "an overlay scroll bar of scene \(id) has no layer, so the capture "
+                + "cannot tell whether it faded"
         case .noContentView(let id):
             "scene \(id)'s window has no content view"
         case .noFrameView(let id):

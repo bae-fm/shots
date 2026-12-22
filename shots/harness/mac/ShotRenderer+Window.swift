@@ -540,8 +540,16 @@ extension ShotRenderer {
         requiring placement: Wait.Requirement,
         by end: ContinuousClock.Instant
     ) async throws {
-        let layers = windows.flatMap(\.overlayScrollBarLayers)
-        // AppKit sets the layers' own opacity at each step of the fade.
+        let layers = try windows.flatMap(\.overlayScrollBars)
+            .flatMap { bar in
+                guard let layer = bar.layer else {
+                    throw ShotError.scrollBarWithoutLayer(scene.id)
+                }
+                return layer.sublayers ?? []
+            }
+        // The layers draw each bar's knob and the knob's track, and AppKit sets
+        // their own opacity at each step of the fade. The scroll bar's view
+        // stays opaque.
         let changes = layers.map { layer in
             Wait.Notice { fire in
                 let observations = [
@@ -992,15 +1000,12 @@ extension NSWindow {
         return glass.isEmpty ? [self] : glass
     }
 
-    /// The layers that draw the window's overlay scroll bars: each one's knob
-    /// and the knob's track, which take the opacity that AppKit fades. The
-    /// scroller view itself stays opaque.
-    fileprivate var overlayScrollBarLayers: [CALayer] {
+    /// The window's scroll bars of the overlay style that are not hidden.
+    fileprivate var overlayScrollBars: [NSScroller] {
         views(of: NSScroller.self)
             .filter {
                 $0.scrollerStyle == .overlay && !$0.isHiddenOrHasHiddenAncestor
             }
-            .flatMap { $0.layer?.sublayers ?? [] }
     }
 
     /// SwiftUI's window for a sheet it presents.
