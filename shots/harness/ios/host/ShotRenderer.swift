@@ -112,6 +112,7 @@ enum ShotRenderer {
                 scene,
                 in: look,
                 boardSizes: boardSizes,
+                keyboard: keyboard,
                 on: windowScene,
                 keeping: shown
             )
@@ -147,7 +148,7 @@ enum ShotRenderer {
             }
             mark(ShotLaunch.ready(scene.id), 0)
             for touch in touches.indices.map({ $0 + 1 }) {
-                try await settleAfterTouch(settled)
+                try await settleAfterTouch(settled, keyboard: keyboard)
                 if touch == touches.count {
                     try picture(of: settled, as: scene.id, into: out)
                 }
@@ -218,7 +219,10 @@ enum ShotRenderer {
     /// that opens a menu or a sheet adds views to the window, and one that
     /// shows more of a SwiftUI view adds elements that VoiceOver reaches,
     /// which are no views.
-    private static func settleAfterTouch(_ shown: Shown) async throws {
+    private static func settleAfterTouch(
+        _ shown: Shown,
+        keyboard: ShotKeyboard
+    ) async throws {
         func shownFrames() throws -> [CGRect] {
             frames(below: shown.window)
                 + (try ShotVoiceOver.frames(in: shown.window))
@@ -230,6 +234,7 @@ enum ShotRenderer {
         try await settle(
             shown.window,
             host: shown.host,
+            keyboard: keyboard,
             until: shown.stage.isReady,
             drawn: shown.stage.isDrawn
         )
@@ -245,6 +250,7 @@ enum ShotRenderer {
         _ scene: ShotScene,
         in look: any ShotLook,
         boardSizes: ShotBoardSizes,
+        keyboard: ShotKeyboard,
         on windowScene: UIWindowScene,
         keeping shown: ShotWindows
     ) async throws -> Shown {
@@ -298,6 +304,7 @@ enum ShotRenderer {
         try await settle(
             window,
             host: hosting.view,
+            keyboard: keyboard,
             until: stage.isReady,
             drawn: stage.isDrawn
         )
@@ -310,8 +317,9 @@ enum ShotRenderer {
         )
     }
 
-    /// Wait until the scene says what it shows has arrived, then until no
-    /// frame in `window` moves across an idle of the main run loop, and
+    /// Wait until the scene says what it shows has arrived, then until the
+    /// keyboard a focused field brings up is up at its full height, then until
+    /// no frame in `window` moves across an idle of the main run loop, and
     /// again if coming to rest asked for more. The window holds what the
     /// view presents over itself, such as an alert or a sheet. The awaits
     /// are what let the scene's main-actor work run; blocking the main
@@ -326,18 +334,20 @@ enum ShotRenderer {
     private static func settle(
         _ window: UIWindow,
         host: UIView,
+        keyboard: ShotKeyboard,
         until isReady: @MainActor () -> Bool,
         drawn isDrawn: @MainActor (UIView) -> Bool
     ) async throws {
         while true {
             try await Wait.until { isReady() }
             try await Wait.untilLaidOut(host) { isDrawn(host) }
+            try await keyboard.settled(over: window)
             try await Wait.untilSteady {
                 window.layoutIfNeeded()
                 ShotCaret.hide(below: window)
                 return frames(below: window)
             }
-            if isReady(), isDrawn(host) {
+            if isReady(), isDrawn(host), try keyboard.isSettled(over: window) {
                 return
             }
         }

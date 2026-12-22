@@ -37,7 +37,7 @@ enum ShotMark {
 
     /// The mark's view, whose accessibility label is read when XCUITest
     /// asks for it, so that it says what is true at the snapshot the UI
-    /// test takes, after a keyboard that showed later moved the scene.
+    /// test takes.
     private final class Mark: UIView {
         private let label: @MainActor () -> String
 

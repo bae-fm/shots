@@ -10,6 +10,15 @@ enum ShotError: Error, CustomStringConvertible {
     case unreadablePart(count: String, index: String)
     case noBoardSize(String)
     case unreadableBoardSize(String)
+    /// A field of a scene held the focus and the system keyboard did not show.
+    case noKeyboard
+    /// The keyboard showed, and the keyboard process did not answer UIKit's
+    /// request for what the bar over the keys offers, so the keyboard's height
+    /// is not yet known.
+    case keyboardUnanswered
+    /// UIKit no longer keeps what the host reads to tell the keyboard's height
+    /// is known.
+    case unreadableKeyboard(String)
     /// A component scene's board is wider or taller than the screen.
     case offScreen(String, CGSize, CGSize)
     /// The shots host app showed no mark for what the UI test waited on.
@@ -60,6 +69,16 @@ enum ShotError: Error, CustomStringConvertible {
                 + "no part of the capture"
         case .unreadableBoardSize(let entry):
             "the board sizes hold the unreadable entry \(entry)"
+        case .noKeyboard:
+            "a field holds the focus and the system keyboard did not come up "
+                + "within \(HangGuard.duration)"
+        case .keyboardUnanswered:
+            "the keyboard came up and did not reach its full height within "
+                + "\(HangGuard.duration): the keyboard process gave no answer "
+                + "for the bar over the keys"
+        case .unreadableKeyboard(let name):
+            "UIKit has no \(name) any more, which the harness reads to tell "
+                + "the keyboard is at its full height"
         case .noBoardSize(let id):
             "the boards' sizes list none for component scene \(id)"
         case .offScreen(let id, let size, let screen):
@@ -67,7 +86,7 @@ enum ShotError: Error, CustomStringConvertible {
                 + "wider or taller than the screen's \(points(screen))"
         case .noMark(let what):
             "the shots host app showed no mark for \(what) within "
-                + "\(HangGuard.duration)"
+                + "\(HangGuard.markDuration)"
         case .restarted(let scene):
             "the shots' UI test process ended while it shot "
                 + (scene.map { "scene \($0)" } ?? "no scene yet")

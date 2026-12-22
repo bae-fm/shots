@@ -237,7 +237,7 @@ enum ShotRunner {
                 for: [
                     XCTNSPredicateExpectation(predicate: answered, object: nil)
                 ],
-                timeout: HangGuard.seconds
+                timeout: HangGuard.markSeconds
             )
         guard mark.exists else {
             if host.state == .notRunning { throw ShotError.hostEnded(what) }
