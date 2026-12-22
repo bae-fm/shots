@@ -89,7 +89,7 @@ enum ShotImage {
     }
 
     /// Why `cutOut` refuses a pair of pictures.
-    enum Refusal: Error, Equatable, CustomStringConvertible {
+    enum Refusal: Error, CustomStringConvertible {
         /// The pictures differ away from the window's rounded corners, by
         /// this much there.
         case showsThrough(Difference)
