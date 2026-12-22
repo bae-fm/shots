@@ -255,15 +255,9 @@ impl Measure {
     fn of(own: Bounds, other: Bounds) -> Self {
         let (x, neighbours_x) = measured_spans((own.x, own.width), (other.x, other.width));
         let (y, neighbours_y) = measured_spans((own.y, own.height), (other.y, other.height));
-        let bounds = |(x, width): Span, (y, height): Span| Bounds {
-            x,
-            y,
-            width,
-            height,
-        };
         Self {
-            area: bounds(x, y),
-            neighbours: bounds(neighbours_x, neighbours_y),
+            area: Bounds::spanning(x, y),
+            neighbours: Bounds::spanning(neighbours_x, neighbours_y),
         }
     }
 

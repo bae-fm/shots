@@ -604,13 +604,10 @@ pub(crate) fn edges(first: &Ink, second: &Ink) -> (Bounds, Bounds) {
     // second's.
     let across = axis(|at| at.x, |at| at.width);
     let down = axis(|at| at.y, |at| at.height);
-    let bounds = |(x, width): (f64, f64), (y, height): (f64, f64)| Bounds {
-        x,
-        y,
-        width,
-        height,
-    };
-    (bounds(across.0, down.0), bounds(across.1, down.1))
+    (
+        Bounds::spanning(across.0, down.0),
+        Bounds::spanning(across.1, down.1),
+    )
 }
 
 #[cfg(test)]

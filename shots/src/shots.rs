@@ -264,6 +264,17 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
+    /// The box that <across>, its left edge and width, and <down>, its top
+    /// edge and height, give.
+    pub(crate) fn spanning((x, width): (f64, f64), (y, height): (f64, f64)) -> Bounds {
+        Bounds {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// Whether the point (<x>, <y>) is in the box, which holds its left and
     /// top edges and not its right and bottom ones.
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
