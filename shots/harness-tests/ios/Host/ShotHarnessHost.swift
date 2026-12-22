@@ -16,11 +16,6 @@ enum ShotHarnessHost {
         ShotScene(id: "ios.harness.glyphs") { ShotStage(Glyphs()) },
         ShotScene(id: "ios.harness.keyboard") { ShotStage(Typing()) },
         ShotScene(id: "ios.harness.caret") { ShotStage(Caret()) },
-        ShotScene(id: "ios.harness.secret") { SecretAtFoot.stage() },
-        ShotScene(id: "ios.harness-late.secret") {
-            try LateKeyboardAnswer.holdNext(for: .seconds(3))
-            return SecretAtFoot.stage()
-        },
         ShotScene(id: "ios.harness.own-input") { ShotStage(OwnInput()) },
         ShotScene(id: "ios.harness-focus.late-caret") {
             ShotStage(
@@ -172,84 +167,6 @@ struct Caret: View {
             .frame(width: 200, height: 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { focused = true }
-    }
-}
-
-/// A secure field at the foot of the screen that holds the focus, which the
-/// keyboard pushes up. Its keyboard shows without the bar over its keys, and
-/// grows by the bar once the keyboard process answers UIKit's request for what
-/// the bar offers.
-struct SecretAtFoot: View {
-    @FocusState
-    private var focused: Bool
-
-    /// SwiftUI gives the field the focus after it appears, so the scene waits
-    /// for it.
-    static func stage() -> ShotStage {
-        ShotStage(SecretAtFoot(), isDrawn: { holdsFocus($0) })
-    }
-
-    private static func holdsFocus(_ view: UIView) -> Bool {
-        view.isFirstResponder || view.subviews.contains(where: holdsFocus)
-    }
-
-    var body: some View {
-        VStack {
-            Spacer()
-            SecureField("Password", text: .constant(""))
-                .focused($focused)
-        }
-        .padding()
-        .onAppear { focused = true }
-    }
-}
-
-/// Holds back one answer of the keyboard process, as a loaded Mac delays it:
-/// UIKit gets it after a delay, and until then the keyboard stays without the
-/// bar over its keys.
-@MainActor
-enum LateKeyboardAnswer {
-    private typealias Push =
-        @convention(c) (AnyObject, Selector, AnyObject?, AnyObject?) -> Void
-    private typealias Held =
-        @convention(block) (AnyObject, AnyObject?, AnyObject?) -> Void
-
-    private static var delay: Duration?
-    private static var installed = false
-
-    static func holdNext(for delay: Duration) throws {
-        self.delay = delay
-        guard !installed else { return }
-        let selector = NSSelectorFromString("pushAutocorrections:requestToken:")
-        let manager: AnyClass? = NSClassFromString("_UIKeyboardStateManager")
-        guard let method = class_getInstanceMethod(manager, selector) else {
-            throw NoAnswerToHold()
-        }
-        let push = unsafeBitCast(
-            method_getImplementation(method),
-            to: Push.self
-        )
-        let held: Held = { keyboard, corrections, token in
-            MainActor.assumeIsolated {
-                guard let delay = Self.delay else {
-                    push(keyboard, selector, corrections, token)
-                    return
-                }
-                Self.delay = nil
-                Task {
-                    try await Task.sleep(for: delay)
-                    push(keyboard, selector, corrections, token)
-                }
-            }
-        }
-        method_setImplementation(method, imp_implementationWithBlock(held))
-        installed = true
-    }
-
-    struct NoAnswerToHold: Error, CustomStringConvertible {
-        var description: String {
-            "UIKit has no pushAutocorrections:requestToken: to hold back"
-        }
     }
 }
 

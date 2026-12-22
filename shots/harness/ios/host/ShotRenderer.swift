@@ -32,8 +32,11 @@ enum ShotRenderer {
         // the screen draws, partway through an animation or not.
         UIView.setAnimationsEnabled(false)
         ShotNext.listen()
-        let keyboard = ShotKeyboard()
         let center = NotificationCenter.default
+        let keyboard = ShotKeyboard(
+            center: center,
+            awaitsKeyboardProcess: ShotKeyboard.uikitAwaitsKeyboardProcess
+        )
         let editing = ShotCaret.watchEditing(in: windowScene, from: center)
         defer {
             for observer in editing { center.removeObserver(observer) }
@@ -331,7 +334,7 @@ enum ShotRenderer {
     /// names in `isReady` what they bring, such as a store's list. What a
     /// view builds from a read it makes itself, which no store publishes, is
     /// named in `isDrawn`, read from the laid-out tree of `host`.
-    private static func settle(
+    static func settle(
         _ window: UIWindow,
         host: UIView,
         keyboard: ShotKeyboard,

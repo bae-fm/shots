@@ -13,11 +13,22 @@ final class ShotKeyboard {
     /// has hidden, and it is off the screen by the next scene's shot.
     private(set) var isUp = false
 
+    /// Whether UIKit still waits for the keyboard process's answer about the
+    /// bar over the keys.
+    @ObservationIgnored
+    private let awaitsKeyboardProcess: @MainActor () throws -> Bool
+
     @ObservationIgnored
     private var observers: [any NSObjectProtocol] = []
 
-    init() {
-        let center = NotificationCenter.default
+    /// The host gives UIKit's own `center` and `uikitAwaitsKeyboardProcess`;
+    /// a test gives its own, and so decides when the keyboard shows and when
+    /// the keyboard process answers.
+    init(
+        center: NotificationCenter,
+        awaitsKeyboardProcess: @escaping @MainActor () throws -> Bool
+    ) {
+        self.awaitsKeyboardProcess = awaitsKeyboardProcess
         let watch = { (name: Notification.Name, up: Bool) in
             center.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
@@ -52,7 +63,7 @@ final class ShotKeyboard {
     /// up at its full height.
     func isSettled(over window: UIWindow) throws -> Bool {
         guard Self.bringsUpKeyboard(window) else { return true }
-        return try isUp && !Self.awaitsKeyboardProcess()
+        return try isUp && !awaitsKeyboardProcess()
     }
 
     /// Whether `view` or a view below it holds the focus and takes its input
@@ -72,7 +83,7 @@ final class ShotKeyboard {
     /// once the answer comes, which moves what is laid out above the keyboard.
     /// UIKit posts nothing that tells an answer is still to come, so this reads
     /// the request UIKit keeps while it waits.
-    private static func awaitsKeyboardProcess() throws -> Bool {
+    static func uikitAwaitsKeyboardProcess() throws -> Bool {
         let type = NSClassFromString("UIKeyboardImpl") as? NSObject.Type
         let active = NSSelectorFromString("activeInstance")
         guard let type, type.responds(to: active),

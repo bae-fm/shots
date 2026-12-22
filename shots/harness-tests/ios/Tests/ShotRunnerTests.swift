@@ -434,23 +434,6 @@ final class ShotRunnerTests: XCTestCase {
         )
     }
 
-    /// A secure field's keyboard grows once the keyboard process answers,
-    /// which pushes the field up: a scene whose answer comes late is shot as
-    /// one whose answer comes at once.
-    func testAKeyboardThatGrowsLateIsShotAtItsFullHeight() throws {
-        try capture("=ios.harness.secret:=ios.harness-late.secret")
-        let field = { (scene: String) in
-            try XCTUnwrap(
-                self.list(scene).elements.first { $0.role == "field" }
-            )
-            .bounds.rect
-        }
-        XCTAssertEqual(
-            try field("ios.harness-late.secret"),
-            try field("ios.harness.secret")
-        )
-    }
-
     func testAFieldWithAnInputViewOfItsOwnIsShotWithNoKeyboard() throws {
         try capture("=ios.harness.own-input")
         XCTAssertEqual(try written(), ["ios.harness.own-input"])
