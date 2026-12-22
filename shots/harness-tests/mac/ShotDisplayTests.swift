@@ -970,11 +970,17 @@ struct ShotDisplayTests {
         catch ShotError.backdropCovered {}
     }
 
-    /// A window that moves and comes back while its pictures are taken makes
-    /// them differ. The move is why, so the renderer places the window again;
-    /// with no move, the scene changed.
-    @Test
-    func picturesThatDifferRestageAWindowThatMoved() async throws {
+    /// A window that moves and comes back while its pictures are taken can
+    /// make them differ, or cover the point where the capture reads its
+    /// backdrop. The move is why, so the renderer places the window again;
+    /// with no move, the failure is the scene's own.
+    @Test(arguments: [
+        ShotError.changedDuringCapture("a window that moves and comes back"),
+        ShotError.backdropCovered("a window that moves and comes back", .zero),
+    ])
+    func aFailureAMoveCausesRestagesTheWindow(
+        failure: ShotError
+    ) async throws {
         let display = try ShotDisplay.leased()
         let scene = ShotScene(
             id: "a window that moves and comes back",
@@ -992,13 +998,12 @@ struct ShotDisplayTests {
         defer { window.close() }
         try ShotRenderer.place(window, on: display, scene: scene)
         window.orderFront(nil)
-        let differ = ShotError.changedDuringCapture(scene.id)
         await #expect(throws: ShotError.self) {
             try await ShotRenderer.captureWhilePlaced(
                 window,
                 on: display,
                 scene: scene
-            ) { _ in throw differ }
+            ) { _ in throw failure }
         }
         let origin = window.frame.origin
         await #expect(throws: WindowCapturePlacementChanged.self) {
@@ -1009,7 +1014,7 @@ struct ShotDisplayTests {
             ) { _ in
                 window.setFrameOrigin(NSPoint(x: origin.x + 20, y: origin.y))
                 window.setFrameOrigin(origin)
-                throw differ
+                throw failure
             }
         }
     }

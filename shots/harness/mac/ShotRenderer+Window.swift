@@ -684,12 +684,12 @@ extension ShotRenderer {
             )
         }
         catch {
-            // A move can leave the server without the window or its frame, or
-            // make the two pictures differ. Other failures stand even if the
-            // window moved.
+            // A move can leave the server without the window or its frame,
+            // put the window over the backdrop's probe, or make the two
+            // pictures differ. Other failures stand even if the window moved.
             switch error {
             case is WindowNotDrawn, ShotError.windowNotListed,
-                ShotError.changedDuringCapture:
+                ShotError.backdropCovered, ShotError.changedDuringCapture:
                 result = .failure(error)
             default:
                 throw error
