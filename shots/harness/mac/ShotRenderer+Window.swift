@@ -384,7 +384,7 @@ extension ShotRenderer {
     }
 
     /// `window`, the panels over it and the sheets hung from each: the
-    /// windows the key and main appearances move between.
+    /// windows of a scene, which the key and main appearances move between.
     private static func drawnInUse(
         _ window: NSWindow,
         dressing: any ShotDressing
@@ -554,13 +554,13 @@ extension ShotRenderer {
         by deadline: ContinuousClock.Instant
     ) async throws -> Data {
         try placement.check()
-        let parents = [window] + panels
-        let shown = [window] + parents.flatMap(\.hungSheets) + panels
+        let shown = drawnInUse(window, dressing: dressing)
         // What the window server draws the scene through, bottom to top: the
         // window, its sheets, and then each panel with its sheets.
-        let layers = parents.flatMap { parent in
-            [[parent]] + parent.hungSheets.map(\.drawnWindows)
-        }
+        let layers = ([window] + panels)
+            .flatMap { parent in
+                [[parent]] + parent.hungSheets.map(\.drawnWindows)
+            }
         let drawn = layers.flatMap { $0 }
         let end = HangGuard.end(by: deadline)
         func id(_ window: NSWindow) -> CGWindowID {
