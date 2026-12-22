@@ -36,10 +36,13 @@ protocol ShotDressing {
 }
 
 /// A panel the app puts over a scene's window. The shot's pixels take it in,
-/// and its top one holds the keyboard.
+/// and the top one that takes the keyboard holds it.
 struct ShotOverlay {
     let panel: NSPanel
     let reading: Reading
+    /// Whether the app makes the panel key as it shows it. A menu that opens
+    /// over a key window leaves the keyboard with that window.
+    var takesKeyboard = true
 
     /// Where the element list reads the panel's elements.
     enum Reading {

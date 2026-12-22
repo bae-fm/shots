@@ -371,13 +371,15 @@ extension ShotRenderer {
     /// The window that draws as key while `window` is shown in use. An alert
     /// over the window draws as key, and the window as main under it: the
     /// buttons of an alert whose panel does not draw as key draw as
-    /// inactive. A panel with a sheet hands the key to its sheet, and a sheet
-    /// with a sheet to that one.
+    /// inactive. A panel that takes no keyboard, such as a menu's, leaves the
+    /// key with the window under it. A panel with a sheet hands the key to
+    /// its sheet, and a sheet with a sheet to that one.
     private static func keyHolder(
         of window: NSWindow,
         dressing: any ShotDressing
     ) -> NSWindow {
-        let top = dressing.overlays.last?.panel ?? window
+        let top =
+            dressing.overlays.last(where: \.takesKeyboard)?.panel ?? window
         return top.hungSheets.last ?? top
     }
 

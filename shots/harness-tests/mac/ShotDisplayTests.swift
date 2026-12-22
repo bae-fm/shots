@@ -279,6 +279,90 @@ private struct CoverDressing: ShotDressing {
     func undress() { cover.takeDown() }
 }
 
+/// A menu's panel over a sheet, which takes no keyboard.
+@MainActor
+private final class MenuOverSheet {
+    private(set) var panel: NSPanel?
+
+    /// Hangs the menu from `sheet` without making it key.
+    func show(over sheet: NSWindow) {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 60),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.contentView = NSHostingView(rootView: Text("Menu words"))
+        panel.setFrameOrigin(sheet.frame.origin)
+        sheet.addChildWindow(panel, ordered: .above)
+        panel.orderFront(nil)
+        self.panel = panel
+    }
+
+    func takeDown() {
+        guard let panel else { return }
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        panel.close()
+        self.panel = nil
+    }
+}
+
+/// A look whose one overlay is a menu over a sheet.
+private struct MenuOverSheetLook: ShotLook {
+    let menu: MenuOverSheet
+
+    func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
+        MenuOverSheetDressing(rootView: view, menu: menu)
+    }
+}
+
+private struct MenuOverSheetDressing: ShotDressing {
+    let rootView: AnyView
+    let menu: MenuOverSheet
+
+    var overlays: [ShotOverlay] {
+        menu.panel.map {
+            [ShotOverlay(panel: $0, reading: .last, takesKeyboard: false)]
+        } ?? []
+    }
+
+    func dress(_ window: NSWindow) {}
+
+    func undress() { menu.takeDown() }
+}
+
+/// Whether a sheet's window drew as the key window the last time the view
+/// drew in it.
+@MainActor
+private final class DrawnKey {
+    var last: Bool?
+}
+
+/// A view that records in `drawn` how its window looks each time it draws.
+private struct KeyRecordingView: NSViewRepresentable {
+    let drawn: DrawnKey
+
+    final class Recorder: NSView {
+        var drawn: DrawnKey?
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let window else { return }
+            drawn?.last = KeyAppearance.shows(.key, window)
+        }
+    }
+
+    func makeNSView(context: Context) -> Recorder {
+        let view = Recorder()
+        view.drawn = drawn
+        return view
+    }
+
+    func updateNSView(_ view: Recorder, context: Context) {}
+}
+
 /// Whether the event a test posts after others has reached the app, which
 /// handles the events it is posted in order.
 @MainActor
@@ -675,6 +759,38 @@ struct ShotDisplayTests {
         #expect(
             capture.elements.elements.contains { $0.label == "Alert words" }
         )
+    }
+
+    @Test
+    func aSheetUnderAMenuThatTakesNoKeyboardIsShotKey() async throws {
+        let display = try ShotDisplay.leased()
+        let menu = MenuOverSheet()
+        let drawn = DrawnKey()
+        let scene = ShotScene(
+            id: "a menu over a sheet",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear.sheet(isPresented: .constant(true)) {
+                    KeyRecordingView(drawn: drawn)
+                        .frame(width: 300, height: 120)
+                },
+                isDrawn: { host in
+                    guard let sheet = host.window?.attachedSheet else {
+                        return false
+                    }
+                    if menu.panel == nil { menu.show(over: sheet) }
+                    return true
+                }
+            )
+        }
+        _ = try await render(
+            scene,
+            in: MenuOverSheetLook(menu: menu),
+            on: display
+        )
+        #expect(drawn.last == true)
     }
 
     /// A scene's own code can activate the app outside a turn, which brings
