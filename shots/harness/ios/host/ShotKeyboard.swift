@@ -13,22 +13,22 @@ final class ShotKeyboard {
     /// has hidden, and it is off the screen by the next scene's shot.
     private(set) var isUp = false
 
-    /// Whether UIKit still waits for the keyboard process's answer about the
-    /// bar over the keys.
+    /// Whether the keyboard will still grow by the bar over the keys, which
+    /// waits for AutoFill's offer.
     @ObservationIgnored
-    private let awaitsKeyboardProcess: @MainActor () throws -> Bool
+    private let awaitsAutoFill: @MainActor () throws -> Bool
 
     @ObservationIgnored
     private var observers: [any NSObjectProtocol] = []
 
-    /// The host gives UIKit's own `center` and `uikitAwaitsKeyboardProcess`;
+    /// The host gives UIKit's own `center` and `uikitAwaitsAutoFill`;
     /// a test gives its own, and so decides when the keyboard shows and when
-    /// the keyboard process answers.
+    /// AutoFill makes its offer.
     init(
         center: NotificationCenter,
-        awaitsKeyboardProcess: @escaping @MainActor () throws -> Bool
+        awaitsAutoFill: @escaping @MainActor () throws -> Bool
     ) {
-        self.awaitsKeyboardProcess = awaitsKeyboardProcess
+        self.awaitsAutoFill = awaitsAutoFill
         let watch = { (name: Notification.Name, up: Bool) in
             center.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
@@ -55,7 +55,7 @@ final class ShotKeyboard {
             }
         }
         catch is Wait.TimedOut {
-            throw isUp ? ShotError.keyboardUnanswered : ShotError.noKeyboard
+            throw isUp ? ShotError.noAutoFillOffer : ShotError.noKeyboard
         }
     }
 
@@ -63,7 +63,7 @@ final class ShotKeyboard {
     /// up at its full height.
     func isSettled(over window: UIWindow) throws -> Bool {
         guard Self.bringsUpKeyboard(window) else { return true }
-        return try isUp && !awaitsKeyboardProcess()
+        return try isUp && !awaitsAutoFill()
     }
 
     /// Whether `view` or a view below it holds the focus and takes its input
@@ -77,45 +77,53 @@ final class ShotKeyboard {
         return view.subviews.contains(where: bringsUpKeyboard)
     }
 
-    /// Whether UIKit still waits for the keyboard process to answer its request
-    /// for what the bar over the keys offers. Only that answer gives the bar's
-    /// height: a secure field's keyboard shows without the bar, and grows by it
-    /// once the answer comes, which moves what is laid out above the keyboard.
-    /// UIKit posts nothing that tells an answer is still to come, so this reads
-    /// the request UIKit keeps while it waits.
-    static func uikitAwaitsKeyboardProcess() throws -> Bool {
+    /// Whether UIKit keeps the bar over the keys closed until AutoFill offers a
+    /// password for the field that holds the focus. The keyboard of such a
+    /// field, one for a password or a user name, can show without the bar, and
+    /// grows by it once the offer comes, which moves what is laid out above the
+    /// keyboard. UIKit opens or closes the bar of every other field by the
+    /// field's traits alone, before the keyboard shows: a field for a one-time
+    /// code or a card, and one for contact details, such as an email address,
+    /// need AutoFill too, and their bar does not wait for it. UIKit posts
+    /// nothing that tells an offer is still to come, so this reads what UIKit's
+    /// own choice to show the bar reads
+    /// (`UIPredictionViewController.isVisibleForInputDelegate:inputViews:`).
+    ///
+    /// UIKit's request to the keyboard process (`_currentCandidateRequest`)
+    /// does not tell it: the keyboard process never answers the request of a
+    /// contact field that has text and no suggestion.
+    static func uikitAwaitsAutoFill() throws -> Bool {
         let type = NSClassFromString("UIKeyboardImpl") as? NSObject.Type
         let active = NSSelectorFromString("activeInstance")
         guard let type, type.responds(to: active),
             let keyboard = type.perform(active)?.takeUnretainedValue()
+                as? NSObject
         else {
             throw ShotError.unreadableKeyboard("UIKeyboardImpl.activeInstance")
         }
-        guard
-            let manager = try value(of: "_keyboardStateManager", in: keyboard)
-        else {
-            throw ShotError.unreadableKeyboard("_keyboardStateManager")
+        let needs = { (trait: String) -> Bool in
+            try value(of: "textInputTraitsNeed\(trait)", in: keyboard)
         }
-        let request = try value(
-            of: "_currentCandidateRequest",
-            in: manager as AnyObject
+        guard try needs("Autofill"), try !needs("OneTimeCode"),
+            try !needs("ContactAutoFill")
+        else { return false }
+        let offers: NSObject = try value(
+            of: "autocorrectionController",
+            in: keyboard
         )
-        return request != nil
+        return try !value(of: "hasAutofillCandidates", in: offers)
     }
 
-    /// The object in the instance variable `name` of `object`.
-    private static func value(
+    /// What the method `name` of `object`, which takes no argument, returns.
+    private static func value<Value>(
         of name: String,
-        in object: AnyObject
-    ) throws -> Any? {
-        guard
-            let variable = class_getInstanceVariable(
-                object_getClass(object),
-                name
-            )
+        in object: NSObject
+    ) throws -> Value {
+        guard object.responds(to: NSSelectorFromString(name)),
+            let value = object.value(forKey: name) as? Value
         else {
             throw ShotError.unreadableKeyboard(name)
         }
-        return object_getIvar(object, variable)
+        return value
     }
 }

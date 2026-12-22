@@ -12,12 +12,11 @@ enum ShotError: Error, CustomStringConvertible {
     case unreadableBoardSize(String)
     /// A field of a scene held the focus and the system keyboard did not show.
     case noKeyboard
-    /// The keyboard showed, and the keyboard process did not answer UIKit's
-    /// request for what the bar over the keys offers, so the keyboard's height
-    /// is not yet known.
-    case keyboardUnanswered
-    /// UIKit no longer keeps what the host reads to tell the keyboard's height
-    /// is known.
+    /// The keyboard of a password or user name field showed, and AutoFill made
+    /// no offer, which opens the bar over the keys.
+    case noAutoFillOffer
+    /// UIKit no longer has what the host reads to tell that the keyboard is at
+    /// its full height.
     case unreadableKeyboard(String)
     /// A component scene's board is wider or taller than the screen.
     case offScreen(String, CGSize, CGSize)
@@ -72,10 +71,10 @@ enum ShotError: Error, CustomStringConvertible {
         case .noKeyboard:
             "a field holds the focus and the system keyboard did not come up "
                 + "within \(HangGuard.duration)"
-        case .keyboardUnanswered:
+        case .noAutoFillOffer:
             "the keyboard came up and did not reach its full height within "
-                + "\(HangGuard.duration): the keyboard process gave no answer "
-                + "for the bar over the keys"
+                + "\(HangGuard.duration): AutoFill offered no password in the "
+                + "bar over the keys"
         case .unreadableKeyboard(let name):
             "UIKit has no \(name) any more, which the harness reads to tell "
                 + "the keyboard is at its full height"

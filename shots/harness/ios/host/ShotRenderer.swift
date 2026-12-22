@@ -35,7 +35,7 @@ enum ShotRenderer {
         let center = NotificationCenter.default
         let keyboard = ShotKeyboard(
             center: center,
-            awaitsKeyboardProcess: ShotKeyboard.uikitAwaitsKeyboardProcess
+            awaitsAutoFill: ShotKeyboard.uikitAwaitsAutoFill
         )
         let editing = ShotCaret.watchEditing(in: windowScene, from: center)
         defer {
