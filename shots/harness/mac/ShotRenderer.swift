@@ -564,13 +564,6 @@ final class ShotPanel: NSPanel {
 }
 
 extension NSWindow {
-    /// This window, its child windows and its sheet, and those over each.
-    fileprivate var withWindowsOverIt: [NSWindow] {
-        [self]
-            + ((childWindows ?? []) + [attachedSheet].compactMap { $0 })
-            .flatMap(\.withWindowsOverIt)
-    }
-
     /// Lets the content reach the top of the window, under its buttons.
     fileprivate func showOnlyWindowButtonsInShot() {
         styleMask.insert(.fullSizeContentView)

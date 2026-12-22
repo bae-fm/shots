@@ -308,17 +308,14 @@ extension ShotRenderer {
         _ window: NSWindow,
         dressing: any ShotDressing
     ) -> Bool {
-        func drawsInUseOnlyWithKeyFocus(_ shown: NSWindow) -> Bool {
-            shown.defaultButtonCell != nil
-                || (shown.firstResponder as? NSTextView)?.delegate
-                    is NSSecureTextField
-                || shown.drawnWindows.first !== shown
-                || shown.attachedSheet.map(drawsInUseOnlyWithKeyFocus) == true
-                || (shown.childWindows ?? [])
-                    .contains(where: drawsInUseOnlyWithKeyFocus)
-        }
-        return ([window] + dressing.overlays.map(\.panel))
-            .contains(where: drawsInUseOnlyWithKeyFocus)
+        ([window] + dressing.overlays.map(\.panel))
+            .flatMap(\.withWindowsOverIt)
+            .contains { shown in
+                shown.defaultButtonCell != nil
+                    || (shown.firstResponder as? NSTextView)?.delegate
+                        is NSSecureTextField
+                    || shown.drawnWindows.first !== shown
+            }
     }
 
     /// The app that gets the key focus back from this app once `front` was
@@ -1042,6 +1039,13 @@ extension NSWindow {
     var hungSheets: [NSWindow] {
         guard let sheet = attachedSheet else { return [] }
         return [sheet] + sheet.hungSheets
+    }
+
+    /// This window, its child windows and its sheet, and those over each.
+    var withWindowsOverIt: [NSWindow] {
+        [self]
+            + ((childWindows ?? []) + [attachedSheet].compactMap { $0 })
+            .flatMap(\.withWindowsOverIt)
     }
 
     /// The windows the window server shows this one through: a system
