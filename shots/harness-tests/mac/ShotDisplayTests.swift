@@ -870,6 +870,50 @@ struct ShotDisplayTests {
         #expect(middle.alphaComponent == 1)
     }
 
+    /// A window that moves and comes back while its pictures are taken makes
+    /// them differ. The move is why, so the renderer places the window again;
+    /// with no move, the scene changed.
+    @Test
+    func picturesThatDifferRestageAWindowThatMoved() async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a window that moves and comes back",
+            size: CGSize(width: 400, height: 300),
+            frame: .window(title: "Moving", titleBar: .hidden)
+        ) {
+            ShotStage(Color.white)
+        }
+        let window = ShotPanel(
+            contentRect: NSRect(origin: .zero, size: scene.size),
+            style: .borderless
+        )
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        try ShotRenderer.place(window, on: display, scene: scene)
+        window.orderFront(nil)
+        let differ = ShotError.changedDuringCapture(scene.id)
+        await #expect(throws: ShotError.self) {
+            try await ShotRenderer.captureWhilePlaced(
+                window,
+                on: display,
+                scene: scene
+            ) { _ in throw differ }
+        }
+        let origin = window.frame.origin
+        await #expect(throws: WindowCapturePlacementChanged.self) {
+            try await ShotRenderer.captureWhilePlaced(
+                window,
+                on: display,
+                scene: scene
+            ) { _ in
+                window.setFrameOrigin(NSPoint(x: origin.x + 20, y: origin.y))
+                window.setFrameOrigin(origin)
+                throw differ
+            }
+        }
+    }
+
     /// A focused field's text caret blinks, so two captures of one screen
     /// would differ where it shows: a shot draws the field with no caret,
     /// as a board does, whether the scene shows its window or its view.
