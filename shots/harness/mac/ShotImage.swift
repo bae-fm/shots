@@ -139,11 +139,11 @@ enum ShotImage {
                 let added = (blue..<blue + 3)
                     .map { Int(over[$0]) - Int(under[$0]) }
                 guard added != [0, 0, 0] else { return false }
-                let least = added.min() ?? 0
-                let most = added.max() ?? 0
-                guard least >= -roundingError,
-                    most - least <= 2 * roundingError
-                else {
+                let even = added.allSatisfy { one in
+                    one >= -roundingError
+                        && added.allSatisfy { one - $0 <= 2 * roundingError }
+                }
+                guard even else {
                     throw ShotError.unevenCorner(
                         sceneId,
                         black: (blue..<blue + 3).map { under[$0] },
