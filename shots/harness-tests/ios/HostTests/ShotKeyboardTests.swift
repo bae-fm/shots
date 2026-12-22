@@ -5,18 +5,23 @@ import XCTest
 
 @MainActor
 final class ShotKeyboardTests: XCTestCase {
-    private var window: UIWindow!
-    /// Fills the window down to the keyboard, as a scene's content does.
-    private var aboveKeyboard: UIView!
+    /// The window a test focuses its fields in.
+    private struct Screen {
+        let window: UIWindow
+        /// Fills the window down to the keyboard, as a scene's content does.
+        let aboveKeyboard: UIView
+    }
+
+    private var screen: Screen!
 
     override func setUp() async throws {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.first as? UIWindowScene
         )
-        window = UIWindow(windowScene: scene)
+        let window = UIWindow(windowScene: scene)
         let controller = UIViewController()
         window.rootViewController = controller
-        aboveKeyboard = UIView()
+        let aboveKeyboard = UIView()
         aboveKeyboard.translatesAutoresizingMaskIntoConstraints = false
         let view = try XCTUnwrap(controller.view)
         view.addSubview(aboveKeyboard)
@@ -28,13 +33,13 @@ final class ShotKeyboardTests: XCTestCase {
             ),
         ])
         window.makeKeyAndVisible()
+        screen = Screen(window: window, aboveKeyboard: aboveKeyboard)
     }
 
     override func tearDown() async throws {
-        window.endEditing(true)
-        window.isHidden = true
-        window = nil
-        aboveKeyboard = nil
+        screen.window.endEditing(true)
+        screen.window.isHidden = true
+        screen = nil
     }
 
     /// The keyboard shows after the scene started to wait for it, and
@@ -78,9 +83,9 @@ final class ShotKeyboardTests: XCTestCase {
         email.text = "dan@example.com"
         try focus(email)
         try await settle(keyboard)
-        let aboveKeys = aboveKeyboard.frame.height
+        let aboveKeys = screen.aboveKeyboard.frame.height
 
-        window.endEditing(true)
+        screen.window.endEditing(true)
         try await keyboard.down()
         let password = UITextField()
         password.isSecureTextEntry = true
@@ -88,21 +93,21 @@ final class ShotKeyboardTests: XCTestCase {
         try focus(password)
         try await settle(keyboard)
 
-        XCTAssertLessThan(aboveKeys, window.bounds.height)
-        XCTAssertLessThan(aboveKeyboard.frame.height, aboveKeys)
+        XCTAssertLessThan(aboveKeys, screen.window.bounds.height)
+        XCTAssertLessThan(screen.aboveKeyboard.frame.height, aboveKeys)
     }
 
     /// Shows `field` in the window and gives it the focus.
     private func focus(_ field: UITextField) throws {
-        let view = try XCTUnwrap(window.rootViewController?.view)
+        let view = try XCTUnwrap(screen.window.rootViewController?.view)
         view.addSubview(field)
         XCTAssertTrue(field.becomeFirstResponder())
     }
 
     private func settle(_ keyboard: ShotKeyboard) async throws {
         try await ShotRenderer.settle(
-            window,
-            host: try XCTUnwrap(window.rootViewController?.view),
+            screen.window,
+            host: try XCTUnwrap(screen.window.rootViewController?.view),
             keyboard: keyboard,
             until: { true },
             drawn: { _ in true }
