@@ -5,18 +5,11 @@ import VisionKit
 
 @testable import ShotHarness
 
-/// Live Text's reading of a picture, once it is there.
-@MainActor
-@Observable
-private final class PictureReading {
-    var analysis: ImageAnalysis?
-}
-
 /// A picture under VisionKit's overlay, which lets the person select the text
 /// that Live Text read in it, over a text area of the app's own.
 private struct PictureWithText: NSViewRepresentable {
     let picture: CGImage
-    let reading: PictureReading
+    let analysis: ImageAnalysis
 
     func makeNSView(context: Context) -> NSView {
         let size = NSSize(width: 400, height: 200)
@@ -27,7 +20,7 @@ private struct PictureWithText: NSViewRepresentable {
         let overlay = ImageAnalysisOverlayView(frame: view.bounds)
         overlay.preferredInteractionTypes = .textSelection
         overlay.isSupplementaryInterfaceHidden = true
-        overlay.analysis = reading.analysis
+        overlay.analysis = analysis
         let notes = NSTextView(
             frame: NSRect(x: 0, y: 0, width: 400, height: 40)
         )
@@ -37,11 +30,7 @@ private struct PictureWithText: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        for case let overlay as ImageAnalysisOverlayView in view.subviews {
-            overlay.analysis = reading.analysis
-        }
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 /// What a scene shows whatever the person's pointer, the scene's own scroll
@@ -110,19 +99,18 @@ extension ShotDisplayTests {
     func aPicturesLiveTextIsNotListed() async throws {
         let display = try ShotDisplay.leased()
         let picture = try pictureOfWords("Harbor Lights")
-        let reading = PictureReading()
-        reading.analysis = try await ImageAnalyzer()
+        let analysis = try await ImageAnalyzer()
             .analyze(
                 picture,
                 orientation: .up,
                 configuration: ImageAnalyzer.Configuration([.text])
             )
-        #expect(reading.analysis?.hasResults(for: .text) == true)
+        #expect(analysis.hasResults(for: .text))
         let scene = ShotScene(
             id: "a picture with words",
             size: CGSize(width: 400, height: 200)
         ) {
-            ShotStage(PictureWithText(picture: picture, reading: reading))
+            ShotStage(PictureWithText(picture: picture, analysis: analysis))
         }
         let elements = try await render(scene, on: display).elements.elements
         #expect(elements.contains { $0.role == "image" })
