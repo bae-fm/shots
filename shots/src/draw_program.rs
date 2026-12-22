@@ -164,6 +164,12 @@ fn parse_names_by(settings: &Settings, names: &[String]) -> Result<Vec<Name>, St
         .collect()
 }
 
+/// Makes the folder that <file> goes in.
+fn make_folder_of(file: &Path) -> Result<(), String> {
+    let folder = file.parent().expect("a file of a folder has a parent");
+    std::fs::create_dir_all(folder).map_err(|e| format!("cannot prepare {}: {e}", folder.display()))
+}
+
 /// Copies the file <relative> of <root> to the same place in <into>; with
 /// <optional>, a file <root> lacks copies nothing.
 fn copy(root: &Path, into: &Path, relative: &str, optional: bool) -> Result<(), String> {
@@ -171,10 +177,7 @@ fn copy(root: &Path, into: &Path, relative: &str, optional: bool) -> Result<(), 
     if optional && !from.exists() {
         return Ok(());
     }
-    if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder)
-            .map_err(|e| format!("cannot prepare {}: {e}", folder.display()))?;
-    }
+    make_folder_of(&to)?;
     std::fs::copy(&from, &to)
         .map(|_| ())
         .map_err(|e| format!("cannot copy {} to {}: {e}", from.display(), to.display()))
@@ -230,10 +233,7 @@ struct Repo<'a> {
 /// Writes <text> to the file <relative> of the folder <into>.
 fn write(into: &Path, relative: &str, text: &str) -> Result<(), String> {
     let file = into.join(relative);
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)
-            .map_err(|e| format!("cannot prepare {}: {e}", folder.display()))?;
-    }
+    make_folder_of(&file)?;
     std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
