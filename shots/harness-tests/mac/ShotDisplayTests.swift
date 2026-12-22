@@ -335,6 +335,41 @@ private struct KeyRecordingView: NSViewRepresentable {
     func updateNSView(_ view: Recorder, context: Context) {}
 }
 
+/// A view that gets lighter at each of the display's first 40 frames, and
+/// stays white after them, as macOS fades an alert's rim after the alert is
+/// up with no layer animation that the app could wait for.
+private struct FadingView: NSViewRepresentable {
+    final class Fader: NSView {
+        private var framesLeft = 40
+        private var link: CADisplayLink?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            link?.invalidate()
+            link = nil
+            guard window != nil else { return }
+            link = displayLink(target: self, selector: #selector(frame(_:)))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc
+        private func frame(_ link: CADisplayLink) {
+            framesLeft -= 1
+            needsDisplay = true
+            if framesLeft == 0 { link.invalidate() }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor(white: 1 - CGFloat(framesLeft) / 100, alpha: 1).setFill()
+            bounds.fill()
+        }
+    }
+
+    func makeNSView(context: Context) -> Fader { Fader() }
+
+    func updateNSView(_ view: Fader, context: Context) {}
+}
+
 /// Whether the event a test posts after others has reached the app, which
 /// handles the events it is posted in order.
 @MainActor
@@ -1049,6 +1084,98 @@ struct ShotDisplayTests {
         #expect(middle.alphaComponent == 1)
     }
 
+    /// The window server rounds the colours of the pixels on a window's
+    /// curves apart by an amount that depends on the window's colour and
+    /// height: a window that stands still is shot whatever they are.
+    @Test(
+        arguments: [
+            (Color(.sRGB, red: 0.075, green: 0.075, blue: 0.09), 280.0),
+            (Color(.sRGB, red: 0.8, green: 0.1, blue: 0.3), 320.0),
+            (Color(.sRGB, red: 0.9, green: 0.95, blue: 1), 380.0),
+        ] as [(Color, Double)]
+    )
+    func aStillWindowIsShotWhateverItsColourAndHeight(
+        color: Color,
+        height: Double
+    ) async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a still window",
+            size: CGSize(width: 874, height: height),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(color)
+        }
+        let capture = try await render(scene, on: display)
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        #expect(image.pixelsHigh == Int(height) * ShotRenderer.scale)
+    }
+
+    /// A window that is still being drawn as its first pictures are taken is
+    /// shot once it stands still.
+    @Test
+    func aWindowThatFadesIsShotOnceItStandsStill() async throws {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a window that fades",
+            size: CGSize(width: 400, height: 300),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(FadingView())
+        }
+        let capture = try await render(scene, on: display)
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        var pixel = [Int](repeating: 0, count: 4)
+        image.getPixel(
+            &pixel,
+            atX: image.pixelsWide / 2,
+            y: image.pixelsHigh / 2
+        )
+        #expect(pixel == [255, 255, 255, 255])
+    }
+
+    /// A scene whose pictures over one shade differ until the capture's time
+    /// runs out fails, whatever its last pictures are.
+    @Test
+    func aSceneThatNeverStandsStillFails() async throws {
+        let end = ContinuousClock.now.advanced(by: HangGuard.duration)
+        var taken: [ShotBackdrop.Shade] = []
+        do {
+            _ = try await ShotRenderer.stillPictures(
+                sceneId: "a scene that never stands still",
+                by: end
+            ) { shade in
+                guard taken.count < 5 else {
+                    throw Wait.TimedOut(file: #filePath, line: #line)
+                }
+                taken.append(shade)
+                return try flatPicture(gray: CGFloat(taken.count) / 10)
+            }
+            Issue.record("the scene was captured")
+        }
+        catch ShotError.changedDuringCapture {}
+        #expect(taken == [.black, .white, .black, .white, .black])
+    }
+
+    /// A picture of one pixel in `gray`.
+    private func flatPicture(gray: CGFloat) throws -> CGImage {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        )
+        context.setFillColor(CGColor(gray: gray, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return try #require(context.makeImage())
+    }
+
     /// A component's shot draws a SwiftUI shadow as a window's shot does,
     /// as far below its face and as wide.
     @Test(arguments: [false, true])
@@ -1250,6 +1377,7 @@ struct ShotDisplayTests {
     /// with no move, the failure is the scene's own.
     @Test(arguments: [
         ShotError.changedDuringCapture("a window that moves and comes back"),
+        ShotError.backdropShowsThrough("a window that moves and comes back"),
         ShotError.backdropCovered("a window that moves and comes back", .zero),
     ])
     func aFailureAMoveCausesRestagesTheWindow(

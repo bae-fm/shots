@@ -38,8 +38,12 @@ enum ShotError: Error, CustomStringConvertible {
     case pngEncodingFailed(String)
     /// macOS is older than the one that captures an area of the screen.
     case macOSTooOld(String)
-    /// The scene drew differently over the two backdrops of its picture.
+    /// The scene still changed between its pictures when the capture's time
+    /// ran out.
     case changedDuringCapture(String)
+    /// The scene, standing still, drew its window's face differently over the
+    /// two backdrops of its picture.
+    case backdropShowsThrough(String)
     /// A window of the scene, with this frame, reaches the point of the
     /// shot display where the capture reads its backdrop.
     case backdropCovered(String, CGRect)
@@ -104,8 +108,11 @@ enum ShotError: Error, CustomStringConvertible {
         case .macOSTooOld(let id):
             "macOS 15.2 or later takes the picture of scene \(id)'s window"
         case .changedDuringCapture(let id):
-            "scene \(id) changed while its picture was taken, so the picture "
-                + "would mix two states"
+            "scene \(id) kept changing while its pictures were taken, until "
+                + "the capture's time ran out"
+        case .backdropShowsThrough(let id):
+            "scene \(id) lets what is under its window show through the "
+                + "window's face, away from its rounded corners"
         case .backdropCovered(let id, let frame):
             "scene \(id) shows a window with frame \(frame), which covers "
                 + "the bottom right of the shot display's free area, where "

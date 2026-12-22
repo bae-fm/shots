@@ -64,18 +64,49 @@ enum ShotImage {
             }
     }
 
-    /// The picture of a window with rounded corners, taken over a black
+    /// Whether two pictures have the same size and the same pixels.
+    nonisolated static func areAlike(
+        _ first: CGImage,
+        _ second: CGImage,
+        sceneId: String
+    ) throws -> Bool {
+        let one = try bitmap(of: first, sceneId: sceneId)
+        let other = try bitmap(of: second, sceneId: sceneId)
+        // The contexts free their pixels.
+        defer { withExtendedLifetime((one, other)) {} }
+        guard one.width == other.width, one.height == other.height else {
+            return false
+        }
+        guard let oneData = one.data, let otherData = other.data else {
+            throw ShotError.bitmapAllocationFailed(sceneId)
+        }
+        return (0..<one.height)
+            .allSatisfy { row in
+                memcmp(
+                    oneData + row * one.bytesPerRow,
+                    otherData + row * other.bytesPerRow,
+                    one.width * 4
+                ) == 0
+            }
+    }
+
+    /// The picture of a still window with rounded corners, taken over a black
     /// backdrop and over a white one, with the backdrop taken out: a pixel
     /// that covers the backdrop reads the same in both, and one that lets it
-    /// through is lighter over white by what it lets through, as much in each
-    /// colour. The picture over black already has each colour multiplied by
-    /// its alpha.
+    /// through is lighter over white by what it lets through. The picture over
+    /// black already has each colour multiplied by its alpha.
+    ///
+    /// The window server rounds the colours of a pixel that lets the backdrop
+    /// through more than once, so white adds a few steps more to one colour
+    /// than to another, by the window's colour and size. Those steps say
+    /// nothing of whether the window stood still, which two pictures over one
+    /// shade do (`areAlike`).
     ///
     /// The backdrop shows only outside the curves of the window's corners,
     /// which reach at most `corner` pixels along each edge: in each row there
     /// it runs in from the row's two ends, no further than in the row before
-    /// it, nearer the window's top or bottom edge. Any other difference means
-    /// the scene changed between the pictures.
+    /// it, nearer the window's top or bottom edge. A window that differs
+    /// anywhere else lets the backdrop through its face, and fails.
     nonisolated static func cutOut(
         overBlack: CGImage,
         overWhite: CGImage,
@@ -103,24 +134,22 @@ enum ShotImage {
                 .assumingMemoryBound(to: UInt8.self)
             /// Whether the pixel in `column` lets the backdrop through, once
             /// it is taken out.
-            func clearPixel(_ column: Int) throws -> Bool {
+            func clearPixel(_ column: Int) -> Bool {
                 let blue = column * 4
                 let added = (blue..<blue + 3)
                     .map { Int(over[$0]) - Int(under[$0]) }
                 guard added != [0, 0, 0] else { return false }
-                let least = added.min() ?? 0
-                let most = added.max() ?? 0
-                guard least >= 0, most - least <= roundingSpread
-                else { throw ShotError.changedDuringCapture(sceneId) }
-                under[blue + 3] = UInt8(255 - added[1])
+                // Rounding can leave a pixel that hides nearly all of the
+                // backdrop a step darker over white.
+                under[blue + 3] = UInt8(255 - max(0, added[1]))
                 return true
             }
             var shown = (left: 0, right: 0)
-            while shown.left < left, try clearPixel(shown.left) {
+            while shown.left < left, clearPixel(shown.left) {
                 shown.left += 1
             }
             while shown.right < right,
-                try clearPixel(cut.width - 1 - shown.right)
+                clearPixel(cut.width - 1 - shown.right)
             {
                 shown.right += 1
             }
@@ -131,7 +160,7 @@ enum ShotImage {
                     over + shown.left * 4,
                     hidden * 4
                 ) == 0
-            else { throw ShotError.changedDuringCapture(sceneId) }
+            else { throw ShotError.backdropShowsThrough(sceneId) }
             return shown
         }
         var top = (left: limit, right: limit)
@@ -152,11 +181,6 @@ enum ShotImage {
         }
         return image
     }
-
-    /// How far apart rounding puts the lightness that the white backdrop adds
-    /// to the colours of one pixel: each of the two pictures rounds each
-    /// colour by up to half a step, so each difference is off by up to one.
-    nonisolated private static let roundingSpread = 2
 
     /// `image` drawn in a bitmap of its own colour space, each pixel its
     /// blue, green, red and alpha bytes.

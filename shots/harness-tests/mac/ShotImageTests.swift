@@ -77,13 +77,17 @@ struct ShotImageTests {
         }
     }
 
-    /// Whether the two pictures are refused as a scene that changed.
-    private func changes(black: [[Pixel]], white: [[Pixel]]) throws -> Bool {
+    /// Whether the two pictures are refused as a window whose face lets the
+    /// backdrop through.
+    private func showsThrough(
+        black: [[Pixel]],
+        white: [[Pixel]]
+    ) throws -> Bool {
         do {
             _ = try cut(black: black, white: white)
             return false
         }
-        catch ShotError.changedDuringCapture { return true }
+        catch ShotError.backdropShowsThrough { return true }
     }
 
     private let lighterFace: Pixel = [110, 120, 130, 255]
@@ -116,23 +120,50 @@ struct ShotImageTests {
         #expect(try cut(black: window(), white: window()) == window())
     }
 
-    /// Content that gets lighter while the pictures are taken is no
-    /// backdrop: in the window, at its edge between two corners, along its
-    /// top past a corner, or in a corner under a row that hides the backdrop.
+    /// The backdrop shows only outside the corners' curves: not in the
+    /// window, at its edge between two corners, along its top past a corner,
+    /// or in a corner under a row that hides the backdrop.
     @Test(arguments: [[(2, 2)], [(2, 0)], [(0, 0), (0, 1), (0, 2)], [(1, 0)]])
-    func aDifferencePastTheCornersMeansTheSceneChanged(
+    func aBackdropThatShowsPastTheCornersFails(
         at places: [(Int, Int)]
     ) throws {
         let white = window(places.map { ($0.0, $0.1, lighterFace) })
-        #expect(try changes(black: window(), white: white))
+        #expect(try showsThrough(black: window(), white: white))
     }
 
-    /// The white backdrop adds as much to each colour of a pixel.
-    @Test(arguments: [[5, 15, 25, 255], [110, 20, 30, 255]] as [[UInt8]])
-    func aPixelNotEquallyLighterOverWhiteMeansTheSceneChanged(
-        _ pixel: [UInt8]
+    /// The window server rounds a pixel's colours apart, or a step darker
+    /// over white where the window hides nearly all of the backdrop.
+    @Test(
+        arguments: [
+            ([40, 36, 36, 255], [78, 77, 77, 255], 214),
+            ([40, 36, 36, 255], [40, 35, 36, 255], 255),
+        ] as [([UInt8], [UInt8], UInt8)]
+    )
+    func aCornersPixelIsClearHoweverItsColoursAreRounded(
+        black: [UInt8],
+        white: [UInt8],
+        alpha: UInt8
     ) throws {
-        #expect(try changes(black: window(), white: window([(0, 0, pixel)])))
+        #expect(
+            try cut(
+                black: window([(0, 0, black)]),
+                white: window([(0, 0, white)])
+            ) == window([(0, 0, black.prefix(3) + [alpha])])
+        )
+    }
+
+    @Test
+    func picturesAreAlikeWhenEachPixelIsTheSame() throws {
+        func areAlike(_ first: [[Pixel]], _ second: [[Pixel]]) throws -> Bool {
+            try ShotImage.areAlike(
+                picture(first),
+                picture(second),
+                sceneId: "a window"
+            )
+        }
+        #expect(try areAlike(window(), window()))
+        #expect(try !areAlike(window(), window([(5, 5, [10, 21, 30, 255])])))
+        #expect(try !areAlike(window(), Array(window().dropLast())))
     }
 
     @Test
