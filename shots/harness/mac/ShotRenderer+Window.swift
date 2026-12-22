@@ -476,8 +476,8 @@ extension ShotRenderer {
     /// which it tells AppKit through each window's occlusion state: the
     /// window server lists a window it has not shown yet with an empty frame,
     /// and ScreenCaptureKit refuses a capture sized from that frame.
-    /// A sheet that a shown window drawn over it covers whole (`over`, the
-    /// windows drawn over each sheet) is occluded by that window, as macOS
+    /// A window that a shown window drawn over it covers whole (`over`, the
+    /// windows drawn over each window) is occluded by that window, as macOS
     /// marks it, and counts as shown.
     static func shownOnScreen(
         _ windows: [NSWindow],
@@ -571,16 +571,24 @@ extension ShotRenderer {
             CGWindowID(window.windowNumber)
         }
         do {
-            // macOS marks a sheet that a window drawn over it covers whole
-            // as occluded.
+            // macOS marks a window that an opaque window drawn over it covers
+            // whole as occluded.
             let over = Dictionary(
-                hung.flatMap { entry in
-                    entry.sheet.drawnWindows.map {
-                        (ObjectIdentifier($0), entry.under)
+                [(ObjectIdentifier(window), drawn + panels)]
+                    + panels.enumerated()
+                    .map { index, panel in
+                        (
+                            ObjectIdentifier(panel),
+                            Array(panels.dropFirst(index + 1))
+                        )
                     }
-                },
+                    + hung.flatMap { entry in
+                        entry.sheet.drawnWindows.map {
+                            (ObjectIdentifier($0), entry.under)
+                        }
+                    },
                 uniquingKeysWith: { _, _ in
-                    fatalError("a window is drawn under two sheets")
+                    fatalError("a window is drawn at two places of a scene")
                 }
             )
             try await shownOnScreen(
