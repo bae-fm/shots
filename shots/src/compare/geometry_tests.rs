@@ -1643,6 +1643,28 @@ fn a_neighbour_s_strip_is_left_out_of_both_sides_of_a_row_under_a_bar() {
     );
 }
 
+#[test]
+fn a_neighbour_s_strip_is_left_out_of_both_sides_of_a_message_over_a_tile() {
+    // mac.playlists.delete: the box of the alert's message overlaps the box of
+    // an album tile's button behind the alert, which draws nothing there. The
+    // message draws to x 690 on both sides, past the board's box of it and
+    // inside the shot's.
+    let alert = |x: f64, y: f64, width: f64, height: f64| {
+        drawn_with(
+            boxed(Role::Button, "Road Trip", 542.0, 212.0, 216.0, 216.0),
+            at(492.0, 393.0, 198.0, 30.0),
+            vec![boxed(Role::Text, "Delete?", x, y, width, height)],
+            (1000.0, 700.0),
+        )
+    };
+    let board = alert(492.0, 389.0, 190.3, 48.0);
+    let shot = alert(491.0, 388.0, 218.0, 50.0);
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
+
 /// A text "Name" in a box <width> wide that draws 60 pt of glyphs, past a
 /// 50 pt box, and <neighbour>, listed before it and drawing nothing of its
 /// own.
