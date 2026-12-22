@@ -311,9 +311,8 @@ fn beside(
 /// Whether an element of the entry <first> holds an element of <second> in
 /// the tree of <list>, or the other way round.
 fn nested(list: &[Element], first: &Entry, second: &Entry) -> bool {
-    let elements = |entry: &Entry| [&[entry.index][..], &entry.folded].concat();
-    let of_second = elements(second);
-    elements(first).into_iter().any(|a| {
+    let of_second = second.elements(list);
+    first.elements(list).into_iter().any(|a| {
         of_second
             .iter()
             .any(|&b| cover::descends_from(list, a, b) || cover::descends_from(list, b, a))
