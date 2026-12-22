@@ -136,28 +136,37 @@ private struct AlertRaising: NSViewRepresentable {
     func updateNSView(_ view: Raiser, context: Context) {}
 }
 
-/// An alert an app hangs from a sheet over its window: a borderless panel,
-/// a child of the sheet, that takes the key without making the app active,
-/// and takes it back whenever the sheet becomes key, as an app keeps the
-/// keyboard on its alert.
+/// A panel an app hangs from a sheet over its window: a borderless child of
+/// the sheet. One that takes the keyboard, such as an alert, takes the key
+/// without making the app active, and takes it back whenever the sheet
+/// becomes key, as an app keeps the keyboard on its alert. One that takes
+/// none, such as a menu, shows and leaves the key alone.
 @MainActor
-private final class AlertOverSheet {
+private final class PanelOverSheet {
     private final class Panel: NSPanel {
         override var canBecomeKey: Bool { true }
     }
 
-    /// The alert's panel and what makes it key as the sheet becomes key,
-    /// while the alert is up.
+    /// The panel and, for one that takes the keyboard, what makes it key as
+    /// the sheet becomes key, while the panel is up.
     private struct Raised {
         let panel: NSPanel
-        let keepingKey: NSObjectProtocol
+        let keepingKey: NSObjectProtocol?
     }
 
+    private let words: String
+    let takesKeyboard: Bool
     private var raised: Raised?
 
     var panel: NSPanel? { raised?.panel }
 
-    /// Hangs the alert from `sheet` and makes it key.
+    init(words: String, takesKeyboard: Bool) {
+        self.words = words
+        self.takesKeyboard = takesKeyboard
+    }
+
+    /// Hangs the panel from `sheet`, and makes it key when it takes the
+    /// keyboard.
     func raise(over sheet: NSWindow) {
         let panel = Panel(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
@@ -167,16 +176,19 @@ private final class AlertOverSheet {
         )
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        panel.contentView = NSHostingView(rootView: Text("Alert words"))
-        let keepingKey = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification,
-            object: sheet,
-            queue: .main
-        ) { [weak panel] _ in
-            MainActor.assumeIsolated {
-                if let panel, panel.isVisible { panel.makeKey() }
+        panel.contentView = NSHostingView(rootView: Text(words))
+        let keepingKey =
+            takesKeyboard
+            ? NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification,
+                object: sheet,
+                queue: .main
+            ) { [weak panel] _ in
+                MainActor.assumeIsolated {
+                    if let panel, panel.isVisible { panel.makeKey() }
+                }
             }
-        }
+            : nil
         panel.setFrameOrigin(
             NSPoint(
                 x: sheet.frame.midX - panel.frame.width / 2,
@@ -184,14 +196,21 @@ private final class AlertOverSheet {
             )
         )
         sheet.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
+        if takesKeyboard {
+            panel.makeKeyAndOrderFront(nil)
+        }
+        else {
+            panel.orderFront(nil)
+        }
         raised = Raised(panel: panel, keepingKey: keepingKey)
     }
 
-    /// Takes the alert down.
+    /// Takes the panel down.
     func takeDown() {
         guard let raised else { return }
-        NotificationCenter.default.removeObserver(raised.keepingKey)
+        if let keepingKey = raised.keepingKey {
+            NotificationCenter.default.removeObserver(keepingKey)
+        }
         raised.panel.parent?.removeChildWindow(raised.panel)
         raised.panel.orderOut(nil)
         raised.panel.close()
@@ -199,26 +218,34 @@ private final class AlertOverSheet {
     }
 }
 
-/// A look whose one overlay is an alert hung from a sheet.
-private struct AlertOverSheetLook: ShotLook {
-    let alert: AlertOverSheet
+/// A look whose one overlay is a panel hung from a sheet.
+private struct PanelOverSheetLook: ShotLook {
+    let hung: PanelOverSheet
 
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
-        AlertOverSheetDressing(rootView: view, alert: alert)
+        PanelOverSheetDressing(rootView: view, hung: hung)
     }
 }
 
-private struct AlertOverSheetDressing: ShotDressing {
+private struct PanelOverSheetDressing: ShotDressing {
     let rootView: AnyView
-    let alert: AlertOverSheet
+    let hung: PanelOverSheet
 
     var overlays: [ShotOverlay] {
-        alert.panel.map { [ShotOverlay(panel: $0, reading: .last)] } ?? []
+        hung.panel.map {
+            [
+                ShotOverlay(
+                    panel: $0,
+                    reading: .last,
+                    takesKeyboard: hung.takesKeyboard
+                )
+            ]
+        } ?? []
     }
 
     func dress(_ window: NSWindow) {}
 
-    func undress() { alert.takeDown() }
+    func undress() { hung.takeDown() }
 }
 
 /// A look that puts one flat panel over a scene's window.
@@ -277,61 +304,6 @@ private struct CoverDressing: ShotDressing {
     func dress(_ window: NSWindow) { cover.raise(over: window) }
 
     func undress() { cover.takeDown() }
-}
-
-/// A menu's panel over a sheet, which takes no keyboard.
-@MainActor
-private final class MenuOverSheet {
-    private(set) var panel: NSPanel?
-
-    /// Hangs the menu from `sheet` without making it key.
-    func show(over sheet: NSWindow) {
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 100, height: 60),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
-        panel.contentView = NSHostingView(rootView: Text("Menu words"))
-        panel.setFrameOrigin(sheet.frame.origin)
-        sheet.addChildWindow(panel, ordered: .above)
-        panel.orderFront(nil)
-        self.panel = panel
-    }
-
-    func takeDown() {
-        guard let panel else { return }
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
-        panel.close()
-        self.panel = nil
-    }
-}
-
-/// A look whose one overlay is a menu over a sheet.
-private struct MenuOverSheetLook: ShotLook {
-    let menu: MenuOverSheet
-
-    func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
-        MenuOverSheetDressing(rootView: view, menu: menu)
-    }
-}
-
-private struct MenuOverSheetDressing: ShotDressing {
-    let rootView: AnyView
-    let menu: MenuOverSheet
-
-    var overlays: [ShotOverlay] {
-        menu.panel.map {
-            [ShotOverlay(panel: $0, reading: .last, takesKeyboard: false)]
-        } ?? []
-    }
-
-    func dress(_ window: NSWindow) {}
-
-    func undress() { menu.takeDown() }
 }
 
 /// Whether a sheet's window drew as the key window the last time the view
@@ -728,7 +700,10 @@ struct ShotDisplayTests {
     @Test
     func anAlertOverASheetIsShotKeyOverItsMainWindow() async throws {
         let display = try ShotDisplay.leased()
-        let alert = AlertOverSheet()
+        let alert = PanelOverSheet(
+            words: "Alert words",
+            takesKeyboard: true
+        )
         let scene = ShotScene(
             id: "an alert over a sheet",
             size: CGSize(width: 600, height: 400),
@@ -753,7 +728,7 @@ struct ShotDisplayTests {
         }
         let capture = try await render(
             scene,
-            in: AlertOverSheetLook(alert: alert),
+            in: PanelOverSheetLook(hung: alert),
             on: display
         )
         #expect(
@@ -764,7 +739,10 @@ struct ShotDisplayTests {
     @Test
     func aSheetUnderAMenuThatTakesNoKeyboardIsShotKey() async throws {
         let display = try ShotDisplay.leased()
-        let menu = MenuOverSheet()
+        let menu = PanelOverSheet(
+            words: "Menu words",
+            takesKeyboard: false
+        )
         let drawn = DrawnKey()
         let scene = ShotScene(
             id: "a menu over a sheet",
@@ -780,14 +758,14 @@ struct ShotDisplayTests {
                     guard let sheet = host.window?.attachedSheet else {
                         return false
                     }
-                    if menu.panel == nil { menu.show(over: sheet) }
+                    if menu.panel == nil { menu.raise(over: sheet) }
                     return true
                 }
             )
         }
         _ = try await render(
             scene,
-            in: MenuOverSheetLook(menu: menu),
+            in: PanelOverSheetLook(hung: menu),
             on: display
         )
         #expect(drawn.last == true)
@@ -864,7 +842,10 @@ struct ShotDisplayTests {
     {
         let display = try ShotDisplay.leased()
         let front = try #require(NSWorkspace.shared.frontmostApplication)
-        let alert = AlertOverSheet()
+        let alert = PanelOverSheet(
+            words: "Alert words",
+            takesKeyboard: true
+        )
         let scene = ShotScene(
             id: "an alert that takes the key focus",
             size: CGSize(width: 600, height: 400),
@@ -886,7 +867,7 @@ struct ShotDisplayTests {
         let turns = TurnCount()
         _ = try await ShotRenderer.render(
             scene,
-            in: AlertOverSheetLook(alert: alert),
+            in: PanelOverSheetLook(hung: alert),
             boardSizes: ShotBoardSizes(""),
             on: display,
             foreground: CountedForeground(turns: turns)
