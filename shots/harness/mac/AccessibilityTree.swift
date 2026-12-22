@@ -128,10 +128,13 @@ struct AccessibilityTree: Sendable {
         let listed = try listedWindow(window, subject: subject)
         let typing = TypingField.find(in: window).map { ReadMark($0) }
         defer { typing?.remove() }
+        let pictureTexts = PictureText.areas(in: window).map { ReadMark($0) }
+        defer { for text in pictureTexts { text.remove() } }
         var reader = Reader(
             origin: listed.origin,
             subject: subject,
-            typingField: typing?.token
+            typingField: typing?.token,
+            pictureTexts: Set(pictureTexts.map(\.token))
         )
         return try reader.control(
             heldBy: listed.element,
@@ -150,7 +153,7 @@ struct AccessibilityTree: Sendable {
         let typingField: String?
         /// The identifiers of the text areas that hold the text in a picture
         /// (`PictureText`).
-        var pictureTexts: Set<String> = []
+        let pictureTexts: Set<String>
         var nodes: [Node] = []
 
         /// Lists the elements `top` holds, at any depth.
