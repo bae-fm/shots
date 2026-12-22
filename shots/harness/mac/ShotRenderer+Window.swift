@@ -156,14 +156,17 @@ extension ShotRenderer {
     /// The window server takes a window off the screen on its own time, so
     /// this first waits, for `limit` at most, until it lists none of
     /// `takenDown`, the windows the scene took down, and no sheet's window.
-    /// A window that AppKit calls visible is left up, and gets no wait.
+    /// A window that AppKit calls visible is left up, and gets no wait. A
+    /// wait that fails, such as at `limit` or when AppKit no longer lists
+    /// `display`, leaves up the windows the server then lists, each with why
+    /// the wait failed.
     static func closeWindowsLeftUp(
         takenDown: [CGWindowID: NSWindow],
         on display: ShotDisplay,
         server: some MacWindowServer,
         within limit: Duration,
         clock: ContinuousClock
-    ) async throws -> [String] {
+    ) async -> [String] {
         // Read before the wait: the run loop turns during it, and a window
         // visible now is left up whatever a later turn does with it.
         let visibleAtOnce = NSApplication.shared.windows.filter(\.isVisible)
@@ -179,6 +182,7 @@ extension ShotRenderer {
         func isListed() -> Bool {
             leaving.keys.contains { server.mayShow($0) }
         }
+        var failure: (any Error)?
         if isListed() {
             do {
                 try await Wait.until(
@@ -186,8 +190,8 @@ extension ShotRenderer {
                     by: clock.now.advanced(by: limit)
                 ) { !isListed() }
             }
-            catch is Wait.TimedOut {
-                // What the window server still lists fails the scene.
+            catch {
+                failure = error
             }
         }
         let visible =
@@ -195,16 +199,23 @@ extension ShotRenderer {
             + NSApplication.shared.windows.filter {
                 $0.isVisible && !visibleAtOnce.contains($0)
             }
-        let listed =
-            leaving
-            .filter { !visible.contains($0.value) && server.mayShow($0.key) }
-            .sorted { $0.key < $1.key }
-            .map(\.value)
-        let left =
-            visible.map { ($0, "which AppKit calls visible") }
-            + listed.map {
-                ($0, "which the window server still shows after \(limit)")
-            }
+        var left = visible.map { ($0, "which AppKit calls visible") }
+        // A wait that did not fail found the server's list clear: another read
+        // that got no list from the server would deny that.
+        if let failure {
+            let seen =
+                failure is Wait.TimedOut
+                ? "which the window server still shows after \(limit)"
+                : "which the window server still shows, and the wait for it "
+                    + "to drop the window failed: \(failure)"
+            left +=
+                leaving
+                .filter {
+                    !visible.contains($0.value) && server.mayShow($0.key)
+                }
+                .sorted { $0.key < $1.key }
+                .map { ($0.value, seen) }
+        }
         return left.map { stray, seen in
             let described =
                 "\(stray.className) \"\(stray.title)\" with frame "

@@ -648,6 +648,36 @@ struct ShotDisplayTests {
         )
     }
 
+    /// A wait for the window server that a cancelled run ends fails the scene
+    /// for the sheet the server still shows.
+    @Test
+    func aCancelledWaitForTheWindowServerFailsTheScene() async throws {
+        let display = try ShotDisplay.leased()
+        let server = LateWindowServer(lateReads: .max)
+        let rendering = Task {
+            _ = try await render(
+                sheetScene { server.sheet = CGWindowID($0.windowNumber) },
+                on: display,
+                windowServer: server
+            )
+        }
+        server.onSheetRead = { rendering.cancel() }
+        let error = await #expect(throws: ShotError.self) {
+            try await rendering.value
+        }
+        guard case .windowsLeftUp(_, let windows, nil) = error else {
+            Issue.record(
+                "expected a window left up: \(String(describing: error))"
+            )
+            return
+        }
+        #expect(windows.count == 1, "\(windows)")
+        #expect(
+            windows.first?.contains("CancellationError") == true,
+            "\(windows)"
+        )
+    }
+
     /// A scene shown in its window with a sheet over it, which gives
     /// `withSheet` the sheet's window once it is up.
     private func sheetScene(
@@ -1805,11 +1835,13 @@ struct ShotDisplayTests {
     }
 }
 
-/// The Mac's window server, but for the sheet a test's scene hangs: once the
-/// sheet is down, it still lists the sheet on the screen for `lateReads` reads.
+/// A window server that, once the sheet a test's scene hangs is down, still
+/// lists the sheet on the screen for `lateReads` reads, and lists no other
+/// window. `onSheetRead` runs at each read of the sheet.
 @MainActor
 private final class LateWindowServer: MacWindowServer {
     var sheet: CGWindowID?
+    var onSheetRead: () -> Void = {}
     private var lateReads: Int
 
     init(lateReads: Int) {
@@ -1817,7 +1849,8 @@ private final class LateWindowServer: MacWindowServer {
     }
 
     func mayShow(_ id: CGWindowID) -> Bool {
-        guard id == sheet else { return SystemWindowServer().mayShow(id) }
+        guard id == sheet else { return false }
+        onSheetRead()
         guard lateReads > 0 else { return false }
         lateReads -= 1
         return true

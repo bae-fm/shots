@@ -66,7 +66,7 @@ enum ShotRenderer {
         catch {
             outcome = .failure(error)
         }
-        let left = try await closeWindowsLeftUp(
+        let left = await closeWindowsLeftUp(
             takenDown: takenDown,
             on: display,
             server: windowServer,
