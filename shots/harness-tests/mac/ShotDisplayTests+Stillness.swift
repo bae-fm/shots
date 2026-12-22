@@ -44,13 +44,6 @@ private struct PictureWithText: NSViewRepresentable {
     }
 }
 
-/// The scroll view below `view`, or `view` itself.
-@MainActor
-private func scrollView(in view: NSView) -> NSScrollView? {
-    view as? NSScrollView
-        ?? view.subviews.lazy.compactMap(scrollView(in:)).first
-}
-
 /// What a scene shows whatever the person's pointer, the scene's own scroll
 /// and Live Text did before its shot.
 extension ShotDisplayTests {
@@ -83,7 +76,8 @@ extension ShotDisplayTests {
                     Color.gray.frame(width: 300, height: 1_000)
                 },
                 isDrawn: { host in
-                    guard let page = scrollView(in: host) else { return false }
+                    guard let page = host.views(of: NSScrollView.self).first
+                    else { return false }
                     let clip = page.contentView
                     guard clip.bounds.minY != 200 else { return true }
                     page.scrollerStyle = .overlay

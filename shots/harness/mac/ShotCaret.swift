@@ -52,14 +52,7 @@ enum ShotCaret {
     {
         guard let top = window.contentView?.superview ?? window.contentView
         else { return [] }
-        return indicators(below: top)
-    }
-
-    private static func indicators(below view: NSView)
-        -> [NSTextInsertionIndicator]
-    {
-        (view as? NSTextInsertionIndicator).map { [$0] } ?? []
-            + view.subviews.flatMap(indicators(below:))
+        return top.views(of: NSTextInsertionIndicator.self)
     }
 
     /// Whether `indicator` shows, or fades while it hides.

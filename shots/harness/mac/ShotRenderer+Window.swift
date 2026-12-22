@@ -987,16 +987,16 @@ extension NSWindow {
     /// view itself stays opaque: the layers in it, its knob and the knob's
     /// track, take the opacity that AppKit fades.
     fileprivate var showsOverlayScrollBar: Bool {
-        func shows(_ view: NSView) -> Bool {
-            guard !view.isHidden else { return false }
-            guard let scroller = view as? NSScroller else {
-                return view.subviews.contains(where: shows)
-            }
-            return scroller.scrollerStyle == .overlay
-                && (scroller.layer?.sublayers ?? [])
-                    .contains { !$0.isHidden && $0.opacity > 0 }
+        guard let top = contentView?.superview ?? contentView else {
+            return false
         }
-        return (contentView?.superview ?? contentView).map(shows) == true
+        return top.views(of: NSScroller.self)
+            .contains { scroller in
+                scroller.scrollerStyle == .overlay
+                    && !scroller.isHiddenOrHasHiddenAncestor
+                    && (scroller.layer?.sublayers ?? [])
+                        .contains { !$0.isHidden && $0.opacity > 0 }
+            }
     }
 
     /// SwiftUI's window for a sheet it presents.

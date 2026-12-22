@@ -11,16 +11,9 @@ enum PictureText {
     static func areas(in window: NSWindow) -> [any NSAccessibilityProtocol] {
         ([window] + window.hungSheets)
             .compactMap(\.contentView)
-            .flatMap(overlays(below:))
+            .flatMap { $0.views(of: ImageAnalysisOverlayView.self) }
             .flatMap { $0.accessibilityChildren() ?? [] }
             .compactMap { $0 as? any NSAccessibilityProtocol }
             .filter { $0.accessibilityRole() == .textArea }
-    }
-
-    private static func overlays(below view: NSView)
-        -> [ImageAnalysisOverlayView]
-    {
-        (view as? ImageAnalysisOverlayView).map { [$0] }
-            ?? view.subviews.flatMap(overlays(below:))
     }
 }
