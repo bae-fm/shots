@@ -1055,6 +1055,48 @@ struct ShotDisplayTests {
         #expect(corner.alphaComponent >= alpha - 0.01, "\(corner)")
     }
 
+    /// macOS marks a panel that its opaque sheet covers whole as occluded,
+    /// and the scene is captured with the sheet over the panel.
+    @Test
+    func aPanelUnderItsSheetIsShot() async throws {
+        let cover = Cover(.white, inset: 150)
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        sheet.isReleasedWhenClosed = false
+        sheet.animationBehavior = .none
+        sheet.contentView = NSHostingView(rootView: Color.red)
+        let scene = ShotScene(
+            id: "a panel under its sheet",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear,
+                isDrawn: { _ in
+                    if cover.panel.attachedSheet == nil {
+                        cover.panel.beginSheet(sheet)
+                    }
+                    return true
+                }
+            )
+        }
+        let capture = try await render(
+            scene,
+            in: CoverLook(cover: cover),
+            on: try ShotDisplay.leased()
+        )
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        let middle = try #require(
+            image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)
+        )
+        #expect(middle.redComponent > 0.8, "\(middle)")
+        #expect(middle.greenComponent < 0.5, "\(middle)")
+    }
+
     /// A panel over the point where the capture reads its backdrop fails the
     /// scene at once, rather than at the end of its time.
     @Test

@@ -554,20 +554,14 @@ extension ShotRenderer {
         by deadline: ContinuousClock.Instant
     ) async throws -> Data {
         try placement.check()
-        // Sheets on the main window can be covered by any panel. Sheets
-        // on a panel can be covered by panels above it.
-        let hung =
-            sheets(hungFrom: window, under: panels)
-            + panels.enumerated()
-            .flatMap { index, panel in
-                sheets(
-                    hungFrom: panel,
-                    under: Array(panels.dropFirst(index + 1))
-                )
-            }
-        let sheets = hung.map(\.sheet)
-        let shown = [window] + sheets + panels
-        let drawn = sheets.flatMap(\.drawnWindows)
+        let parents = [window] + panels
+        let shown = [window] + parents.flatMap(\.hungSheets) + panels
+        // What the window server draws the scene through, bottom to top: the
+        // window, its sheets, and then each panel with its sheets.
+        let layers = parents.flatMap { parent in
+            [[parent]] + parent.hungSheets.map(\.drawnWindows)
+        }
+        let drawn = layers.flatMap { $0 }
         let end = HangGuard.end(by: deadline)
         func id(_ window: NSWindow) -> CGWindowID {
             CGWindowID(window.windowNumber)
@@ -576,25 +570,19 @@ extension ShotRenderer {
             // macOS marks a window that an opaque window drawn over it covers
             // whole as occluded.
             let over = Dictionary(
-                [(ObjectIdentifier(window), drawn + panels)]
-                    + panels.enumerated()
-                    .map { index, panel in
-                        (
-                            ObjectIdentifier(panel),
-                            Array(panels.dropFirst(index + 1))
-                        )
-                    }
-                    + hung.flatMap { entry in
-                        entry.sheet.drawnWindows.map {
-                            (ObjectIdentifier($0), entry.under)
-                        }
+                layers.enumerated()
+                    .flatMap {
+                        index,
+                        layer -> [(ObjectIdentifier, [NSWindow])] in
+                        let higher = layers.dropFirst(index + 1).flatMap { $0 }
+                        return layer.map { (ObjectIdentifier($0), higher) }
                     },
                 uniquingKeysWith: { _, _ in
                     fatalError("a window is drawn at two places of a scene")
                 }
             )
             try await shownOnScreen(
-                [window] + drawn + panels,
+                drawn,
                 over: over,
                 scene: scene,
                 requiring: placement,
@@ -611,7 +599,7 @@ extension ShotRenderer {
             )
             logFocus(of: window, scene: scene)
             try placement.check()
-            let above = (drawn + panels).map(id)
+            let above = drawn.dropFirst().map(id)
             let sceneID = scene.id
             return try await captureWhilePlaced(
                 window,
@@ -713,24 +701,6 @@ extension ShotRenderer {
             changedDuringCapture: moved.withLock { $0 }
         )
         return try result.get()
-    }
-
-    /// The sheets hung from `parent`, each sheet hung from the one before it,
-    /// each with the windows the window server draws over it: the sheets hung
-    /// after it, as they are drawn, and `overlays`.
-    private static func sheets(
-        hungFrom parent: NSWindow,
-        under overlays: [NSWindow]
-    ) -> [(sheet: NSWindow, under: [NSWindow])] {
-        let chain = parent.hungSheets
-        return chain.enumerated()
-            .map { index, sheet in
-                (
-                    sheet,
-                    chain.dropFirst(index + 1).flatMap(\.drawnWindows)
-                        + overlays
-                )
-            }
     }
 
     /// `window` and the windows `above` it, over `backdrop` in `shade`. The
