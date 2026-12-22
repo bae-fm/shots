@@ -8,11 +8,23 @@ import VisionKit
 enum PictureText {
     /// The text areas that the overlays in `window` and the sheets over it
     /// list.
-    static func areas(in window: NSWindow) -> [any NSAccessibilityProtocol] {
-        ([window] + window.hungSheets)
+    static func areas(
+        in window: NSWindow,
+        subject: String
+    ) throws -> [any NSAccessibilityProtocol] {
+        try ([window] + window.hungSheets)
             .flatMap { $0.views(of: ImageAnalysisOverlayView.self) }
             .flatMap { $0.accessibilityChildren() ?? [] }
-            .compactMap { $0 as? any NSAccessibilityProtocol }
+            .map { child in
+                guard let element = child as? any NSAccessibilityProtocol
+                else {
+                    throw AccessibilityTree.ReadError.pictureTextNotAnElement(
+                        subject,
+                        child: String(describing: child)
+                    )
+                }
+                return element
+            }
             .filter { $0.accessibilityRole() == .textArea }
     }
 }

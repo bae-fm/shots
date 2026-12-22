@@ -133,7 +133,8 @@ struct AccessibilityTree: Sendable {
         let listed = try listedWindow(window, subject: subject)
         let typing = TypingField.find(in: window).map { ReadMark($0) }
         defer { typing?.remove() }
-        let pictureTexts = PictureText.areas(in: window).map { ReadMark($0) }
+        let pictureTexts = try PictureText.areas(in: window, subject: subject)
+            .map { ReadMark($0) }
         defer { for text in pictureTexts { text.remove() } }
         var reader = Reader(
             origin: listed.origin,
@@ -705,6 +706,7 @@ extension AccessibilityTree {
             frame: CGRect,
             scrollViews: [CGRect]
         )
+        case pictureTextNotAnElement(String, child: String)
 
         /// A failed read of one attribute.
         struct AttributeFailure: Error, CustomStringConvertible {
@@ -753,6 +755,10 @@ extension AccessibilityTree {
                     + "\(subject)'s window, where no AppKit scroll view is, so "
                     + "the list cannot tell which of its rows show; the "
                     + "window's scroll views are at \(scrollViews)"
+            case .pictureTextNotAnElement(let subject, let child):
+                "VisionKit's overlay over a picture in \(subject)'s window "
+                    + "lists \(child), which is no accessibility element, so "
+                    + "the list cannot tell the picture's text apart"
             }
         }
     }
