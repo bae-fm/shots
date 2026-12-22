@@ -280,29 +280,44 @@ fn outside(area: Bounds, own: Bounds) -> impl Iterator<Item = Bounds> {
     .flatten()
 }
 
-/// Where the other texts of <pairs> draw on one side, past the box <own> of
-/// the element measured there, and inside its measured <area>: a
-/// neighbour's glyph that the area reaches is no part of the element's
-/// drawing. A text whose box holds <own>, such as the sentence of a link,
-/// draws around the element, which can draw past its own box into it, and
-/// is left as it is. <bounds> gives an entry's box on the side.
+/// Where the other elements of <pairs> draw on one side, past the box <own>
+/// of the element measured there, and inside its measured <area>: what a
+/// neighbour draws where the area reaches it, such as a glyph or the fill of
+/// a selected radio, is no part of the element's drawing. Two kinds of
+/// element are left as they are. An element inside the measured one or around
+/// it in <list>, the side's elements, draws part of it, as a control's knob
+/// does, or draws around it, as its container does. An element whose box
+/// holds <own>, such as the sentence of a link, draws around it too, and the
+/// measured element can draw past its own box into that box.
 fn beside(
+    list: &[Element],
     pairs: &[(Entry, Entry)],
     measured: &Entry,
     entry: impl Fn(&(Entry, Entry)) -> &Entry,
-    bounds: impl Fn(&Entry) -> Bounds,
     own: Bounds,
     area: Bounds,
 ) -> Vec<Bounds> {
     pairs
         .iter()
         .map(entry)
-        .filter(|other| other.index != measured.index && other.kind == Role::Text)
-        .map(bounds)
+        .filter(|other| other.index != measured.index && !nested(list, measured, other))
+        .map(|other| other.bounds(list))
         .filter(|there| !holds(*there, own))
         .filter_map(|there| there.inside(area))
         .flat_map(|there| outside(there, own))
         .collect()
+}
+
+/// Whether an element of the entry <first> holds an element of <second> in
+/// the tree of <list>, or the other way round.
+fn nested(list: &[Element], first: &Entry, second: &Entry) -> bool {
+    let elements = |entry: &Entry| [&[entry.index][..], &entry.folded].concat();
+    let of_second = elements(second);
+    elements(first).into_iter().any(|a| {
+        of_second
+            .iter()
+            .any(|&b| cover::descends_from(list, a, b) || cover::descends_from(list, b, a))
+    })
 }
 
 /// Each pair's move and the moved and resized warnings of the pairs, from
@@ -394,18 +409,18 @@ pub(crate) fn drawn_places(
             measured_area(shot_box, board_box),
         );
         let board_ink = board_ink.hiding(beside(
+            board.elements,
             pairs,
             b,
             |(other, _)| other,
-            |other| other.bounds(board.elements),
             board_box,
             board_area,
         ));
         let shot_ink = shot_ink.hiding(beside(
+            shot.elements,
             pairs,
             s,
             |(_, other)| other,
-            |other| other.bounds(shot.elements),
             shot_box,
             shot_area,
         ));

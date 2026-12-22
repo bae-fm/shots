@@ -530,6 +530,77 @@ fn neighbouring_glyphs_in_the_sample_rows_leave_text_geometry_unchanged() {
     );
 }
 
+/// Three radios that touch, the middle one filled with a capsule: the capsule
+/// starts and ends half a point apart on the two sides, inside the measured
+/// areas of the radios beside it.
+#[test]
+fn a_neighbouring_radio_s_fill_is_no_part_of_a_radio_s_drawing() {
+    let drawing = |boxes: [(f64, f64); 3]| {
+        let elements: Vec<Element> = ["Off", "Only me", "Everyone"]
+            .into_iter()
+            .zip(boxes)
+            .map(|(words, (x, width))| boxed(Role::Radio, words, x, 3.0, width, 24.0))
+            .collect();
+        let capsule = elements[1].bounds;
+        Drawing {
+            elements,
+            picture: painted(
+                220.0,
+                30.0,
+                SCALE,
+                &[
+                    (capsule, [160, 160, 170]),
+                    (at(16.0, 9.0, 22.0, 12.0), WHITE),
+                    (at(66.0, 9.0, 48.0, 12.0), WHITE),
+                    (at(147.0, 9.0, 52.0, 12.0), WHITE),
+                ],
+            ),
+        }
+    };
+    let board = drawing([(3.0, 47.5), (50.5, 79.0), (129.5, 86.0)]);
+    let shot = drawing([(3.0, 48.0), (51.0, 79.0), (130.0, 86.0)]);
+    let warnings = warnings_on(Platform::Gpui, &board, &shot, 0.0, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// A switch whose knob, a child of it, draws past the switch's box: the
+/// switch's drawing grows with the knob's.
+#[test]
+fn a_child_drawn_past_a_control_s_box_is_part_of_the_control_s_drawing() {
+    let drawing = |width, knob_end: f64| {
+        let mut knob = boxed(Role::Image, "Knob", 80.0, 15.0, knob_end - 80.0, 20.0);
+        knob.parent = Some(0);
+        let ink = knob.bounds;
+        Drawing::new(
+            vec![boxed(Role::Toggle, "Sync", 10.0, 10.0, width, 30.0), knob],
+            &[None, Some(ink)],
+        )
+    };
+    let board = drawing(110.0, 110.0);
+    let shot = drawing(100.0, 120.0);
+    let warnings = warnings_on(Platform::Gpui, &board, &shot, 0.0, false);
+    assert!(
+        warnings.contains(&"“Sync” is 10 pt wider in the shot".to_owned()),
+        "{warnings:?}"
+    );
+}
+
+/// A knob that draws past its switch, the knob's parent: the parent's box
+/// hides none of what the knob draws.
+#[test]
+fn a_parent_s_box_hides_nothing_of_a_child_s_drawing() {
+    let drawing = |x: f64| {
+        let mut knob = boxed(Role::Image, "Knob", x, 15.0, 110.0 - x, 20.0);
+        knob.parent = Some(0);
+        Drawing::new(
+            vec![boxed(Role::Toggle, "Sync", 10.0, 10.0, 90.0, 30.0), knob],
+            &[None, Some(at(80.0, 15.0, 30.0, 20.0))],
+        )
+    };
+    let warnings = warnings_on(Platform::Gpui, &drawing(90.0), &drawing(80.0), 0.0, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 #[test]
 fn a_track_drawn_thinner_is_resized() {
     let mut board = buttons();
