@@ -1570,3 +1570,109 @@ fn the_sentence_around_a_link_hides_none_of_the_link_s_drawing() {
     );
     assert_eq!(warnings(&board, &shot), Vec::<String>::new());
 }
+
+/// One side with <elements> in a frame 402 pt wide and 600 pt high, which
+/// draws <shapes>.
+fn phone(elements: Vec<Element>, shapes: &[(Bounds, [u8; 3])]) -> Drawing {
+    Drawing {
+        elements,
+        picture: painted(402.0, 600.0, SCALE, shapes),
+    }
+}
+
+/// ios.component.lightbox.one-image: the image fills y 59 to 461 from edge
+/// to edge, its bottom rows, from y 452, unlike the page, and "front.jpg"
+/// under it has the box <text> and glyphs <glyphs> wide.
+fn lightbox((x, y, width, height): (f64, f64, f64, f64), glyphs: f64) -> Drawing {
+    let image = boxed(Role::Image, "Cover", 0.0, 59.0, 402.0, 402.0);
+    let art = (at(0.0, 452.0, 402.0, 9.0), [180, 90, 60]);
+    phone(
+        vec![image, boxed(Role::Text, "front.jpg", x, y, width, height)],
+        &[art, (at(201.0 - glyphs / 2.0, 467.0, glyphs, 9.0), WHITE)],
+    )
+}
+
+#[test]
+fn a_neighbour_s_strip_is_left_out_of_both_sides_of_a_text_under_an_image() {
+    // The board boxes the text by its glyphs, the shot by the bar below the
+    // image, which reaches 9 pt up into the image.
+    let board = lightbox((176.8, 464.7, 48.3, 14.3), 47.5);
+    let shot = lightbox((0.0, 452.0, 402.0, 68.0), 47.5);
+    assert_eq!(
+        warnings_on(Platform::Ios, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn glyphs_that_grew_in_a_large_box_over_a_neighbour_still_warn() {
+    let board = lightbox((176.8, 464.7, 48.3, 14.3), 47.5);
+    let shot = lightbox((0.0, 452.0, 402.0, 68.0), 60.0);
+    assert_eq!(
+        warnings_on(Platform::Ios, &board, &shot, 0.0, false),
+        ["“front.jpg” is 12.5 pt wider in the shot"]
+    );
+}
+
+#[test]
+fn a_neighbour_s_strip_is_left_out_of_both_sides_of_a_row_under_a_bar() {
+    // ios.playlists.playlist.scrolled-no-picture: the shot's box of the first
+    // track row reaches 6 pt up under the bar, whose Back button draws down
+    // to y 90.
+    let playlist = |y: f64, height: f64| {
+        let elements = vec![
+            boxed(Role::Button, "Back", 16.0, 50.0, 44.0, 44.0),
+            boxed(Role::Text, "Road Trip", 150.0, 62.0, 100.0, 32.0),
+            boxed(Role::Button, "Options", 342.0, 62.0, 44.0, 44.0),
+            boxed(Role::Button, "Opening Track", 16.0, y, 370.0, height),
+        ];
+        phone(
+            elements,
+            &[
+                (at(30.0, 74.0, 12.0, 16.0), WHITE),
+                (at(170.0, 70.0, 60.0, 14.0), WHITE),
+                (at(356.0, 76.0, 16.0, 8.0), WHITE),
+                (at(20.0, 106.0, 200.0, 26.0), WHITE),
+            ],
+        )
+    };
+    let (board, shot) = (playlist(94.0, 44.0), playlist(88.0, 56.0));
+    assert_eq!(
+        warnings_on(Platform::Ios, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
+
+/// A text "Name" in a box <width> wide that draws 60 pt of glyphs, past a
+/// 50 pt box, and <neighbour>, listed before it and drawing nothing of its
+/// own.
+fn beside_name(neighbour: Element, width: f64) -> Drawing {
+    let mut name = boxed(Role::Text, "Name", 100.0, 100.0, width, 14.0);
+    name.parent = neighbour.parent;
+    Drawing::new(
+        vec![neighbour, name],
+        &[None, Some(at(100.0, 102.0, 60.0, 10.0))],
+    )
+}
+
+#[test]
+fn a_neighbour_whose_box_holds_the_element_on_one_side_hides_nothing_on_either() {
+    // The group's box holds the board's 50 pt box of the text and not the
+    // shot's 70 pt one.
+    let group = || boxed(Role::Other, "Group", 90.0, 90.0, 75.0, 40.0);
+    let (board, shot) = (beside_name(group(), 50.0), beside_name(group(), 70.0));
+    assert_eq!(warnings(&board, &shot), Vec::<String>::new());
+}
+
+#[test]
+fn an_element_inside_the_measured_one_on_one_side_hides_nothing_on_either() {
+    // The board's list puts the badge inside the text, and the shot's list
+    // puts it beside the text.
+    let badge = boxed(Role::Image, "Badge", 150.0, 100.0, 10.0, 14.0);
+    let mut board = beside_name(badge.clone(), 50.0);
+    board.elements.swap(0, 1);
+    board.elements[1].parent = Some(0);
+    let mut shot = beside_name(badge, 70.0);
+    shot.elements.swap(0, 1);
+    assert_eq!(warnings(&board, &shot), Vec::<String>::new());
+}

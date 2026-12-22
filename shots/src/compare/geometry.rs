@@ -211,36 +211,69 @@ fn glyphs_before(board: &[Element], pairs: &[(Entry, Entry)], entry: &Entry) -> 
         .sum()
 }
 
-/// The span of one axis in which a side measures a pair's drawing, as start
-/// and length, from its own box's span <own> and the other side's <other>.
-/// Where one span holds the other, within the box tolerance, it is the union
-/// of the two, the same on both sides: a box may be smaller than what it
-/// draws, as a slider's box of its track is smaller than its knob, or hold a
-/// text that the other side's box hugs, aligned to either end. Where neither
-/// holds the other, the element moved, and the span is the side's own, grown
-/// about its middle to the other's length: the gap between the two boxes holds
-/// other elements.
-fn measured_span(own: (f64, f64), other: (f64, f64)) -> (f64, f64) {
-    let end = |span: (f64, f64)| span.0 + span.1;
+/// A span of one axis, as start and length.
+type Span = (f64, f64);
+
+/// The spans of one axis in which a side measures a pair's drawing, from its
+/// own box's span <own> and the other side's <other>: the span of its area,
+/// and within it the span in which a neighbour's drawing is read too.
+/// Where one span holds the other, within the box tolerance, the area's is
+/// the union of the two, the same on both sides: a box may be smaller than
+/// what it draws, as a slider's box of its track is smaller than its knob, or
+/// hold a text that the other side's box hugs, aligned to either end. A
+/// neighbour is then read in the part the two spans share, also the same on
+/// both sides, so that its drawing counts on both or on neither. Where
+/// neither span holds the other, the element moved: the area's span is the
+/// side's own, grown about its middle to the other's length, since the gap
+/// between the two boxes holds other elements, and a neighbour is read in the
+/// side's own span.
+fn measured_spans(own: Span, other: Span) -> (Span, Span) {
+    let end = |span: Span| span.0 + span.1;
     if spans(own, other) || spans(other, own) {
-        let start = own.0.min(other.0);
-        (start, end(own).max(end(other)) - start)
+        let (first, last) = (own.0.min(other.0), own.0.max(other.0));
+        (
+            (first, end(own).max(end(other)) - first),
+            (last, end(own).min(end(other)) - last),
+        )
     } else {
         let grow = (other.1 - own.1).max(0.0) / 2.0;
-        (own.0 - grow, own.1 + 2.0 * grow)
+        ((own.0 - grow, own.1 + 2.0 * grow), own)
     }
 }
 
-/// The area of one side in which a pair's drawing is measured, from the
-/// side's box <own> and the other side's <other> ([`measured_span`]).
-fn measured_area(own: Bounds, other: Bounds) -> Bounds {
-    let (x, width) = measured_span((own.x, own.width), (other.x, other.width));
-    let (y, height) = measured_span((own.y, own.height), (other.y, other.height));
-    Bounds {
-        x,
-        y,
-        width,
-        height,
+/// Where one side measures a pair's drawing ([`measured_spans`]).
+struct Measure {
+    /// The area in which the drawing is measured.
+    area: Bounds,
+    /// The box outside which what a neighbour draws in the area is left out.
+    neighbours: Bounds,
+}
+
+impl Measure {
+    /// The measure of the side whose box of the pair is <own>, against the
+    /// other side's <other>.
+    fn of(own: Bounds, other: Bounds) -> Self {
+        let (x, neighbours_x) = measured_spans((own.x, own.width), (other.x, other.width));
+        let (y, neighbours_y) = measured_spans((own.y, own.height), (other.y, other.height));
+        let bounds = |(x, width): Span, (y, height): Span| Bounds {
+            x,
+            y,
+            width,
+            height,
+        };
+        Self {
+            area: bounds(x, y),
+            neighbours: bounds(neighbours_x, neighbours_y),
+        }
+    }
+
+    /// The parts of a neighbour's box <there> that the measure leaves out.
+    fn hidden(&self, there: Bounds) -> impl Iterator<Item = Bounds> {
+        let neighbours = self.neighbours;
+        there
+            .inside(self.area)
+            .into_iter()
+            .flat_map(move |there| outside(there, neighbours))
     }
 }
 
@@ -280,32 +313,37 @@ fn outside(area: Bounds, own: Bounds) -> impl Iterator<Item = Bounds> {
     .flatten()
 }
 
-/// Where the other elements of <pairs> draw on one side, past the box <own>
-/// of the element measured there, and inside its measured <area>: what a
-/// neighbour draws where the area reaches it, such as a glyph or the fill of
-/// a selected radio, is no part of the element's drawing. Two kinds of
-/// element are left as they are. An element inside the measured one or around
-/// it in <list>, the side's elements, draws part of it, as a control's knob
-/// does, or draws around it, as its container does. An element whose box
-/// holds <own>, such as the sentence of a link, draws around it too, and the
-/// measured element can draw past its own box into that box.
+/// What the measures <measures> of the pair <measured> leave out of the board
+/// and of the shot, in the lists <lists>: what the other elements of <pairs>
+/// draw in each side's area, outside the box in which a neighbour is read,
+/// such as a glyph or the fill of a selected radio, is no part of the pair's
+/// drawing. Two kinds of element are left as they are, on both sides when
+/// either side's list shows one of them. An element inside the measured one or
+/// around it draws part of it, as a control's knob does, or draws around it,
+/// as its container does. An element whose box holds the measured one's, such
+/// as the sentence of a link, draws around it too, and the measured element
+/// can draw past its own box into that box.
 fn beside(
-    list: &[Element],
+    lists: (&[Element], &[Element]),
     pairs: &[(Entry, Entry)],
-    measured: &Entry,
-    entry: impl Fn(&(Entry, Entry)) -> &Entry,
-    own: Bounds,
-    area: Bounds,
-) -> Vec<Bounds> {
-    pairs
-        .iter()
-        .map(entry)
-        .filter(|other| other.index != measured.index && !nested(list, measured, other))
-        .map(|other| other.bounds(list))
-        .filter(|there| !holds(*there, own))
-        .filter_map(|there| there.inside(area))
-        .flat_map(|there| outside(there, own))
-        .collect()
+    measured: (&Entry, &Entry),
+    measures: (&Measure, &Measure),
+) -> (Vec<Bounds>, Vec<Bounds>) {
+    let around = |list: &[Element], measured: &Entry, other: &Entry| {
+        nested(list, measured, other) || holds(other.bounds(list), measured.bounds(list))
+    };
+    let (mut board, mut shot) = (Vec::new(), Vec::new());
+    for (b, s) in pairs {
+        if b.index == measured.0.index
+            || around(lists.0, measured.0, b)
+            || around(lists.1, measured.1, s)
+        {
+            continue;
+        }
+        board.extend(measures.0.hidden(b.bounds(lists.0)));
+        shot.extend(measures.1.hidden(s.bounds(lists.1)));
+    }
+    (board, shot)
 }
 
 /// Whether an element of the entry <first> holds an element of <second> in
@@ -321,14 +359,14 @@ fn nested(list: &[Element], first: &Entry, second: &Entry) -> bool {
 
 /// Each pair's move and the moved and resized warnings of the pairs, from
 /// what each draws: its ink ([`Inked::ink`](super::ink::Inked::ink)) on each
-/// side, measured in an area of its two boxes ([`measured_area`]), at the
-/// edges that the two sides' ink gives ([`edges`]). A pair that draws nothing
-/// on a side, or whose area the measure cannot read there, has no move and
-/// warns of no place or size: the colour and region checks speak for a
-/// drawing that one side lacks, and a note names the pair and why. A pair
-/// that something draws over on either side ([`cover::over`]) is not measured
-/// either: its box holds the cover's pixels, which would read as the
-/// element's move or resize.
+/// side, measured in an area of its two boxes ([`Measure`]) without what its
+/// neighbours draw there ([`beside`]), at the edges that the two sides' ink
+/// gives ([`edges`]). A pair that draws nothing on a side, or whose area the
+/// measure cannot read there, has no move and warns of no place or size: the
+/// colour and region checks speak for a drawing that one side lacks, and a
+/// note names the pair and why. A pair that something draws over on either
+/// side ([`cover::over`]) is not measured either: its box holds the cover's
+/// pixels, which would read as the element's move or resize.
 ///
 /// A move is the shift the edges that show give ([`Shows`]): an edge that the
 /// frame cuts says nothing of where the drawing is, and a text of several
@@ -403,26 +441,19 @@ pub(crate) fn drawn_places(
             continue;
         }
         let (board_box, shot_box) = (b.bounds(board.elements), s.bounds(shot.elements));
-        let (board_area, shot_area) = (
-            measured_area(board_box, shot_box),
-            measured_area(shot_box, board_box),
+        let (board_measure, shot_measure) = (
+            Measure::of(board_box, shot_box),
+            Measure::of(shot_box, board_box),
         );
-        let board_ink = board_ink.hiding(beside(
-            board.elements,
+        let (board_hidden, shot_hidden) = beside(
+            (board.elements, shot.elements),
             pairs,
-            b,
-            |(other, _)| other,
-            board_box,
-            board_area,
-        ));
-        let shot_ink = shot_ink.hiding(beside(
-            shot.elements,
-            pairs,
-            s,
-            |(_, other)| other,
-            shot_box,
-            shot_area,
-        ));
+            (b, s),
+            (&board_measure, &shot_measure),
+        );
+        let board_ink = board_ink.hiding(board_hidden);
+        let shot_ink = shot_ink.hiding(shot_hidden);
+        let (board_area, shot_area) = (board_measure.area, shot_measure.area);
         let board_background = Background::for_role(b, platform);
         let shot_background = Background::for_role(s, platform);
         let (from, to) = match (
