@@ -8,3 +8,10 @@ extension NSView {
             + subviews.flatMap { $0.views(of: kind) }
     }
 }
+
+extension NSWindow {
+    /// The views of `kind` in the window, its title bar and toolbar included.
+    func views<Kind: NSView>(of kind: Kind.Type) -> [Kind] {
+        (contentView?.superview ?? contentView)?.views(of: kind) ?? []
+    }
+}

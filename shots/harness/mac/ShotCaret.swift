@@ -26,7 +26,9 @@ enum ShotCaret {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for window in windows {
-            for indicator in indicators(in: window) {
+            // Each text view, a focused field's editor among them, draws its
+            // caret through an insertion indicator.
+            for indicator in window.views(of: NSTextInsertionIndicator.self) {
                 showed = showed || shows(indicator)
                 frames.append(indicator.convert(indicator.bounds, to: nil))
                 indicator.displayMode = .hidden
@@ -42,17 +44,6 @@ enum ShotCaret {
         CATransaction.commit()
         CATransaction.flush()
         return Found(showed: showed, frames: frames)
-    }
-
-    /// The insertion indicators below the frame view of `window`: each text
-    /// view, a focused field's editor among them, draws its caret through
-    /// one.
-    private static func indicators(in window: NSWindow)
-        -> [NSTextInsertionIndicator]
-    {
-        guard let top = window.contentView?.superview ?? window.contentView
-        else { return [] }
-        return top.views(of: NSTextInsertionIndicator.self)
     }
 
     /// Whether `indicator` shows, or fades while it hides.
