@@ -5,13 +5,13 @@ import Testing
 @testable import ShotHarness
 
 /// A look that adds nothing to a scene's view or window.
-private struct PlainLook: ShotLook {
+struct PlainLook: ShotLook {
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
         PlainDressing(rootView: view)
     }
 }
 
-private struct PlainDressing: ShotDressing {
+struct PlainDressing: ShotDressing {
     let rootView: AnyView
     let overlays: [ShotOverlay] = []
 
@@ -1556,7 +1556,7 @@ struct ShotDisplayTests {
     }
 
     @Test
-    func onlyTheHIDSystemsEventsComeFromThePerson() throws {
+    func anEventATestMakesIsNotFromThePerson() throws {
         let hid = CGEventSource(stateID: .hidSystemState)
         let person = try #require(
             CGEvent(keyboardEventSource: hid, virtualKey: 7, keyDown: true)
@@ -1587,6 +1587,20 @@ struct ShotDisplayTests {
             )
         )
         #expect(!PersonInputDrop.isFromPerson(made))
+        let crossing = try #require(
+            NSEvent.enterExitEvent(
+                with: .mouseEntered,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )
+        )
+        #expect(!PersonInputDrop.isFromPerson(crossing))
     }
 
     /// A key the person presses while a scene's field has the focus leaves
@@ -1703,7 +1717,7 @@ struct ShotDisplayTests {
 
     /// `scene` captured in `look`, the plain one unless given, on `display`.
     /// No scene here is a component, so the boards' sizes list none.
-    private func render(
+    func render(
         _ scene: ShotScene,
         in look: some ShotLook = PlainLook(),
         on display: ShotDisplay
@@ -1720,7 +1734,7 @@ struct ShotDisplayTests {
 
 /// The foreground of a Mac where no other test takes turns: each turn starts
 /// at once.
-private struct UnsharedForeground: ShotForeground {
+struct UnsharedForeground: ShotForeground {
     let testHostBundleIdentifiers: Set<String> = []
 
     func inTurn<Result>(

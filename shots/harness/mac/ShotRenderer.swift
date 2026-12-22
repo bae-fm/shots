@@ -492,10 +492,19 @@ enum ShotRenderer {
 /// sheet hung from it, which AppKit makes key as it begins, takes no key
 /// focus while the app is not active, as it is only during a scene's turn
 /// (`ShotForeground`). It says it can be key and main, as the app's own
-/// windows do.
+/// windows do, and that the pointer is outside it.
 final class ShotPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    /// The person's pointer can rest where the shot display lies, and a scene
+    /// that shows hover stages it. After an update SwiftUI asks the window
+    /// where the pointer is and hovers the view under it, with no event that
+    /// `PersonInputDrop` could drop. AppKit's `ignoresMouseEvents` changes
+    /// neither.
+    override var mouseLocationOutsideOfEventStream: NSPoint {
+        NSPoint(x: -1, y: -1)
+    }
 
     /// A panel of `style` that stays up while the app is not active.
     convenience init(
