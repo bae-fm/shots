@@ -608,9 +608,9 @@ extension ShotRenderer {
                 on: display,
                 scene: scene
             ) { size in
-                let backdrop = ShotBackdrop(under: window)
+                let backdrop = try ShotBackdrop(under: window, on: display)
                 defer { backdrop.close() }
-                let (black, corners) = try await picture(
+                let black = try await picture(
                     of: window,
                     above: above,
                     on: display,
@@ -619,10 +619,8 @@ extension ShotRenderer {
                     scene: scene,
                     requiring: placement,
                     by: end
-                ) { !$0.isEmpty }
-                // A window over a corner of the scene's hides the backdrop
-                // there in both pictures.
-                let (white, _) = try await picture(
+                )
+                let white = try await picture(
                     of: window,
                     above: above,
                     on: display,
@@ -631,7 +629,7 @@ extension ShotRenderer {
                     scene: scene,
                     requiring: placement,
                     by: end
-                ) { $0.isSuperset(of: corners) }
+                )
                 return try await Wait.result(by: deadline) {
                     try png(
                         ShotImage.cutOut(
@@ -725,10 +723,11 @@ extension ShotRenderer {
             }
     }
 
-    /// `window` and the windows `above` it, over `backdrop` in `shade`, and
-    /// the picture's corners that show the shade. The window server can draw
-    /// the backdrop later than the frame it is due at, so the picture is
-    /// taken again after later frames until `isShown` holds of its corners.
+    /// `window` and the windows `above` it, over `backdrop` in `shade`. The
+    /// window server can draw the backdrop later than the frame it is due at,
+    /// so the picture waits until the server shows the shade at the
+    /// backdrop's `probe`, a point that no window of the scene may cover: the
+    /// scene can paint each pixel of its own picture.
     private static func picture(
         of window: NSWindow,
         above: [CGWindowID],
@@ -737,9 +736,8 @@ extension ShotRenderer {
         of backdrop: ShotBackdrop,
         scene: ShotScene,
         requiring placement: Wait.Requirement,
-        by end: ContinuousClock.Instant,
-        until isShown: (Set<ShotImage.Corner>) -> Bool
-    ) async throws -> (CGImage, Set<ShotImage.Corner>) {
+        by end: ContinuousClock.Instant
+    ) async throws -> CGImage {
         guard let view = window.contentView else {
             throw ShotError.noContentView(scene.id)
         }
@@ -747,26 +745,36 @@ extension ShotRenderer {
         let size = window.frame.size
         let displayID = display.id
         let sceneID = scene.id
+        let probe = backdrop.probe
         backdrop.draw(shade)
-        while true {
+        var isShown = false
+        while !isShown {
             // The window server shows what AppKit drew at the display's next
             // frame, which the second frame follows.
             try await Wait.frames(2, of: view, requiring: placement, by: end)
-            let image = try await Wait.result(by: end) {
-                try await windowPicture(
-                    windowID,
-                    size: size,
-                    above: above,
-                    on: displayID,
-                    sceneId: sceneID
-                )
+            for id in [windowID] + above {
+                let frame = try shownFrame(of: id, sceneId: sceneID)
+                guard !frame.intersects(probe) else {
+                    throw ShotError.backdropCovered(sceneID, frame)
+                }
             }
-            let corners = try ShotImage.corners(
-                of: image,
+            let point = try await Wait.result(by: end) {
+                try await screenArea(probe, sceneId: sceneID)
+            }
+            isShown = try ShotImage.isWhole(
+                point,
                 in: shade.shown,
                 sceneId: sceneID
             )
-            if isShown(corners) { return (image, corners) }
+        }
+        return try await Wait.result(by: end) {
+            try await windowPicture(
+                windowID,
+                size: size,
+                above: above,
+                on: displayID,
+                sceneId: sceneID
+            )
         }
     }
 
@@ -775,17 +783,6 @@ extension ShotRenderer {
     /// its overlays with their native shadows and rims, over what lies under
     /// the window. The window server must already show every one of the
     /// windows on the screen.
-    ///
-    /// Of ScreenCaptureKit's captures, this one asks macOS for the screen
-    /// recording permission once for the whole process. A capture through a
-    /// content filter asks at each picture, and so does a list of the
-    /// shareable windows. macOS answers from tccd, which opens files for each
-    /// question: the questions of a few test processes that take pictures
-    /// side by side use up its file limit, and tccd then denies every
-    /// process on the Mac what it asks for. A stream asks as it starts and at
-    /// each change of its settings, but macOS draws its screen sharing button
-    /// over the buttons of a window that a stream shows. An app may capture its own windows without the
-    /// permission, and the picture then leaves out other apps' windows.
     @concurrent
     nonisolated private static func windowPicture(
         _ windowID: CGWindowID,
@@ -794,9 +791,6 @@ extension ShotRenderer {
         on displayID: CGDirectDisplayID,
         sceneId: String
     ) async throws -> CGImage {
-        guard #available(macOS 15.2, *) else {
-            throw ShotError.macOSTooOld(sceneId)
-        }
         func placement() throws -> WindowCapturePlacement {
             WindowCapturePlacement(
                 window: try shownFrame(of: windowID, sceneId: sceneId),
@@ -812,9 +806,7 @@ extension ShotRenderer {
                 placement: placed
             )
         }
-        let image = try await SCScreenshotManager.captureImage(
-            in: placed.window
-        )
+        let image = try await screenArea(placed.window, sceneId: sceneId)
         try Task.checkCancellation()
         let current = try placement()
         guard current == placed else {
@@ -829,6 +821,31 @@ extension ShotRenderer {
             height: Int(size.height) * scale,
             sceneId: sceneId
         )
+    }
+
+    /// The part of the screen under `area`, in the window server's
+    /// coordinates, as the server shows it.
+    ///
+    /// Of ScreenCaptureKit's captures, this one asks macOS for the screen
+    /// recording permission once for the whole process. A capture through a
+    /// content filter asks at each picture, and so does a list of the
+    /// shareable windows. macOS answers from tccd, which opens files for each
+    /// question: the questions of a few test processes that take pictures
+    /// side by side use up its file limit, and tccd then denies every
+    /// process on the Mac what it asks for. A stream asks as it starts and at
+    /// each change of its settings, but macOS draws its screen sharing button
+    /// over the buttons of a window that a stream shows. An app may capture
+    /// its own windows without the permission, and the picture then leaves
+    /// out other apps' windows.
+    @concurrent
+    nonisolated private static func screenArea(
+        _ area: CGRect,
+        sceneId: String
+    ) async throws -> CGImage {
+        guard #available(macOS 15.2, *) else {
+            throw ShotError.macOSTooOld(sceneId)
+        }
+        return try await SCScreenshotManager.captureImage(in: area)
     }
 
     /// `image` as the bytes of a PNG of `size` points.

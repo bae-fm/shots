@@ -40,6 +40,9 @@ enum ShotError: Error, CustomStringConvertible {
     case macOSTooOld(String)
     /// The scene drew differently over the two backdrops of its picture.
     case changedDuringCapture(String)
+    /// A window of the scene, with this frame, reaches the point of the
+    /// shot display where the capture reads its backdrop.
+    case backdropCovered(String, CGRect)
     /// The window server gives no frame for the scene's window.
     case windowNotListed(String)
     /// The window server did not show a window of the scene in time: that
@@ -103,6 +106,10 @@ enum ShotError: Error, CustomStringConvertible {
         case .changedDuringCapture(let id):
             "scene \(id) changed while its picture was taken, so the picture "
                 + "would mix two states"
+        case .backdropCovered(let id, let frame):
+            "scene \(id) shows a window with frame \(frame), which covers "
+                + "the bottom right of the shot display's free area, where "
+                + "the capture reads its backdrop"
         case .windowNotListed(let id):
             "the window server gives no frame for scene \(id)'s window"
         case .windowNotDrawn(let id, .some(let frame), let state):

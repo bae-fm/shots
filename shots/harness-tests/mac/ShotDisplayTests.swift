@@ -221,6 +221,64 @@ private struct AlertOverSheetDressing: ShotDressing {
     func undress() { alert.takeDown() }
 }
 
+/// A look that puts one flat panel over a scene's window.
+private struct CoverLook: ShotLook {
+    let cover: Cover
+
+    func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
+        CoverDressing(rootView: view, cover: cover)
+    }
+}
+
+/// A flat panel over a scene's window, `inset` points in from each edge of
+/// the window; a negative inset reaches past the edges.
+@MainActor
+private final class Cover {
+    let panel: NSPanel
+    private let inset: CGFloat
+
+    init(_ color: NSColor, inset: CGFloat) {
+        self.inset = inset
+        panel = NSPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.hasShadow = false
+        panel.isOpaque = false
+        panel.backgroundColor = color
+    }
+
+    func raise(over window: NSWindow) {
+        panel.setFrame(
+            window.frame.insetBy(dx: inset, dy: inset),
+            display: false
+        )
+        window.addChildWindow(panel, ordered: .above)
+    }
+
+    func takeDown() {
+        panel.parent?.removeChildWindow(panel)
+        panel.close()
+    }
+}
+
+private struct CoverDressing: ShotDressing {
+    let rootView: AnyView
+    let cover: Cover
+
+    var overlays: [ShotOverlay] {
+        [ShotOverlay(panel: cover.panel, reading: .unlisted)]
+    }
+
+    func dress(_ window: NSWindow) { cover.raise(over: window) }
+
+    func undress() { cover.takeDown() }
+}
+
 /// Whether the event a test posts after others has reached the app, which
 /// handles the events it is posted in order.
 @MainActor
@@ -868,6 +926,48 @@ struct ShotDisplayTests {
         }
         let middle = try #require(image.colorAt(x: right / 2, y: bottom / 2))
         #expect(middle.alphaComponent == 1)
+    }
+
+    /// The picture `cover` leaves of a window with rounded corners.
+    private func picture(under cover: Cover) async throws -> NSBitmapImageRep {
+        let scene = ShotScene(
+            id: "a window under a panel",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(Color.clear)
+        }
+        let capture = try await render(
+            scene,
+            in: CoverLook(cover: cover),
+            on: try ShotDisplay.leased()
+        )
+        return try #require(NSBitmapImageRep(data: capture.png))
+    }
+
+    /// A panel over the whole window can paint the corners, so no pixel of
+    /// the picture shows the backdrop as it is.
+    @Test(arguments: [1, 0.5])
+    func aPanelOverTheWholeWindowPaintsItsCorners(
+        alpha: CGFloat
+    ) async throws {
+        let image = try await picture(
+            under: Cover(NSColor(white: 1, alpha: alpha), inset: 0)
+        )
+        let corner = try #require(image.colorAt(x: 0, y: 0))
+        #expect(corner.alphaComponent >= alpha - 0.01, "\(corner)")
+    }
+
+    /// A panel over the point where the capture reads its backdrop fails the
+    /// scene at once, rather than at the end of its time.
+    @Test
+    func aPanelOverTheWholeDisplayFailsTheScene() async throws {
+        let cover = Cover(.white, inset: -ShotDisplay.size.width)
+        do {
+            _ = try await picture(under: cover)
+            Issue.record("the scene was captured")
+        }
+        catch ShotError.backdropCovered {}
     }
 
     /// A window that moves and comes back while its pictures are taken makes
