@@ -82,6 +82,13 @@ enum ShotError: Error, CustomStringConvertible {
     /// An overlay scroll bar that shows in the scene has no layer, so the
     /// capture cannot tell whether it faded.
     case scrollBarWithoutLayer(String)
+    /// CoreGraphics did not say where the Mac's pointer is.
+    case pointerNotRead
+    /// CoreGraphics refused to move the Mac's pointer off the shot display.
+    case pointerNotMoved(CGError)
+    /// The Mac's pointer is on the shot display, and builds made each display
+    /// the Mac has.
+    case noDisplayForPointer
     case noContentView(String)
     case noFrameView(String)
     case windowTooLarge(
@@ -176,6 +183,17 @@ enum ShotError: Error, CustomStringConvertible {
         case .scrollBarWithoutLayer(let id):
             "an overlay scroll bar of scene \(id) has no layer, so the capture "
                 + "cannot tell whether it faded"
+        case .pointerNotRead:
+            "CoreGraphics did not say where the Mac's pointer is, so a scene "
+                + "could draw the hover of a view under it"
+        case .pointerNotMoved(let error):
+            "CoreGraphics refused to move the Mac's pointer off the shot "
+                + "display (error \(error.rawValue)), so a scene could draw "
+                + "the hover of the view under it"
+        case .noDisplayForPointer:
+            "the Mac's pointer is on the shot display, and the Mac has no "
+                + "display of its own to move it to: open its lid or connect "
+                + "a display"
         case .noContentView(let id):
             "scene \(id)'s window has no content view"
         case .noFrameView(let id):

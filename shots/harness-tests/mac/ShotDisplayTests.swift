@@ -1730,14 +1730,16 @@ struct ShotDisplayTests {
     func render(
         _ scene: ShotScene,
         in look: some ShotLook = PlainLook(),
-        on display: ShotDisplay
+        on display: ShotDisplay,
+        pointer: some MacPointer = SystemPointer()
     ) async throws -> ShotRenderer.Capture {
         return try await ShotRenderer.render(
             scene,
             in: look,
             boardSizes: ShotBoardSizes(""),
             on: display,
-            foreground: UnsharedForeground()
+            foreground: UnsharedForeground(),
+            pointer: pointer
         )
     }
 }

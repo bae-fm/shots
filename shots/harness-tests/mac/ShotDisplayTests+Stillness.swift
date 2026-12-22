@@ -33,22 +33,65 @@ private struct PictureWithText: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
+/// A pointer that stands in for the Mac's, which a test may not move while the
+/// person can see it.
+@MainActor
+private final class StandInPointer: MacPointer {
+    private(set) var location: CGPoint
+    private(set) var moves = 0
+
+    init(at location: CGPoint) {
+        self.location = location
+    }
+
+    func move(to point: CGPoint) {
+        location = point
+        moves += 1
+    }
+}
+
 /// What a scene shows whatever the person's pointer, the scene's own scroll
 /// and Live Text did before its shot.
 extension ShotDisplayTests {
-    /// SwiftUI hovers the view where the window says the pointer is, which may
-    /// be over the scene's window.
+    /// The person can leave the pointer on the shot display, where macOS says
+    /// it is over the scene's window and over each sheet and panel there. It
+    /// is on a display the person sees before the scene is built.
     @Test
-    func aScenesWindowSaysThePointerIsOutsideIt() throws {
-        let window = ShotPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 40, height: 40),
-            style: .borderless,
-            screen: try #require(NSScreen.screens.first)
+    func aSceneIsDrawnWithThePointerOffItsDisplay() async throws {
+        let display = try ShotDisplay.leased()
+        let bounds = CGDisplayBounds(display.id)
+        let pointer = StandInPointer(
+            at: CGPoint(x: bounds.midX, y: bounds.midY)
         )
-        window.isReleasedWhenClosed = false
-        #expect(
-            window.mouseLocationOutsideOfEventStream == NSPoint(x: -1, y: -1)
+        var whileBuilt: CGPoint?
+        let scene = ShotScene(
+            id: "a scene under the pointer",
+            size: CGSize(width: 40, height: 40)
+        ) {
+            whileBuilt = pointer.location
+            return ShotStage(Color.gray)
+        }
+        _ = try await render(scene, on: display, pointer: pointer)
+        let place = try #require(whileBuilt)
+        let holder = try #require(
+            NSScreen.screens.compactMap(\.shotDisplayNumber)
+                .first { CGDisplayBounds($0).contains(place) }
         )
+        #expect(!ShotDisplay.isVirtual(holder))
+        #expect(pointer.moves == 1)
+    }
+
+    /// The person may be looking at the pointer on another display.
+    @Test
+    func aPointerOffTheShotDisplayStaysWhereItIs() throws {
+        let display = try ShotDisplay.leased()
+        let bounds = CGDisplayBounds(display.id)
+        // The first point past the display's right edge.
+        let pointer = StandInPointer(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY)
+        )
+        try display.moveAway(pointer)
+        #expect(pointer.moves == 0)
     }
 
     /// AppKit shows an overlay scroll bar as a view scrolls, and fades it once
