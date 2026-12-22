@@ -21,12 +21,20 @@ build --macos_minimum_os=15.0
 build --host_macos_minimum_os=15.0
 build --compilation_mode=dbg
 
-# As bae's and coven's .bazelrc: every third-party crate at opt-level 3 with
-# debug assertions on, and line tables for debug info, so the three repos'
-# builds of the same crate share their cached results.
+# Third-party crates take the flags that bae's and coven's .bazelrc give them,
+# opt-level 3 with debug assertions on here and the debug info level below, so
+# that the repos' builds of a crate share their cached results.
 build --@rules_rust//rust/settings:per_crate_rustc_flag=external/rules_rust++crate+crates__@-Copt-level=3
 build --@rules_rust//rust/settings:per_crate_rustc_flag=external/rules_rust++crate+crates__@-Cdebug-assertions=on
-build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
+# No debug info, in shots' crates and in third-party ones: line tables alone
+# about double the size of the objects of a compile. A panic still prints its
+# file and line, and a backtrace names its functions. For line numbers in a
+# debugger, pass
+# --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
+# to a build without `-c opt`, which strips them. A Linux program then has them.
+# A Mac program that NativeLink links has none even so: Apple's linker leaves
+# them in the objects, and NativeLink deletes those after the link.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0
 
 test --test_output=errors
 
