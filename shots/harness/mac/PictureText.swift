@@ -10,7 +10,6 @@ enum PictureText {
     /// list.
     static func areas(in window: NSWindow) -> [any NSAccessibilityProtocol] {
         ([window] + window.hungSheets)
-            .compactMap(\.contentView)
             .flatMap { $0.views(of: ImageAnalysisOverlayView.self) }
             .flatMap { $0.accessibilityChildren() ?? [] }
             .compactMap { $0 as? any NSAccessibilityProtocol }

@@ -93,19 +93,10 @@ struct AccessibilityTree: Sendable {
     /// The tree of `window`.
     @MainActor
     static func read(of window: NSWindow, subject: String) throws -> Self {
-        let listed = try listedWindow(window, subject: subject)
-        let typing = TypingField.find(in: window).map { ReadMark($0) }
-        defer { typing?.remove() }
-        let pictureTexts = PictureText.areas(in: window).map { ReadMark($0) }
-        defer { for text in pictureTexts { text.remove() } }
-        var reader = Reader(
-            origin: listed.origin,
-            subject: subject,
-            typingField: typing?.token,
-            pictureTexts: Set(pictureTexts.map(\.token))
-        )
-        try reader.add(heldBy: listed.element)
-        return Self(nodes: reader.nodes)
+        try reading(window, subject: subject) { reader, listed in
+            try reader.add(heldBy: listed)
+            return Self(nodes: reader.nodes)
+        }
     }
 
     /// The first enabled control of `role` in `window`, in the order of
@@ -125,6 +116,20 @@ struct AccessibilityTree: Sendable {
         subject: String,
         named matches: (String) -> Bool
     ) throws -> Node? {
+        try reading(window, subject: subject) { reader, listed in
+            try reader.control(heldBy: listed, role: role, named: matches)
+        }
+    }
+
+    /// What `read` gives of the element listed for `window`, with a reader that
+    /// tells apart the field that takes the typed keys and the text in
+    /// pictures by the marks they carry until `read` returns.
+    @MainActor
+    private static func reading<Found>(
+        _ window: NSWindow,
+        subject: String,
+        _ read: (inout Reader, AXUIElement) throws -> Found
+    ) throws -> Found {
         let listed = try listedWindow(window, subject: subject)
         let typing = TypingField.find(in: window).map { ReadMark($0) }
         defer { typing?.remove() }
@@ -136,11 +141,7 @@ struct AccessibilityTree: Sendable {
             typingField: typing?.token,
             pictureTexts: Set(pictureTexts.map(\.token))
         )
-        return try reader.control(
-            heldBy: listed.element,
-            role: role,
-            named: matches
-        )
+        return try read(&reader, listed.element)
     }
 
     struct Reader {
