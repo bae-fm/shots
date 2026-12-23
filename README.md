@@ -52,6 +52,13 @@ and `shots-selection`. The harness writes a PNG and JSON pair with the
 `@gpui` suffix. Each image dimension in pixels equals the corresponding
 dimension in points times the scale, rounded to the nearest pixel.
 
+## Failed scenes
+
+A harness attempts each scene that the run selects. When a scene fails, the
+harness writes why into `<name>@<platform>.failed` beside the shots it took and
+fails the test. The checker reports the text as the reason that the scene has
+no shot, and compares the other scenes.
+
 ## Element lists
 
 A shot's element list and a board's list the elements that a screen reader

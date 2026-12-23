@@ -44,8 +44,8 @@ fn the_program_carries_every_file_of_the_ios_harness() {
     let harness = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("the test run sets it"))
         .join("harness/ios");
     let mut wanted = paths(&harness);
-    wanted.insert("shared/ShotSelection.swift".to_string());
-    wanted.insert("shared/ShotPart.swift".to_string());
+    let swift = harness.with_file_name("swift");
+    wanted.extend(names(&swift).iter().map(|name| format!("shared/{name}")));
     assert_eq!(carried(IOS.bundle), wanted);
 }
 

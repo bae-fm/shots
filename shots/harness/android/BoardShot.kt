@@ -25,12 +25,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
 import kotlin.math.ceil
 
 /**
  * A board's shot: the real composable drawn in the app's [look] at a fixed phone size, to `<board>@android.png` and
- * its element list `<board>@android.json` in the run's folder ([ShotRequest]). In a run that takes no shots the test
- * is skipped, and so is a board that the run's selection leaves out.
+ * its element list `<board>@android.json` in the run's folder ([ShotRequest]). A board that fails to draw has why in
+ * `<board>@android.failed`. In a run that takes no shots the test is skipped, and so is a board that the run's
+ * selection leaves out.
  *
  * A shot is a test function named by its board in PascalCase (`AndroidWelcomeLibraries` is
  * `android.welcome.libraries`), written as camelCase; [shot] and [component] refuse a board their function
@@ -64,10 +66,12 @@ abstract class BoardShot(
     ) {
         val directory = assumeRequested(id)
         requireSpelledByTest(id)
-        val size = ShotBoardSizes(ShotRequest.boardSizes).sizeOf(id)
-        sizeWindowTo(size)
-        draw(id, directory, enterMillis) {
-            look.ComponentPage { Box(modifier = Modifier.size(size)) { content() } }
+        writingWhyItFails(id, directory) {
+            val size = ShotBoardSizes(ShotRequest.boardSizes).sizeOf(id)
+            sizeWindowTo(size)
+            draw(id, directory, enterMillis) {
+                look.ComponentPage { Box(modifier = Modifier.size(size)) { content() } }
+            }
         }
     }
 
@@ -84,13 +88,36 @@ abstract class BoardShot(
     ) {
         requireSpelledByTest(board)
         val directory = assumeRequested(board)
-        ShotBoardSizes(ShotRequest.boardSizes)
-            .sizeOrNull(board)
-            ?.height
-            ?.takeIf {
-                it > PHONE_HEIGHT
-            }?.let { sizeWindowTo(DpSize(PHONE_WIDTH, it)) }
-        draw(board, directory, enterMillis, interact, content)
+        writingWhyItFails(board, directory) {
+            ShotBoardSizes(ShotRequest.boardSizes)
+                .sizeOrNull(board)
+                ?.height
+                ?.takeIf {
+                    it > PHONE_HEIGHT
+                }?.let { sizeWindowTo(DpSize(PHONE_WIDTH, it)) }
+            draw(board, directory, enterMillis, interact, content)
+        }
+    }
+
+    /**
+     * Runs [take], which takes [board]'s shot into [directory]. When it fails, writes why into
+     * `<board>@android.failed`, which the checker gives as the reason the board has no shot, and fails the test.
+     */
+    private fun writingWhyItFails(
+        board: String,
+        directory: File,
+        take: () -> Unit,
+    ) {
+        try {
+            take()
+        } catch (failure: Throwable) {
+            try {
+                File(directory, "$board@android.failed").writeText(failure.toString())
+            } catch (unwritten: IOException) {
+                failure.addSuppressed(unwritten)
+            }
+            throw failure
+        }
     }
 
     /** Fails a board that the running test function's name doesn't spell. */

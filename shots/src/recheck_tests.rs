@@ -193,6 +193,23 @@ fn a_missing_pair_file_is_named() {
     );
 }
 
+/// A failed capture takes no pair out of the report, so a reader gets the
+/// scenes that failed apart from what is wrong with the pairs.
+#[test]
+fn a_report_with_a_failed_capture_names_the_scene_and_its_pairs_have_no_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let mut file: Value =
+        serde_json::from_slice(&std::fs::read(report.join(FILE)).unwrap()).unwrap();
+    file["failed"] = serde_json::json!([
+        {"scene": "mac.welcome.b", "platform": "macos", "error": "the scene did not settle"},
+    ]);
+    let inputs: ReportInputs = serde_json::from_value(file).unwrap();
+    assert_eq!(inputs.failed().collect::<Vec<_>>(), ["mac.welcome.b"]);
+    let declared = declared_apps("shots-declared mac mac/Shots");
+    assert_eq!(inputs.problem(&BTreeSet::from([SCENE]), &declared), None);
+}
+
 #[test]
 fn a_component_listed_for_a_platform_with_no_declared_app_is_refused() {
     let dir = tempfile::tempdir().unwrap();

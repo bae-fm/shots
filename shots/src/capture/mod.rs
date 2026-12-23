@@ -4,7 +4,8 @@
 //! the checker holds (harness.rs), as `builds shots take` runs it through
 //! Bazel: it writes each shot into its folder as `<name>@<file word>.png` and
 //! `<name>@<file word>.json`, the file word being the platform's, and the run
-//! collects the selected shots from that folder (`collect`).
+//! collects the selected shots from that folder (`collect`). For a scene it
+//! could not take, the harness writes why into `<name>@<file word>.failed`.
 //!
 //! A web app has no harness: its `shots-stage` line names the command that
 //! serves each shot's page, and the checker takes the shot itself (web.rs).
@@ -131,6 +132,14 @@ pub(crate) fn taken(
 }
 
 const EXTENSIONS: [&str; 2] = ["png", "json"];
+
+/// The extension of the file in which a harness writes why it could not take
+/// a scene.
+const FAILED: &str = "failed";
+
+/// The extensions of the files a harness writes for a scene: its picture and
+/// its element list, or why it could not take the scene.
+pub const WRITTEN: [&str; 3] = [EXTENSIONS[0], EXTENSIONS[1], FAILED];
 
 /// The file in which the ios harness's UI test names the scene it shoots
 /// (ShotRunner.swift `progressFile`), and which it finds at its start when
@@ -260,8 +269,9 @@ pub(crate) fn check_complete(
     }
 }
 
-/// What is wrong with the files `name`'s shot wrote into `out`: a file
-/// missing, or files that do not read back or disagree.
+/// What is wrong with the files `name`'s shot wrote into `out`: the reason
+/// the harness gives for a scene it could not take, a file missing, or files
+/// that do not read back or disagree.
 pub(crate) fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
     match read_scene(out, name) {
         Ok(_) => Vec::new(),
@@ -271,6 +281,13 @@ pub(crate) fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
 
 /// Load a captured pair once for validation and comparison.
 pub(crate) fn read_scene(out: &Path, name: &Name) -> Result<Shot, Vec<String>> {
+    // A capture can fail after it wrote the scene's picture.
+    let reason = name.file_name(FAILED);
+    match std::fs::read_to_string(out.join(&reason)) {
+        Ok(why) => return Err(vec![why]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(vec![format!("unreadable: {reason}: {e}")]),
+    }
     let mut problems = Vec::new();
     for extension in EXTENSIONS {
         let file = name.file_name(extension);

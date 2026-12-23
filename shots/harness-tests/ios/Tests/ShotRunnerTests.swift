@@ -32,6 +32,14 @@ final class ShotRunnerTests: XCTestCase {
             .sorted()
     }
 
+    /// Why scene `id` failed, as the capture wrote it for the checker.
+    private func reason(_ id: String) throws -> String {
+        try String(
+            contentsOf: out.appendingPathComponent("\(id)@ios.failed"),
+            encoding: .utf8
+        )
+    }
+
     private func list(_ id: String) throws -> List {
         try JSONDecoder()
             .decode(
@@ -185,6 +193,10 @@ final class ShotRunnerTests: XCTestCase {
             )
         }
         XCTAssertEqual(try written(), [])
+        XCTAssertTrue(
+            try reason("ios.harness.alert")
+                .contains("while it shot scene ios.harness.alert")
+        )
     }
 
     func testACaptureLeavesNoProgressFile() throws {
@@ -452,7 +464,7 @@ final class ShotRunnerTests: XCTestCase {
             try capture("=ios.harness-taps.missing:=ios.harness.hidden")
         ) { error in
             XCTAssertEqual(
-                (error as? ShotRunner.Failed)?.failures.count,
+                (error as? SceneFailures)?.failures.count,
                 1,
                 "\(error)"
             )
@@ -471,7 +483,7 @@ final class ShotRunnerTests: XCTestCase {
             options: crash
         )
         XCTAssertThrowsError(try capture("ios.harness-crash.")) { error in
-            let failures = (error as? ShotRunner.Failed)?.failures ?? []
+            let failures = (error as? SceneFailures)?.failures ?? []
             XCTAssertEqual(failures.count, 1, "\(error)")
             XCTAssertTrue(
                 failures.first?.hasPrefix("ios.harness-crash.crash: ")
@@ -514,7 +526,7 @@ final class ShotRunnerTests: XCTestCase {
 
     func testAComponentWiderThanTheScreenFailsItsSceneByName() throws {
         XCTAssertThrowsError(try capture("ios.component.")) { error in
-            let failures = (error as? ShotRunner.Failed)?.failures ?? []
+            let failures = (error as? SceneFailures)?.failures ?? []
             XCTAssertEqual(failures.count, 1, "\(error)")
             let failure = failures.first ?? ""
             XCTAssertTrue(
@@ -524,6 +536,11 @@ final class ShotRunnerTests: XCTestCase {
                 failure
             )
         }
+        let reason = try reason("ios.component.harness-wide")
+        XCTAssertTrue(
+            reason.contains("842x44") && reason.contains("than the screen"),
+            reason
+        )
         XCTAssertNoThrow(try list("ios.component.harness-label"))
         XCTAssertFalse(
             FileManager.default.fileExists(
@@ -582,7 +599,7 @@ final class ShotRunnerTests: XCTestCase {
 
     func testAFailedSceneFailsTheCaptureAfterTheOthers() throws {
         XCTAssertThrowsError(try capture("ios.harness.")) { error in
-            let failed = error as? ShotRunner.Failed
+            let failed = error as? SceneFailures
             XCTAssertEqual(failed?.failures.count, 1)
             XCTAssertTrue(
                 failed?.failures.first?

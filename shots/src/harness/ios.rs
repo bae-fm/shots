@@ -18,6 +18,14 @@ const PART: File = (
     include_str!("../../harness/swift/ShotPart.swift"),
 );
 
+/// The scenes a capture failed to take, which the mac and ios harnesses
+/// share, and which the written folder keeps with the files both ios targets
+/// compile.
+const FAILURES: File = (
+    "shared/SceneFailures.swift",
+    include_str!("../../harness/swift/SceneFailures.swift"),
+);
+
 pub(crate) static IOS: Harness = Harness {
     bundle: &[
         file!("ios", "host/ShotBoardSizes.swift"),
@@ -33,6 +41,7 @@ pub(crate) static IOS: Harness = Harness {
         file!("ios", "host/ShotVoiceOver.swift"),
         file!("ios", "host/Wait.swift"),
         file!("ios", "shared/HangGuard.swift"),
+        FAILURES,
         file!("ios", "shared/ShotError.swift"),
         file!("ios", "shared/ShotLaunch.swift"),
         PART,

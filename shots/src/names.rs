@@ -120,11 +120,9 @@ impl Name {
         file_name: &str,
     ) -> Option<Result<Self, NameError>> {
         let word = crate::backend::of(app.platform).file_word();
-        let suffix_png = format!("@{word}.png");
-        let suffix_json = format!("@{word}.json");
-        let stem = file_name
-            .strip_suffix(&suffix_png)
-            .or_else(|| file_name.strip_suffix(&suffix_json))?;
+        let stem = crate::capture::WRITTEN
+            .iter()
+            .find_map(|extension| file_name.strip_suffix(&format!("@{word}.{extension}")))?;
         // A file of another app of <apps> that shares the platform's file
         // word is no file of this app.
         let first = stem.split('.').next().unwrap_or_default();

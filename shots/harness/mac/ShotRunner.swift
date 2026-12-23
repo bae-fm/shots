@@ -2,19 +2,11 @@ import Foundation
 
 /// Takes an app's shots: each selected scene drawn once in the app's look and
 /// written as `<board>@macos.png`, with the elements its view lists beside it
-/// as `<board>@macos.json`. An app's shots test calls `capture` with its
+/// as `<board>@macos.json`. A scene that fails to render, encode or write has
+/// why in `<board>@macos.failed`. An app's shots test calls `capture` with its
 /// scenes and its look.
 @MainActor
 enum ShotRunner {
-    /// The scenes that failed to render, encode or write, each with why.
-    struct Failed: Error, CustomStringConvertible {
-        let failures: [String]
-
-        var description: String {
-            "scene capture failed:\n" + failures.joined(separator: "\n")
-        }
-    }
-
     /// Captures the scenes of `scenes` that `environment` asks for, in
     /// `look`: of those, the run's part when Bazel runs the capture in parts
     /// (`ShotPart`). Every selected scene is attempted, and any failure fails the
@@ -61,7 +53,7 @@ enum ShotRunner {
         let boardSizes = try ShotBoardSizes(request.boardSizes)
         let display = try ShotDisplay.leased(environment)
 
-        var failures: [String] = []
+        var failures = SceneFailures()
         for scene in selected {
             do {
                 let capture = try await ShotRenderer.render(
@@ -81,10 +73,15 @@ enum ShotRunner {
                     )
             }
             catch {
-                failures.append("\(scene.id): \(error)")
+                failures.add(
+                    "\(error)",
+                    of: scene.id,
+                    as: "macos",
+                    in: request.out
+                )
             }
         }
 
-        guard failures.isEmpty else { throw Failed(failures: failures) }
+        try failures.check()
     }
 }

@@ -446,3 +446,47 @@ fn collecting_refuses_a_shot_file_no_harness_declares() {
         ["undeclared: mac.welcome.old@macos.png is no declared shot"]
     );
 }
+
+/// The harness writes why it could not take a scene beside the shots it took
+/// (SceneFailures.swift), whether or not it wrote a picture first.
+#[test]
+fn collecting_gives_the_reason_the_harness_wrote_for_a_scene_it_could_not_take() {
+    const REASON: &str = "the scene cannot be cut out of its backdrop";
+    let from = tempfile::tempdir().unwrap();
+    write_shot(from.path(), "mac.welcome.a");
+    write(from.path(), &["mac.welcome.c@macos.png"]);
+    for scene in ["mac.welcome.b", "mac.welcome.c"] {
+        std::fs::write(from.path().join(format!("{scene}@macos.failed")), REASON).unwrap();
+    }
+    let out = tempfile::tempdir().unwrap();
+    write(out.path(), &["mac.welcome.a@macos.failed"]);
+    let taken = collect(
+        from.path(),
+        &declared(&[
+            ("mac.welcome.a", false),
+            ("mac.welcome.b", false),
+            ("mac.welcome.c", false),
+        ]),
+        &App::named_for(Platform::Mac),
+        &Apps::default(),
+        &[],
+        false,
+        false,
+        out.path(),
+    )
+    .unwrap();
+    assert_eq!(taken.names, names(&["mac.welcome.a"]));
+    let failed: Vec<(String, &str)> = taken
+        .failed
+        .iter()
+        .map(|failed| (failed.name.to_string(), failed.why.as_str()))
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            ("mac.welcome.b".to_string(), REASON),
+            ("mac.welcome.c".to_string(), REASON),
+        ]
+    );
+    assert!(!out.path().join("mac.welcome.a@macos.failed").exists());
+}

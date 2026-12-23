@@ -137,15 +137,22 @@ impl ReportInputs {
         &self.pairs.scenes
     }
 
+    /// The scenes that the capture wrote no usable shot of, which are in no
+    /// pair.
+    pub fn failed(&self) -> impl Iterator<Item = &str> {
+        self.pairs.failed.iter().map(|failed| failed.scene.as_str())
+    }
+
     /// CI needs a board hash and positive dimensions for the compared pairs.
     /// A preview can name further scenes, but sizes promise actual pictures.
+    /// A failed capture is no problem of the pairs (`failed` names it).
     pub fn problem(
         &self,
         compared: &BTreeSet<&str>,
         declared: &boards::app_build::Harnesses,
     ) -> Option<String> {
-        if self.pairs.problems != 0 || !self.pairs.failed.is_empty() {
-            return Some("the checker reported capture or comparison errors".to_string());
+        if self.pairs.problems != 0 {
+            return Some("the checker reported shots with no board".to_string());
         }
         if let Some(problem) = self
             .components

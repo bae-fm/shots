@@ -36,7 +36,7 @@ mod verify;
 mod web_picture;
 
 pub use crate::board_sizes::entries as size_entries;
-pub use crate::capture::takes_scene;
+pub use crate::capture::{WRITTEN as CAPTURE_EXTENSIONS, takes_scene};
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::{DeclarationFolders, Declared, declaration_folders, declared_scenes};
 use crate::names::{App, Platform};

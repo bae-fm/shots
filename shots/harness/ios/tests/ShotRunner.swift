@@ -4,19 +4,11 @@ import XCTest
 /// shown by the shots host app (`ShotHost`), written as `<board>@ios.png`,
 /// the screenshot cut to the scene's frame, or the host's own picture of a
 /// screen taller than the screen, with the elements the app's
-/// accessibility tree lists beside it as `<board>@ios.json`. An app's shots
-/// test calls `capture` with its host app.
+/// accessibility tree lists beside it as `<board>@ios.json`. A scene that
+/// fails to show, read or write has why in `<board>@ios.failed`. An app's
+/// shots test calls `capture` with its host app.
 @MainActor
 enum ShotRunner {
-    /// The scenes that failed to show, read or write, each with why.
-    struct Failed: Error, CustomStringConvertible {
-        let failures: [String]
-
-        var description: String {
-            "scene capture failed:\n" + failures.joined(separator: "\n")
-        }
-    }
-
     /// Captures the scenes of the shots host app `host` that `environment`
     /// asks for: of those, the run's part when Bazel runs the capture in
     /// parts (`ShotPart`). One launch of the host lists the scenes the
@@ -30,7 +22,8 @@ enum ShotRunner {
     /// The capture names the scene it shoots in `progressFile`, in the
     /// request's folder, and removes the file when it ends. xcodebuild starts
     /// a test again when its process ends, as after a crash or a kill, and
-    /// the capture that then finds the file fails at once, naming that scene.
+    /// the capture that then finds the file fails at once, with that scene as
+    /// its failure.
     static func capture(
         _ host: XCUIApplication,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -44,7 +37,15 @@ enum ShotRunner {
         let progress = request.out.appendingPathComponent(progressFile)
         if FileManager.default.fileExists(atPath: progress.path) {
             let scene = try String(contentsOf: progress, encoding: .utf8)
-            throw ShotError.restarted(scene.isEmpty ? nil : scene)
+            guard !scene.isEmpty else { throw ShotError.restarted(nil) }
+            var failures = SceneFailures()
+            failures.add(
+                "\(ShotError.restarted(scene))",
+                of: scene,
+                as: "ios",
+                in: request.out
+            )
+            throw failures
         }
         try Data().write(to: progress)
         let shot = Result {
@@ -60,10 +61,15 @@ enum ShotRunner {
             throw error
         case (.failure(let shooting), .failure(let removing)):
             // Both failures reach the caller, the scenes' first.
-            let failures = (shooting as? Failed)?.failures ?? ["\(shooting)"]
-            throw Failed(
-                failures: failures + ["removing \(progress.path): \(removing)"]
-            )
+            var failures = SceneFailures()
+            if let scenes = shooting as? SceneFailures {
+                failures = scenes
+            }
+            else {
+                failures.add("\(shooting)")
+            }
+            failures.add("removing \(progress.path): \(removing)")
+            throw failures
         }
     }
 
@@ -80,7 +86,10 @@ enum ShotRunner {
                 || $0.key == ShotRequest.outputsVariable
                 || ShotPart.variables.contains($0.key)
         }
-        var failures: [String] = []
+        var failures = SceneFailures()
+        func fail(_ id: String, _ why: String) {
+            failures.add(why, of: id, as: "ios", in: request.out)
+        }
         // The scenes a launch after the first is for: those the host had
         // not shown when it stopped answering.
         var unshown: [String]?
@@ -98,9 +107,12 @@ enum ShotRunner {
             }
             catch {
                 guard let unshown else { throw error }
-                failures += unshown.map {
-                    "\($0): the shots host app, launched again for it, "
-                        + "listed no scenes: \(error)"
+                for id in unshown {
+                    fail(
+                        id,
+                        "the shots host app, launched again for it, "
+                            + "listed no scenes: \(error)"
+                    )
                 }
                 break
             }
@@ -113,7 +125,7 @@ enum ShotRunner {
                     try shoot(id, of: host, into: request.out)
                 }
                 catch let error as ShotError {
-                    failures.append("\(id): \(error)")
+                    fail(id, "\(error)")
                     switch error {
                     case .noMark, .hostEnded:
                         unshown = Array(ids[(index + 1)...])
@@ -123,7 +135,7 @@ enum ShotRunner {
                     }
                 }
                 catch {
-                    failures.append("\(id): \(error)")
+                    fail(id, "\(error)")
                 }
                 next()
             }
@@ -131,7 +143,7 @@ enum ShotRunner {
             launching = ShotRequest.selecting(rest, in: launching)
         }
         host.terminate()
-        guard failures.isEmpty else { throw Failed(failures: failures) }
+        try failures.check()
     }
 
     /// The file in the request's folder that names the scene the capture
