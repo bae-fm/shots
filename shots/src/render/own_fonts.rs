@@ -41,6 +41,14 @@ const CONTENT: &str = "function(pseudo) {
 /// Removes the span that `DRAW_ALONE` added.
 const REMOVE_PROBE: &str = "document.querySelector('[data-shots-probe]').remove()";
 
+/// What a writer draws.
+enum Drawn {
+    /// A text node's text.
+    Text(String),
+    /// A pseudo-element, as CSS names it, whose style has its text.
+    Pseudo(String),
+}
+
 /// What on a page draws text: a text node, or a pseudo-element.
 struct Writer {
     /// The node whose fonts Chrome is asked for.
@@ -48,11 +56,7 @@ struct Writer {
     /// The element whose style the text has: the text node's parent, or the
     /// element the pseudo-element is of.
     element: NodeId,
-    /// The pseudo-element, as CSS names it.
-    pseudo: Option<String>,
-    /// The text node's text; empty for a pseudo-element, whose text its style
-    /// has.
-    text: String,
+    drawn: Drawn,
 }
 
 /// Every writer of <node> and of what is below it, into <writers>.
@@ -69,8 +73,7 @@ fn writers(node: &Node, into: &mut Vec<Writer>) {
         into.push(Writer {
             node: pseudo.node_id,
             element: node.node_id,
-            pseudo: Some(format!("::{}", kind.as_ref())),
-            text: String::new(),
+            drawn: Drawn::Pseudo(format!("::{}", kind.as_ref())),
         });
     }
     for child in node.children.iter().flatten() {
@@ -81,8 +84,7 @@ fn writers(node: &Node, into: &mut Vec<Writer>) {
             into.push(Writer {
                 node: child.node_id,
                 element: node.node_id,
-                pseudo: None,
-                text: child.node_value.trim().to_string(),
+                drawn: Drawn::Text(child.node_value.trim().to_string()),
             });
         }
     }
@@ -139,11 +141,15 @@ async fn missing(
     writer: &Writer,
     text: &str,
 ) -> Result<Vec<char>, String> {
+    let pseudo = match &writer.drawn {
+        Drawn::Pseudo(pseudo) => Some(pseudo),
+        Drawn::Text(_) => None,
+    };
     let mut missing = Vec::new();
     let characters: BTreeSet<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
     for character in characters {
         let arguments = [
-            serde_json::json!(writer.pseudo),
+            serde_json::json!(pseudo),
             serde_json::json!(character),
             serde_json::json!(PROBE),
         ];
@@ -167,9 +173,9 @@ async fn missing(
 /// What says that <writer> drew <text> with <fonts>, of which <missing> are the
 /// characters.
 fn fault(writer: &Writer, text: &str, missing: &[char], fonts: &[PlatformFontUsage]) -> String {
-    let what = match &writer.pseudo {
-        Some(pseudo) => format!("the {pseudo} text {text:?}"),
-        None => format!("the text {text:?}"),
+    let what = match &writer.drawn {
+        Drawn::Pseudo(pseudo) => format!("the {pseudo} text {text:?}"),
+        Drawn::Text(_) => format!("the text {text:?}"),
     };
     let characters = missing
         .iter()
@@ -235,8 +241,8 @@ pub(crate) async fn check(page: &DrawPage, of: Option<BackendNodeId>) -> Result<
         if fonts.is_empty() {
             continue;
         }
-        let text = match &writer.pseudo {
-            Some(pseudo) => {
+        let text = match &writer.drawn {
+            Drawn::Pseudo(pseudo) => {
                 let content =
                     on_element(page, writer.element, CONTENT, &[pseudo.as_str().into()]).await?;
                 content
@@ -245,7 +251,7 @@ pub(crate) async fn check(page: &DrawPage, of: Option<BackendNodeId>) -> Result<
                     .ok_or_else(|| format!("Chrome gave no content for a {pseudo}"))?
                     .to_string()
             }
-            None => writer.text.clone(),
+            Drawn::Text(text) => text.clone(),
         };
         let missing = missing(page, document.node_id, writer, &text).await?;
         faults.push(fault(writer, &text, &missing, &fonts));
