@@ -56,8 +56,10 @@ struct ShotImageTests {
         white: [[Pixel]]
     ) throws -> [[Pixel]] {
         let image = try ShotImage.cutOut(
-            overBlack: picture(black),
-            overWhite: picture(white),
+            ShotImage.Pair(
+                overBlack: picture(black),
+                overWhite: picture(white)
+            ),
             corner: 2,
             sceneId: "a window"
         )
@@ -129,6 +131,24 @@ struct ShotImageTests {
     ) throws {
         let white = window(places.map { ($0.0, $0.1, lighterFace) })
         #expect(try showsThrough(black: window(), white: white))
+    }
+
+    /// A window that lets a hair of the backdrop through is one step lighter
+    /// over white in each pixel, or, under a system material, one step darker
+    /// in some of them.
+    @Test(
+        arguments: [
+            [Pixel](repeating: [11, 21, 31, 255], count: 36),
+            [Pixel](repeating: [9, 19, 29, 255], count: 36),
+            [Pixel](repeating: [10, 20, 30, 255], count: 21)
+                + [[9, 20, 30, 255]]
+                + [Pixel](repeating: [10, 20, 30, 255], count: 14),
+        ]
+    )
+    func aFaceThatDiffersByOneStepFails(white: [[UInt8]]) throws {
+        let rows = stride(from: 0, to: 36, by: 6)
+            .map { Array(white[$0..<$0 + 6]) }
+        #expect(try showsThrough(black: window(), white: rows))
     }
 
     /// The window server rounds a pixel's colours apart, or a step darker

@@ -3,8 +3,9 @@ import Foundation
 /// Takes an app's shots: each selected scene drawn once in the app's look and
 /// written as `<board>@macos.png`, with the elements its view lists beside it
 /// as `<board>@macos.json`. A scene that fails to render, encode or write has
-/// why in `<board>@macos.failed`. An app's shots test calls `capture` with its
-/// scenes and its look.
+/// why in `<board>@macos.failed`, and one that cannot be cut out of its
+/// backdrop has the pictures that show it beside that (`RefusedPictures`). An
+/// app's shots test calls `capture` with its scenes and its look.
 @MainActor
 enum ShotRunner {
     /// Captures the scenes of `scenes` that `environment` asks for, in
@@ -74,7 +75,11 @@ enum ShotRunner {
             }
             catch {
                 failures.add(
-                    "\(error)",
+                    RefusedPictures.keep(
+                        from: error,
+                        of: scene.id,
+                        in: request.out
+                    ),
                     of: scene.id,
                     as: "macos",
                     in: request.out

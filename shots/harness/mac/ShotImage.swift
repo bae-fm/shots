@@ -92,6 +92,12 @@ enum ShotImage {
         }
     }
 
+    /// The pictures of one scene that `cutOut` compares.
+    struct Pair {
+        let overBlack: CGImage
+        let overWhite: CGImage
+    }
+
     /// Why `cutOut` refuses a pair of pictures.
     enum Refusal: Error, CustomStringConvertible {
         /// The pictures differ away from the window's rounded corners, by
@@ -222,14 +228,21 @@ enum ShotImage {
     /// it, nearer the window's top or bottom edge. A window that differs
     /// anywhere else lets the backdrop through its face. A refused pair
     /// throws its `Refusal`.
+    ///
+    /// A difference of one step is refused too, whichever way it goes and
+    /// however few pixels have it. Rounding cannot be told from a backdrop
+    /// that shows by a hair: over white, a window whose fill was 99.75 %
+    /// opaque was one step lighter in each pixel of the bare fill, but with a
+    /// system material and a 70 % opaque colour over the fill, 1,332,747 of
+    /// 1,889,664 pixels differed by one step, most of them darker, in only
+    /// part of the pixels of one flat colour.
     nonisolated static func cutOut(
-        overBlack: CGImage,
-        overWhite: CGImage,
+        _ pair: Pair,
         corner: Int,
         sceneId: String
     ) throws -> CGImage {
-        let cut = try bitmap(of: overBlack, sceneId: sceneId)
-        let white = try bitmap(of: overWhite, sceneId: sceneId)
+        let cut = try bitmap(of: pair.overBlack, sceneId: sceneId)
+        let white = try bitmap(of: pair.overWhite, sceneId: sceneId)
         // The context frees its pixels.
         defer { withExtendedLifetime(white) {} }
         guard cut.width == white.width, cut.height == white.height,

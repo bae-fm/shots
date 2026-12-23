@@ -36,6 +36,7 @@ pub(crate) static MAC: Harness = Harness {
         file!("mac", "PersonInputDrop.swift"),
         file!("mac", "PictureText.swift"),
         file!("mac", "ReadMark.swift"),
+        file!("mac", "RefusedPictures.swift"),
         file!("mac", "ShotAccent.swift"),
         file!("mac", "ShotBackdrop.swift"),
         file!("mac", "ShotBoardSizes.swift"),

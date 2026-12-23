@@ -840,9 +840,9 @@ extension ShotRenderer {
         /// Why the scene was last taken again: what it fails with if the
         /// time runs out.
         var failure: ShotError?
-        /// The picture over white of the last pair that `cutOut` refused,
-        /// while the pictures over black stay alike.
-        var refused: CGImage?
+        /// The last pair that `cutOut` refused, while the pictures over
+        /// black stay alike.
+        var refused: ShotImage.Pair?
         do {
             while true {
                 let before = black
@@ -853,11 +853,14 @@ extension ShotRenderer {
                     refused = nil
                 }
                 else {
+                    let pair = ShotImage.Pair(
+                        overBlack: after,
+                        overWhite: white
+                    )
                     do {
                         return try await Wait.result(by: end) {
                             try ShotImage.cutOut(
-                                overBlack: after,
-                                overWhite: white,
+                                pair,
                                 corner: ShotImage.cornerPoints * scale,
                                 sceneId: sceneId
                             )
@@ -867,18 +870,23 @@ extension ShotRenderer {
                         if let refused {
                             guard
                                 let differing = try await difference(
-                                    refused,
+                                    refused.overWhite,
                                     white
                                 )
                             else {
-                                throw ShotError.refusedTwice(sceneId, refusal)
+                                throw ShotError.refusedTwice(
+                                    sceneId,
+                                    refusal,
+                                    first: refused,
+                                    second: pair
+                                )
                             }
                             failure = .changedDuringCapture(sceneId, differing)
                         }
                         else {
-                            failure = .refusedOnce(sceneId, refusal)
+                            failure = .refusedOnce(sceneId, refusal, pair)
                         }
-                        refused = white
+                        refused = pair
                     }
                 }
                 black = after
@@ -1042,7 +1050,7 @@ extension ShotRenderer {
 
     /// The top left `size` points of `image`, to the nearest pixel, as the
     /// bytes of a PNG.
-    nonisolated private static func png(
+    nonisolated static func png(
         _ image: CGImage,
         size: CGSize,
         sceneId: String

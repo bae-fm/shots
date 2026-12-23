@@ -48,10 +48,15 @@ enum ShotError: Error, CustomStringConvertible {
     case changedDuringCapture(String, ShotImage.Difference)
     /// `cutOut` refused two pairs of the scene's pictures while the pictures
     /// over each backdrop were alike; the refusal is the second pair's.
-    case refusedTwice(String, ShotImage.Refusal)
+    case refusedTwice(
+        String,
+        ShotImage.Refusal,
+        first: ShotImage.Pair,
+        second: ShotImage.Pair
+    )
     /// The capture's time ran out after `cutOut` refused a pair of the
     /// scene's pictures, before a second pair could confirm the refusal.
-    case refusedOnce(String, ShotImage.Refusal)
+    case refusedOnce(String, ShotImage.Refusal, ShotImage.Pair)
     /// A window of the scene, with this frame, reaches the point of the
     /// shot display where the capture reads its backdrop.
     case backdropCovered(String, CGRect)
@@ -112,6 +117,25 @@ enum ShotError: Error, CustomStringConvertible {
     /// they set, if any.
     case accentNotMulticolor(String?)
 
+    /// The pairs of pictures that `cutOut` refused, in the order they were
+    /// taken, when a refusal is why the scene was not captured: this error,
+    /// or the earlier failure it carries. Empty for any other failure.
+    var refusedPairs: [ShotImage.Pair] {
+        switch self {
+        case .refusedTwice(_, _, let first, let second):
+            return [first, second]
+        case .refusedOnce(_, _, let pair):
+            return [pair]
+        case .windowsLeftUp(_, _, after: .some(let failure)),
+            .keyFocusKept(.turn(_, .some(let failure))),
+            .keyFocusNowhere(.turn(_, .some(let failure))):
+            guard let failure = failure as? ShotError else { return [] }
+            return failure.refusedPairs
+        default:
+            return []
+        }
+    }
+
     var description: String {
         switch self {
         case .unset(let variable):
@@ -133,10 +157,10 @@ enum ShotError: Error, CustomStringConvertible {
             "scene \(id) kept changing while its pictures were taken, until "
                 + "the capture's time ran out: the last two pictures over one "
                 + "backdrop that differed did so in \(difference)"
-        case .refusedTwice(let id, let refusal):
+        case .refusedTwice(let id, let refusal, _, _):
             "scene \(id) cannot be cut out of its backdrop: \(refusal), and "
                 + "a second pair of pictures showed the same"
-        case .refusedOnce(let id, let refusal):
+        case .refusedOnce(let id, let refusal, _):
             "scene \(id) ran out of the capture's time before a second pair "
                 + "of pictures could confirm that it cannot be cut out of its "
                 + "backdrop: \(refusal)"

@@ -470,13 +470,21 @@ fn collecting_refuses_a_shot_file_no_harness_declares() {
 }
 
 /// The harness writes why it could not take a scene beside the shots it took
-/// (SceneFailures.swift), whether or not it wrote a picture first.
+/// (SceneFailures.swift), whether or not it wrote a picture first. The
+/// pictures of a refused scene (RefusedPictures.swift) are no shots.
 #[test]
 fn collecting_gives_the_reason_the_harness_wrote_for_a_scene_it_could_not_take() {
     const REASON: &str = "the scene cannot be cut out of its backdrop";
     let from = tempfile::tempdir().unwrap();
     write_shot(from.path(), "mac.welcome.a");
-    write(from.path(), &["mac.welcome.c@macos.png"]);
+    write(
+        from.path(),
+        &[
+            "mac.welcome.b@macos.refused-1-over-black.png",
+            "mac.welcome.b@macos.refused-1-over-white.png",
+            "mac.welcome.c@macos.png",
+        ],
+    );
     for scene in ["mac.welcome.b", "mac.welcome.c"] {
         std::fs::write(from.path().join(format!("{scene}@macos.failed")), REASON).unwrap();
     }

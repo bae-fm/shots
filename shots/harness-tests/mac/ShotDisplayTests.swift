@@ -5,6 +5,33 @@ import Testing
 
 @testable import ShotHarness
 
+/// A picture of one pixel in `gray`.
+func flatPicture(gray: CGFloat) throws -> CGImage {
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+        CGContext(
+            data: nil,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    )
+    context.setFillColor(CGColor(gray: gray, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+    return try #require(context.makeImage())
+}
+
+/// A picture of one pixel over each backdrop, in the grays `black` and `white`.
+func flatPair(black: CGFloat, white: CGFloat) throws -> ShotImage.Pair {
+    ShotImage.Pair(
+        overBlack: try flatPicture(gray: black),
+        overWhite: try flatPicture(gray: white)
+    )
+}
+
 /// A look that adds nothing to a scene's view or window.
 struct PlainLook: ShotLook {
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
@@ -1194,7 +1221,7 @@ struct ShotDisplayTests {
             _ = try await stillPicture(grays: [0.1, 0.2, 0.1, 0.2, 0.1])
             Issue.record("the scene was captured")
         }
-        catch ShotError.refusedTwice(_, .showsThrough(let difference)) {
+        catch ShotError.refusedTwice(_, .showsThrough(let difference), _, _) {
             guard case .pixels(let count, let bounds, _) = difference else {
                 Issue.record("\(difference)")
                 return
@@ -1229,7 +1256,7 @@ struct ShotDisplayTests {
             _ = try await stillPicture(grays: grays)
             Issue.record("the scene was captured")
         }
-        catch ShotError.refusedOnce(_, .showsThrough) {}
+        catch ShotError.refusedOnce(_, .showsThrough, _) {}
     }
 
     /// The picture of a scene whose pictures are `grays` in turn, and the
@@ -1282,25 +1309,6 @@ struct ShotDisplayTests {
         }
         catch ShotError.changedDuringCapture {}
         #expect(taken == [.black, .white, .black, .white, .black])
-    }
-
-    /// A picture of one pixel in `gray`.
-    private func flatPicture(gray: CGFloat) throws -> CGImage {
-        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try #require(
-            CGContext(
-                data: nil,
-                width: 1,
-                height: 1,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        )
-        context.setFillColor(CGColor(gray: gray, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-        return try #require(context.makeImage())
     }
 
     /// A component's shot draws a SwiftUI shadow as a window's shot does,
@@ -1523,21 +1531,29 @@ struct ShotDisplayTests {
     /// make them differ, or cover the point where the capture reads its
     /// backdrop. The move is why, so the renderer places the window again;
     /// with no move, the failure is the scene's own.
-    @Test(arguments: [
-        ShotError.changedDuringCapture(
-            "a window that moves and comes back",
-            .sizes(.zero, .zero)
-        ),
-        ShotError.refusedTwice(
-            "a window that moves and comes back",
-            .showsThrough(.sizes(.zero, .zero))
-        ),
-        ShotError.refusedOnce(
-            "a window that moves and comes back",
-            .unevenCorner(black: [40, 36, 36], white: [40, 0, 36])
-        ),
-        ShotError.backdropCovered("a window that moves and comes back", .zero),
-    ])
+    @Test(
+        arguments: try [
+            ShotError.changedDuringCapture(
+                "a window that moves and comes back",
+                .sizes(.zero, .zero)
+            ),
+            ShotError.refusedTwice(
+                "a window that moves and comes back",
+                .showsThrough(.sizes(.zero, .zero)),
+                first: flatPair(black: 0.1, white: 0.2),
+                second: flatPair(black: 0.1, white: 0.2)
+            ),
+            ShotError.refusedOnce(
+                "a window that moves and comes back",
+                .unevenCorner(black: [40, 36, 36], white: [40, 0, 36]),
+                flatPair(black: 0.1, white: 0.2)
+            ),
+            ShotError.backdropCovered(
+                "a window that moves and comes back",
+                .zero
+            ),
+        ]
+    )
     func aFailureAMoveCausesRestagesTheWindow(
         failure: ShotError
     ) async throws {
