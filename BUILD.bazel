@@ -26,6 +26,28 @@ format_binary(
     tool = "//bazel:format_tool",
 )
 
+# The crate lock is the one that Cargo.lock gives. rules_rust's own check of
+# the lock reads the manifests that bazel/crates.MODULE.bazel lists and never
+# Cargo.lock, so it misses what `cargo update` changes.
+py_test(
+    name = "crate_lock",
+    size = "small",
+    srcs = ["@bazel_crate_lock//file"],
+    args = [
+        "--repin='builds bazel run //:format -- Cargo.lock'",
+        "--repin='builds bazel build --nobuild --repo_env=CARGO_BAZEL_REPIN=true //boards:unit_tests'",
+        "--lock",
+        "$(rootpath //:Cargo.lock)",
+        "$(rootpath //:cargo-bazel-lock.json)",
+    ],
+    data = [
+        "//:Cargo.lock",
+        "//:cargo-bazel-lock.json",
+    ],
+    main = "@bazel_crate_lock//file:crate_lock.py",
+    tags = ["check"],
+)
+
 # Every shell script, which `--config=check` runs shellcheck over
 # (bazel/lint.bzl).
 sh_library(

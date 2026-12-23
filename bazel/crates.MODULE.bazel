@@ -10,6 +10,8 @@ crate.from_cargo(
     lockfile = "//:cargo-bazel-lock.json",
     manifests = [
         "//:Cargo.toml",
+        "//boards:Cargo.toml",
+        "//shots:Cargo.toml",
     ],
     supported_platform_triples = [
         "aarch64-apple-darwin",

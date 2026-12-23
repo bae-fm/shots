@@ -323,13 +323,24 @@ register_toolchains(
 include("//bazel:crates.MODULE.bazel")
 
 # coven's BUILD generator, which writes this workspace's Bazel files from its
-# Cargo manifests (//:format runs it).
+# Cargo manifests (//:format runs it), and coven's check of a crate lock against
+# its Cargo.lock (//:crate_lock), both at one revision.
+COVEN_BUILD_GEN = "https://raw.githubusercontent.com/bae-fm/coven/82d94f5777193f441a188de69033e8dce316ce87/tools/bazel-build-gen/"
+
 http_file(
     name = "bazel_build_gen",
     dev_dependency = True,
     downloaded_file_path = "gen.py",
-    sha256 = "0b698944cc6fc1f29965ac9bae9f4e7f1a8b1aecc960a48db887bd7b95e8e663",
-    url = "https://raw.githubusercontent.com/bae-fm/coven/0dc9e951c2052078b7cc6a07b31d39f6c630009c/tools/bazel-build-gen/gen.py",
+    sha256 = "dff61b97dae014966ce8ab92b3d3428d5b63c352eff07d9895345d03588d3fc0",
+    url = COVEN_BUILD_GEN + "gen.py",
+)
+
+http_file(
+    name = "bazel_crate_lock",
+    dev_dependency = True,
+    downloaded_file_path = "crate_lock.py",
+    sha256 = "92dba112adfa01cf026a770a8002efe5b9fed172abd1bdd0e6cfa08c5b4991bb",
+    url = COVEN_BUILD_GEN + "crate_lock.py",
 )
 
 # The JDK that runs ktlint.
