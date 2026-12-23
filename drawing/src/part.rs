@@ -236,9 +236,10 @@ CSSStyleDeclaration.prototype.getPropertyValue = function (name) {{
 }};
 {code}window[{namespace}] = new Proxy(window[{namespace}], {{
   get(components, name) {{
-    if (!{RECORDER}.paused && {RECORDER}.isComponent(name)) {{
+    if (!{RECORDER}.paused) {{
       if (name in components) {RECORDER}.record(null, name, true);
-      else {RECORDER}.missing.add(name);
+      else if ({RECORDER}.isComponent(name)) {RECORDER}.missing.add(name);
+      else {RECORDER}.record(null, name, false);
     }}
     return components[name];
   }},

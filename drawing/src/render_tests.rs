@@ -35,10 +35,16 @@ const STYLES: &str = "body { margin: 0 }\n.row { padding: 8px; background: #123 
 /// `mac.a.c`, which draws the component <beside>, with the components of
 /// <script>. Returns the picture and the element list of `mac.a.b`.
 async fn draw(content: &str, beside: &str, script: &str) -> Result<(Vec<u8>, String), String> {
-    let beside = format!(r#"<x-import component-from-global-scope="Demo.{beside}"></x-import>"#);
-    let boards = [("mac.a.b", content), ("mac.a.c", beside.as_str())];
-    let pages = boards.map(|(name, content)| (name, format!("<x-dc>{content}</x-dc>")));
-    let root = fixture::tree(&pages.each_ref().map(|(name, page)| (*name, page.as_str())));
+    draw_page(&format!("<x-dc>{content}</x-dc>"), beside, script).await
+}
+
+/// As `draw`, for a board whose whole page is <page>.
+async fn draw_page(page: &str, beside: &str, script: &str) -> Result<(Vec<u8>, String), String> {
+    let beside = format!(
+        r#"<x-dc><x-import component-from-global-scope="Demo.{beside}"></x-import></x-dc>"#
+    );
+    let pages = [("mac.a.b", page), ("mac.a.c", beside.as_str())];
+    let root = fixture::tree(&pages);
     fixture::write(
         root.path(),
         "design/mocks/canvas.json",
@@ -160,4 +166,22 @@ async fn a_board_that_draws_a_component_the_design_system_lacks_fails() {
         .await
         .unwrap_err();
     assert!(failed.contains("lacks: Gone"), "{failed}");
+}
+
+/// The board's own code is not rewritten, so the namespace records the names it
+/// computes.
+#[tokio::test]
+async fn a_board_whose_code_computes_the_name_of_a_property_fails_with_the_name() {
+    let script = SCRIPT.replace(
+        "\n})();",
+        "\n  window.Demo.previewWindow = 'a window';\n})();",
+    );
+    let page = format!(
+        r#"<x-dc>{ROW}<i>{{{{ seen }}}}</i></x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {{ renderVals() {{ return {{ seen: String(window.Demo['preview' + 'Window']) }}; }} }}
+</script>"#
+    );
+    let failed = draw_page(&page, "BigRow", &script).await.unwrap_err();
+    assert!(failed.contains("the names previewWindow,"), "{failed}");
 }
