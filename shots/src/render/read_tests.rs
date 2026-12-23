@@ -352,7 +352,7 @@ fn colours_are_srgb_with_alpha_or_absent() {
     assert_eq!(srgb("color(srgb 1 0 0)"), None);
 }
 
-const BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:13px sans-serif}</style></helmet>
+const BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:13px Roboto}</style></helmet>
 <div style="width:400px"><span id="short" style="font-weight:600">Short</span></div>
 <button>Add <b>library</b>&hellip;</button>
 <div role="switch" aria-checked="true" aria-label="Sync" tabindex="0">x</div>
@@ -434,7 +434,7 @@ async fn an_ios_board_gives_a_slider_its_aria_valuetext_and_a_range_with_none_it
 async fn a_board_reads_elements_with_area_inside_its_frame_and_overflow_clips() {
     let root = fixture::tree(&[(
         "fixture.clips",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="height:30px;overflow:auto">
   <div style="height:60px;overflow:hidden">
     <div>Inside</div><div>Partly inside</div><div>Below the scroll area</div>
@@ -482,7 +482,7 @@ async fn a_board_reads_elements_with_area_inside_its_frame_and_overflow_clips() 
 async fn an_ios_board_lists_no_row_a_scroll_container_clips() {
     let root = fixture::tree(&[(
         "fixture.scrolled",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="height:30px;overflow:hidden">
   <div>First row</div><div>Second row</div><div>Third row</div>
 </div>
@@ -536,7 +536,7 @@ async fn an_ios_board_lists_no_row_a_scroll_container_clips() {
 async fn a_clipped_fields_typed_text_is_no_element() {
     let root = fixture::tree(&[(
         "fixture.clipped-field",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="height:40px;overflow:hidden">
   <div><input aria-label="Shown" value="Shown value"></div>
   <div style="margin-top:40px"><input aria-label="Hidden" value="Hidden value"></div>
@@ -726,7 +726,7 @@ async fn a_board_reads_as_the_shots_do() {
 async fn a_board_element_is_read_where_the_board_draws_it_after_its_transforms() {
     let root = fixture::tree(&[(
         "fixture.transforms",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}
 .raised{position:absolute;left:20px;top:50px;transform:translateY(-10px)}
 .spun{position:absolute;left:100px;top:50px;width:40px;height:20px;rotate:90deg;scale:2}
 .moved{position:absolute;left:200px;top:50px;translate:30px 30px}
@@ -778,7 +778,7 @@ async fn a_button_or_link_that_wraps_a_glyph_is_boxed_by_the_glyphs_ink_not_its_
     // A glyph's svg is its ink, and its margins are the rest of its room.
     let root = fixture::tree(&[(
         "fixture.glyph-room",
-        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}
+        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}
 .demo-glyph{display:block}
 .only{position:absolute;left:10px;top:10px;padding:0;border:0;display:block}
 .only svg{width:10px;height:11px;margin:1px 2px 1.5px 1px}
@@ -844,7 +844,7 @@ async fn a_mac_pop_up_is_boxed_by_its_frame_and_any_other_button_by_its_glyphs_i
     // does not.
     let root = fixture::tree(&[(
         "fixture.popup-box",
-        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}
+        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}
 .demo-glyph{display:block}
 button{position:absolute;left:10px;padding:0;border:0;display:block}
 button svg{width:10px;height:11px;margin:1px 2px 1.5px 1px}</style></helmet>
@@ -1073,7 +1073,7 @@ fn mac_masking_uses_empty_and_filled_states_only_for_passwords() {
 async fn chrome_says_whether_the_board_gave_a_name_or_computed_it_from_content() {
     let root = fixture::tree(&[(
         "fixture.names",
-        r#"<x-dc><helmet><style>body{margin:0;font:13px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:13px Roboto}</style></helmet>
 <div role="menuitem" aria-label="5 of 5 stars" tabindex="0">x</div>
 <h2>Shuffle</h2>
 <div role="menuitem" tabindex="0">Play next</div>
@@ -1110,7 +1110,7 @@ async fn chrome_says_whether_the_board_gave_a_name_or_computed_it_from_content()
 async fn the_reader_marks_what_a_scrim_covers_apart_from_what_a_sheet_clips() {
     let root = fixture::tree(&[(
         "fixture.obscured",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="position:absolute;left:0;top:0">Behind the scrim</div>
 <button style="position:absolute;left:0;top:30px">Behind too</button>
 <div style="position:absolute;left:0;top:200px">Beside the scrim</div>
@@ -1148,7 +1148,7 @@ async fn read_sync_control(note: &str, scrim: &str) -> Vec<Element> {
     let markup = r#"<x-dc><helmet><style>
 body { margin: 0; background: #19191b; color: white; }
 .row { position: absolute; left: 4px; top: 4px; width: 157px; height: 48px;
-       display: flex; flex-direction: column; gap: 4px; font: 13px/16px system-ui; }
+       display: flex; flex-direction: column; gap: 4px; font: 13px/16px Roboto; }
 .note { font-size: 11.5px; line-height: 14px; white-space: pre-line; }
 .scrim { position: absolute; inset: 0; background: SCRIM_COLOR; }
 .sheet { position: absolute; top: 54px; left: 30px; width: 105px; height: 40px;
@@ -1367,7 +1367,7 @@ async fn control_label_wrap_with_android_text_children() {
 async fn an_element_beyond_the_viewport_is_asked_after_scrolling_to_it() {
     let root = fixture::tree(&[(
         "fixture.beyond",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="position:absolute;left:0;top:400px">Far below the scrim</div>
 <div role="button" aria-label="Covered subtitle" style="position:absolute;left:0;top:430px;width:180px">
   <span style="display:block;white-space:pre-line">First line
@@ -1564,7 +1564,7 @@ fn a_corner_shape_reads_as_the_exponent_of_its_curve() {
     ));
 }
 
-const LINES_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:13px sans-serif}p{margin:0;width:60px}</style></helmet>
+const LINES_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:13px Roboto}p{margin:0;width:60px}</style></helmet>
 <p style="line-height:21px;position:absolute;left:0;top:10px">One line</p>
 <p style="line-height:21px;position:absolute;left:100px;top:10px">Two lines of words</p>
 <p style="line-height:normal;position:absolute;left:200px;top:10px">Normal</p>
@@ -1674,7 +1674,7 @@ fn a_link_with_no_words_beside_it_reads_alone() {
 async fn chromes_inline_links_read_as_one_text_and_a_link_each() {
     let root = fixture::tree(&[(
         "fixture.credit-line",
-        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r##"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div style="position:absolute;left:10px;top:10px"><span>by <a href="#">A</a> and <a href="#">B</a></span></div>
 </x-dc>"##,
     )]);
@@ -1709,7 +1709,7 @@ async fn chromes_inline_links_read_as_one_text_and_a_link_each() {
 async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
     let root = fixture::tree(&[(
         "fixture.spoken",
-        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px sans-serif}</style></helmet>
+        r#"<x-dc><helmet><style>body{margin:0;font:16px/20px Roboto}</style></helmet>
 <div><span aria-label="16-bit / 44.1 kHz">16&#8209;bit&nbsp;/&nbsp;44.1&nbsp;kHz</span></div>
 <div aria-label="Spoken whole">Drawn <b>mixed</b></div>
 <div>Plain words</div>

@@ -97,6 +97,10 @@ fn pinned(cache: &Path) -> Result<(Platform, PathBuf), ChromeError> {
 /// it into place, so the folder is whole or absent; of two runs that fetch at
 /// once, the one that renames second finds the build there and uses it.
 fn installed(cache: &Path) -> Result<Start, ChromeError> {
+    #[cfg(test)]
+    if let Some(given) = given::of_the_test() {
+        return Ok(given.start());
+    }
     let (platform, folder) = pinned(cache)?;
     let cache = folder.parent().expect("the folder is in `chrome`");
     let fetch = |e: std::io::Error| ChromeError::Fetch(e.to_string());

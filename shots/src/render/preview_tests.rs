@@ -38,7 +38,9 @@ fn marks(platform: Platform, unshot: &[String]) -> Marks<'_> {
 
 /// A preview page that draws two rows with React, marked as `marks` says.
 const PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<style>body{margin:0;font:13px sans-serif}.row{display:flex}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>body{margin:0;font:13px Roboto}.row{display:flex}
 .row:nth-child(2){margin-top:850px}.row-cell{width:900px;position:relative}</style></head>
 <body><div id="root"></div><script>
 const h = React.createElement;
@@ -196,8 +198,10 @@ async fn a_shared_row_gets_the_android_class_on_the_android_lane_only() {
 /// A preview page whose android styles name a font that a file of the served
 /// tree gives, so the page fetches the font once it carries the class.
 const ANDROID_FONT_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
 <style>@font-face{font-family:Late;src:url(/late.woff2)}
-body{margin:0;font:13px sans-serif}.demo-preview-android .row-cell{font-family:Late}
+body{margin:0;font:13px Roboto}.demo-preview-android .row-cell{font-family:Late}
 .row{display:flex}.row-cell{width:300px}</style></head>
 <body><div id="root"></div><script>
 const h = React.createElement;
@@ -242,7 +246,9 @@ async fn an_android_row_whose_class_names_a_font_to_fetch_is_drawn() {
 /// part of class `kb` that reaches down over the top of the second row's cell;
 /// the second draws a part of the same class inside its own cell.
 const KEYBOARD_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<style>body{margin:0;font:13px sans-serif}.row{display:flex;height:300px}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>body{margin:0;font:13px Roboto}.row{display:flex;height:300px}
 .row-cell{width:400px;position:relative}
 .kb{position:absolute;left:10px;top:200px;width:380px;height:80px;background:#ccc}</style></head>
 <body><div id="root"></div><script>
@@ -442,7 +448,9 @@ async fn a_row_draws_the_same_picture_below_a_row_of_a_fractional_height() {
 /// with 12 pt corners, the second a sheet of 80 by 40 with 8 pt corners, the
 /// third neither.
 const WINDOW_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<style>body{margin:0;font:13px sans-serif}.row{display:flex;height:100px}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>body{margin:0;font:13px Roboto}.row{display:flex;height:100px}
 .row-cell{width:200px;position:relative}
 .demo-window{width:100px;height:60px;border-radius:12px;corner-shape:round}
 .demo-sheet{width:80px;height:40px;border-radius:8px}</style></head>
@@ -500,7 +508,9 @@ async fn a_row_reports_the_window_or_sheet_its_cell_draws_from_the_cells_corner(
 /// points below the cell's top, with a button 40 points in from the box's
 /// left.
 const NARROW_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<style>body{margin:0;font:13px sans-serif}.row{display:flex}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>body{margin:0;font:13px Roboto}.row{display:flex}
 .row-cell{width:900px;padding-top:10px}
 .part{width:120px;height:30px;padding-left:40px;box-sizing:border-box}</style></head>
 <body><div id="root"></div><script>
@@ -564,7 +574,9 @@ async fn an_ios_row_is_the_box_its_cell_holds_and_a_mac_row_is_the_cell() {
 /// laid out at its full width past its clipping box, as a long name in a
 /// narrow row is.
 const ELLIPSIZED_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<style>body{margin:0;font:13px sans-serif}.row{display:flex}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>body{margin:0;font:13px Roboto}.row{display:flex}
 .row-cell{width:900px;padding-top:10px}
 .name{width:120px;height:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}</style></head>
 <body><div id="root"></div><script>

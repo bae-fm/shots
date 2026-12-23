@@ -89,8 +89,15 @@ reaches in the scene's frame, in the order it reads them:
 
 Format files with `bazel run //:format -- <file>...`, which also rewrites the
 BUILD files from the Cargo manifests. Test a crate with `bazel test
-//shots:unit_tests` or `//boards:unit_tests`. `bazel test --config=check` runs
-the format and lint checks.
+//boards:unit_tests`. `bazel test --config=check` runs the format and lint
+checks.
+
+`bazel test --config=box //shots:unit_tests` runs the checker's tests on a Linux
+x86-64 worker, with the pinned Chrome, its libraries and the Last Resort font,
+and no font of the machine, so a test's page loads the fonts it draws with.
+`bazel test //shots:unit_tests_mac` runs on a Mac the tests in the `needs_mac`
+modules: those of what only a drawing of Mac and iPhone boards does, such as
+loading Terminal's fonts.
 
 To test changes to the Android harness in bae, temporarily replace the `shots`
 Git override in bae's `MODULE.bazel` with a `local_path_override` whose `path`

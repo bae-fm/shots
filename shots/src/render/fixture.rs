@@ -7,7 +7,12 @@ use crate::render::serve::{self, Server, Tree};
 use crate::settings::Settings;
 use std::path::{Path, PathBuf};
 
+/// The head of the fixture's boards. It links Roboto: a drawing on Linux has no
+/// font of the machine, so a page that loads none draws placeholder glyphs. A
+/// form control takes no font from its page, so it names Roboto too.
 pub(crate) const HEAD: &str = r#"<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
+<style>button,input,select,textarea{font-family:Roboto}</style>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="ds/demo/tokens.css">
 <link rel="stylesheet" href="ds/demo/components/bundle.css">
