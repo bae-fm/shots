@@ -506,7 +506,7 @@ struct ShotDisplayTests {
         )
     }
 
-    @Test
+    @Test(MacTurn())
     func handingTheKeyFocusBackLeavesTheAppInactive() async throws {
         let earlier = try #require(
             NSWorkspace.shared.frontmostApplication ?? ShotRenderer.finder
@@ -857,7 +857,7 @@ struct ShotDisplayTests {
     /// when another app took the focus as the alert came up, which takes
     /// main from the window. Keying the window hands the key to its sheet,
     /// which hands it on to the alert, and leaves the window without main.
-    @Test
+    @Test(MacTurn())
     func anAlertOverASheetIsShotKeyOverItsMainWindow() async throws {
         let display = try ShotDisplay.leased()
         let alert = PanelOverSheet(
@@ -934,7 +934,7 @@ struct ShotDisplayTests {
     /// A scene's own code can activate the app outside a turn, which brings
     /// the app in front and takes the Mac's key focus: the scene takes no
     /// turn and is captured once the app has handed the key focus back.
-    @Test
+    @Test(MacTurn())
     func aSceneThatTakesTheKeyFocusIsShotWithTheFocusHandedBack() async throws {
         let display = try ShotDisplay.leased()
         let activation = Activation()
@@ -963,7 +963,7 @@ struct ShotDisplayTests {
     /// Outside a turn, the app in front can be another test host in the
     /// middle of its own turn: a scene that activates the app hands the key
     /// focus back to that host.
-    @Test
+    @Test(MacTurn())
     func aSceneThatTakesTheKeyFocusGivesItBackToATestHostInFront()
         async throws
     {
@@ -996,7 +996,7 @@ struct ShotDisplayTests {
     /// An app's alert makes its panel key as it comes up, which makes the
     /// app active while the app in front stays in front: the scene takes no
     /// turn, and the key focus goes back to the app in front.
-    @Test
+    @Test(MacTurn())
     func aSceneWhoseAlertTakesTheKeyFocusGivesItBackToTheAppInFront()
         async throws
     {
@@ -1337,7 +1337,7 @@ struct ShotDisplayTests {
                 in: PlainLook(),
                 boardSizes: ShotBoardSizes("a shadowed square@400x300"),
                 on: display,
-                foreground: UnsharedForeground()
+                foreground: SharedForeground()
             )
             let image = try #require(NSBitmapImageRep(data: capture.png))
             return stride(from: 40, to: 280, by: 5)
@@ -1435,7 +1435,7 @@ struct ShotDisplayTests {
                 "a red view@\(size.width)x\(size.height)"
             ),
             on: try ShotDisplay.leased(),
-            foreground: UnsharedForeground()
+            foreground: SharedForeground()
         )
         return try #require(NSBitmapImageRep(data: capture.png))
     }
@@ -1942,7 +1942,7 @@ struct ShotDisplayTests {
             in: look,
             boardSizes: ShotBoardSizes(""),
             on: display,
-            foreground: UnsharedForeground(),
+            foreground: SharedForeground(),
             pointer: pointer,
             windowServer: windowServer,
             windowsLeaveWithin: windowsLeaveWithin
@@ -1972,15 +1972,15 @@ private final class LateWindowServer: MacWindowServer {
     }
 }
 
-/// The foreground of a Mac where no other test takes turns: each turn starts
-/// at once.
-struct UnsharedForeground: ShotForeground {
+/// The foreground that this Mac's test runs share: a scene's turn is a
+/// `MacTurn`.
+struct SharedForeground: ShotForeground {
     let testHostBundleIdentifiers: Set<String> = []
 
     func inTurn<Result>(
         _ body: @MainActor () async throws -> Result
     ) async throws -> Result {
-        try await body()
+        try await MacTurn.run(body)
     }
 }
 
@@ -1990,7 +1990,7 @@ private final class TurnCount {
     var taken = 0
 }
 
-/// `UnsharedForeground`, counting its turns.
+/// `SharedForeground`, counting its turns.
 private struct CountedForeground: ShotForeground {
     let turns: TurnCount
     var testHostBundleIdentifiers: Set<String> = []
@@ -1999,6 +1999,6 @@ private struct CountedForeground: ShotForeground {
         _ body: @MainActor () async throws -> Result
     ) async throws -> Result {
         turns.taken += 1
-        return try await body()
+        return try await MacTurn.run(body)
     }
 }

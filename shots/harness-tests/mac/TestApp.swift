@@ -19,6 +19,7 @@ enum TestApp {
         guard NSApplication.shared.setActivationPolicy(.accessory) else {
             throw Failure.refusedBackgroundPolicy
         }
+        MacTurn.requireForKeyFocus()
         await withCheckedContinuation { running in
             // A run loop block, since the event loop never returns: started
             // from the main queue it would hold the queue, and no main-actor
