@@ -478,7 +478,10 @@ fn git_program_skips_a_git_file_that_is_not_executable() {
     std::fs::write(plain.join("git"), "").unwrap();
     let real = folder_with_git(&scratch, "real");
     let path = std::env::join_paths([&plain, &real]).unwrap();
-    let found = resolve_git(&path, true, || fail!("xcrun must not run")).unwrap();
+    let found = resolve_git(&path, true, || {
+        fail!("the developer folder must not be read")
+    })
+    .unwrap();
     assert_eq!(found, real.join("git"));
 }
 
@@ -488,7 +491,10 @@ fn git_program_is_the_first_git_on_path() {
     let first = folder_with_git(&scratch, "first");
     let second = folder_with_git(&scratch, "second");
     let path = std::env::join_paths([&first, &second]).unwrap();
-    let found = resolve_git(&path, true, || fail!("xcrun must not run")).unwrap();
+    let found = resolve_git(&path, true, || {
+        fail!("the developer folder must not be read")
+    })
+    .unwrap();
     assert_eq!(found, first.join("git"));
 }
 
@@ -499,27 +505,27 @@ fn git_program_replaces_the_shim_with_xcodes_git_on_macos_only() {
         return;
     }
     let path = std::ffi::OsString::from("/usr/bin");
-    let xcode = || Ok(PathBuf::from("/xcode/git"));
+    let developer = || Ok(PathBuf::from("/xcode/git"));
     assert_eq!(
-        resolve_git(&path, true, xcode).unwrap(),
+        resolve_git(&path, true, developer).unwrap(),
         Path::new("/xcode/git")
     );
     assert_eq!(
-        resolve_git(&path, false, xcode).unwrap(),
+        resolve_git(&path, false, developer).unwrap(),
         Path::new(GIT_SHIM)
     );
 }
 
 #[test]
-fn git_program_fails_when_the_xcode_lookup_fails() {
+fn git_program_fails_when_the_developer_folder_has_no_git() {
     if !Path::new(GIT_SHIM).is_file() {
         return;
     }
     let error = resolve_git(OsStr::new("/usr/bin"), true, || {
-        fail!("xcrun --find git failed: no")
+        fail!("no git at /gone/usr/bin/git")
     })
     .unwrap_err();
-    assert_eq!(error.text(), "xcrun --find git failed: no");
+    assert_eq!(error.text(), "no git at /gone/usr/bin/git");
 }
 
 #[test]
@@ -527,4 +533,66 @@ fn git_program_fails_without_git_on_path() {
     let scratch = Scratch::new("git-program");
     let error = resolve_git(scratch.dir.as_os_str(), true, || fail!("unused")).unwrap_err();
     assert_eq!(error.text(), "no git on PATH");
+}
+
+/// A developer folder at <name> with the git that macOS's shim would start.
+fn developer_folder(scratch: &Scratch, name: &str) -> PathBuf {
+    folder_with_git(scratch, &format!("{name}/usr/bin"));
+    scratch.dir.join(name)
+}
+
+#[test]
+fn developer_git_is_in_the_folder_that_xcode_select_links_to() {
+    let scratch = Scratch::new("developer-git-link");
+    let selected = developer_folder(&scratch, "selected");
+    let other = developer_folder(&scratch, "other");
+    let link = scratch.dir.join("link");
+    std::os::unix::fs::symlink(&selected, &link).unwrap();
+    let found = developer_git(None, &link, &[&other]).unwrap();
+    assert_eq!(found, selected.join("usr/bin/git"));
+}
+
+#[test]
+fn developer_git_takes_developer_dir_over_the_selected_folder() {
+    let scratch = Scratch::new("developer-git-named");
+    let named = developer_folder(&scratch, "named");
+    let app = developer_folder(&scratch, "Xcode.app/Contents/Developer");
+    let link = scratch.dir.join("link");
+    std::os::unix::fs::symlink(developer_folder(&scratch, "selected"), &link).unwrap();
+    let found = developer_git(Some(named.as_os_str()), &link, &[]).unwrap();
+    assert_eq!(found, named.join("usr/bin/git"));
+    let bundle = scratch.dir.join("Xcode.app");
+    let found = developer_git(Some(bundle.as_os_str()), &link, &[]).unwrap();
+    assert_eq!(found, app.join("usr/bin/git"));
+}
+
+#[test]
+fn developer_git_takes_the_first_default_folder_when_none_is_selected() {
+    let scratch = Scratch::new("developer-git-default");
+    let missing = scratch.dir.join("missing");
+    let tools = developer_folder(&scratch, "tools");
+    let link = scratch.dir.join("link");
+    for named in [None, Some(OsStr::new(""))] {
+        let found = developer_git(named, &link, &[&missing, &tools]).unwrap();
+        assert_eq!(found, tools.join("usr/bin/git"));
+    }
+    let error = developer_git(None, &link, &[&missing]).unwrap_err();
+    assert_eq!(
+        error.text(),
+        "no developer folder: install Xcode or the command line tools"
+    );
+}
+
+#[test]
+fn developer_git_fails_when_the_selected_folder_is_gone() {
+    let scratch = Scratch::new("developer-git-gone");
+    let gone = scratch.dir.join("gone");
+    let other = developer_folder(&scratch, "other");
+    let link = scratch.dir.join("link");
+    std::os::unix::fs::symlink(&gone, &link).unwrap();
+    let error = developer_git(None, &link, &[&other]).unwrap_err();
+    assert_eq!(
+        error.text(),
+        format!("no git at {}", gone.join("usr/bin/git").display())
+    );
 }

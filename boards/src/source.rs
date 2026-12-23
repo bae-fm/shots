@@ -11,6 +11,7 @@
 //! change at any time, are built on each read.
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -42,20 +43,28 @@ const BUNDLER: &str = "design/system/build-bundle.py";
 
 static WORK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// The git program that commands start: PATH's git, or the selected Xcode's
-/// when PATH's is the shim at `/usr/bin/git` on macOS. A program finds it once
-/// at its start with `Git::find` and passes it to the code that starts git.
+/// The git program that commands start: PATH's git, or the selected developer
+/// folder's when PATH's is the shim at `/usr/bin/git` on macOS. A program finds
+/// it once at its start with `Git::find` and passes it to the code that starts
+/// git.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Git(PathBuf);
 
 impl Git {
     /// The git on this process's PATH, resolved as `resolve_git` says. On a
-    /// Mac whose git on PATH is the shim, it is Xcode's git itself, which
-    /// saves the shim's lookup at each start. Fails when there is no git or
-    /// the Xcode lookup fails.
+    /// Mac whose git on PATH is the shim, it is the developer folder's git
+    /// itself, which saves the shim's lookup at each start. Fails when there is
+    /// no git on PATH or in the developer folder. Starts no program.
     pub fn find() -> Result<Git> {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        resolve_git(&path, cfg!(target_os = "macos"), xcode_git).map(Git)
+        resolve_git(&path, cfg!(target_os = "macos"), || {
+            developer_git(
+                std::env::var_os("DEVELOPER_DIR").as_deref(),
+                Path::new(SELECTED_DEVELOPER_FOLDER),
+                &DEFAULT_DEVELOPER_FOLDERS.map(Path::new),
+            )
+        })
+        .map(Git)
     }
 
     /// A command that starts git, with no arguments.
@@ -73,18 +82,29 @@ impl Git {
 
 const GIT_SHIM: &str = "/usr/bin/git";
 
+/// The link in which `xcode-select --switch` keeps the selected developer
+/// folder.
+const SELECTED_DEVELOPER_FOLDER: &str = "/var/db/xcode_select_link";
+
+/// The developer folders that macOS's tools take when none is selected, the
+/// first that exists: Xcode's, then the command line tools'.
+const DEFAULT_DEVELOPER_FOLDERS: [&str; 2] = [
+    "/Applications/Xcode.app/Contents/Developer",
+    "/Library/Developer/CommandLineTools",
+];
+
 /// The git to start, given PATH's value <path>: the first `git` file on it, or
-/// what <xcode_git> finds when that is the shim and <macos> is true.
+/// what <developer_git> finds when that is the shim and <macos> is true.
 fn resolve_git(
     path: &OsStr,
     macos: bool,
-    xcode_git: impl FnOnce() -> Result<PathBuf>,
+    developer_git: impl FnOnce() -> Result<PathBuf>,
 ) -> Result<PathBuf> {
     let on_path = std::env::split_paths(path)
         .map(|folder| folder.join("git"))
         .find(|candidate| is_executable_file(candidate));
     match on_path {
-        Some(found) if macos && found == Path::new(GIT_SHIM) => xcode_git(),
+        Some(found) if macos && found == Path::new(GIT_SHIM) => developer_git(),
         Some(found) => Ok(found),
         None => fail!("no git on PATH"),
     }
@@ -96,24 +116,41 @@ fn is_executable_file(path: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
-/// The selected Xcode's git, from `xcrun --find git`.
-fn xcode_git() -> Result<PathBuf> {
-    let output = Command::new("xcrun")
-        .args(["--find", "git"])
-        .stdin(Stdio::null())
-        .output()
-        .context(|| "running xcrun --find git".to_string())?;
-    if !output.status.success() {
-        fail!(
-            "xcrun --find git failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+/// The git that the shim would start: `usr/bin/git` of the developer folder.
+/// The folder is the one that <named>, the value of `DEVELOPER_DIR`, gives;
+/// without it the one that the link <selected> points to; and without the link
+/// the first of <defaults> that exists. Fails when the folder has no git.
+fn developer_git(named: Option<&OsStr>, selected: &Path, defaults: &[&Path]) -> Result<PathBuf> {
+    let folder = match named.filter(|named| !named.is_empty()) {
+        Some(named) => {
+            // `DEVELOPER_DIR` may name an Xcode app, which has its developer
+            // folder inside.
+            let inside = Path::new(named).join("Contents/Developer");
+            match inside.is_dir() {
+                true => inside,
+                false => PathBuf::from(named),
+            }
+        }
+        None => match std::fs::read_link(selected) {
+            Ok(folder) => folder,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                match defaults.iter().find(|folder| folder.is_dir()) {
+                    Some(folder) => folder.to_path_buf(),
+                    None => {
+                        fail!("no developer folder: install Xcode or the command line tools")
+                    }
+                }
+            }
+            Err(error) => {
+                return Err(error).context(|| format!("reading the link {}", selected.display()));
+            }
+        },
+    };
+    let git = folder.join("usr/bin/git");
+    if !is_executable_file(&git) {
+        fail!("no git at {}", git.display());
     }
-    let found = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if found.is_empty() {
-        fail!("xcrun --find git printed no path");
-    }
-    Ok(PathBuf::from(found))
+    Ok(git)
 }
 
 /// stdout of a git command that must succeed, as text. <what> says what the
