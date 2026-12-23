@@ -1475,14 +1475,14 @@ fn menu_with_rows_warnings(
     board: &[(Bounds, Rgb)],
     shot: &[(Bounds, Rgb)],
 ) -> Vec<Warning> {
-    menu_with_a_moved_row_warnings(lower, 0.0, board, shot)
+    menu_with_moved_rows_warnings(lower, [(0.0, 0.0); 2], board, shot)
 }
 
-/// [`menu_with_rows_warnings`] with the shot's row "Remove" <row_lower> pt
-/// farther down than the menu.
-fn menu_with_a_moved_row_warnings(
+/// [`menu_with_rows_warnings`] with the shot's rows "Play" and "Remove" each
+/// moved inside the menu by its pair of <moved>, in points right and down.
+fn menu_with_moved_rows_warnings(
     lower: f64,
-    row_lower: f64,
+    moved: [(f64, f64); 2],
     board: &[(Bounds, Rgb)],
     shot: &[(Bounds, Rgb)],
 ) -> Vec<Warning> {
@@ -1520,15 +1520,19 @@ fn menu_with_a_moved_row_warnings(
     );
     let board_picture = picture(8.0, [flat, flat], board);
     let shot_picture = picture(8.0 + lower, [top, bottom], shot);
-    let rows = |parent, top: f64, row_lower: f64| {
-        [
+    let rows = |parent, top: f64, moved: [(f64, f64); 2]| {
+        let mut rows = [
             menu_row("Play", parent, top + 8.0),
-            menu_row("Remove", parent, top + 96.0 + row_lower),
-        ]
+            menu_row("Remove", parent, top + 96.0),
+        ];
+        for (row, by) in rows.iter_mut().zip(moved) {
+            row.bounds = row.bounds.moved(by);
+        }
+        rows
     };
     let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 128.0));
-    let board_elements = [vec![menu], rows(Some(0), 8.0, 0.0).to_vec()].concat();
-    let shot_elements = rows(None, 8.0 + lower, row_lower);
+    let board_elements = [vec![menu], rows(Some(0), 8.0, [(0.0, 0.0); 2]).to_vec()].concat();
+    let shot_elements = rows(None, 8.0 + lower, moved);
     let side = |elements, picture| Side {
         elements,
         picture,
@@ -1580,7 +1584,35 @@ fn ios_menu_glass_reads_the_rims_where_the_shot_draws_the_menu() {
 #[test]
 fn ios_menu_glass_reads_the_rims_where_the_menu_is_when_a_row_moved_inside_it() {
     let behind = blurred_through_the_lower_row([60, 46, 60]);
-    let found = menu_with_a_moved_row_warnings(0.0, 5.0, &[], &behind);
+    let found = menu_with_moved_rows_warnings(0.0, [(0.0, 0.0), (0.0, 5.0)], &[], &behind);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A light from behind the menu's top left corner, blurred: it fades by about
+/// 1 ΔE a point to the right and less from there on and down.
+fn light_through_the_top_left() -> Vec<(Bounds, Rgb)> {
+    let (width, height) = (2.0, 4.0);
+    (0..40)
+        .flat_map(|column| (0..12).map(move |row| (column, row)))
+        .map(|(column, row)| (f64::from(column) * width, f64::from(row) * height))
+        .map(|(x, y)| {
+            let across = (56.0 - 2.5 * x).max(14.0 * (80.0 - x) / 63.0);
+            let lighter = (across * (1.0 - y / 48.0)).round() as u8;
+            (
+                ink::tests::at(8.0 + x, 8.0 + y, width, height),
+                [40 + lighter, 40 + lighter, 48 + lighter],
+            )
+        })
+        .collect()
+}
+
+/// The row "Play" moved 5 pt to the right inside the menu, where the glass
+/// under the top rim is darker, so the rim stands out more there than where
+/// the shot draws the menu.
+#[test]
+fn ios_menu_glass_stays_in_place_when_one_row_moved_across_inside_it() {
+    let behind = light_through_the_top_left();
+    let found = menu_with_moved_rows_warnings(0.0, [(5.0, 0.0), (0.0, 0.0)], &[], &behind);
     assert!(found.is_empty(), "{found:?}");
 }
 

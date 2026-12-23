@@ -134,28 +134,39 @@ impl Menu {
 }
 
 /// Where the shot may draw the face that the board draws at <bounds>, given the
-/// <moves> of the elements inside it: at the board's bounds, or as far from
-/// them as one of the elements. The move that the most elements share, to the
-/// pixel at <scale> pixels to the point, comes last: the rims do not tell apart
-/// two places that differ across, and [`Rims::find`] takes the last of those.
+/// <moves> of the elements inside it. A rim runs across the face, so the rims
+/// show how far down the face is and not how far across: the glass behind a rim
+/// changes its contrast from one column to the next. So each place is as far
+/// across as the most elements moved, and either at the board's height or as far
+/// down as one of the elements moved. The move down that the most elements
+/// share, to the pixel at <scale> pixels to the point, comes last:
+/// [`Rims::find`] takes the last of the places that show the rims alike.
 fn places(bounds: Bounds, moves: &[(f64, f64)], scale: f64) -> Vec<Bounds> {
-    if moves.is_empty() {
+    let (across, down): (Vec<f64>, Vec<f64>) = moves.iter().copied().unzip();
+    let Some(&across) = by_shared(across, scale).last() else {
         crate::log::note(format_args!(
             "the glass at ({:.1}, {:.1}) read in place: no element inside it matched",
             bounds.x, bounds.y
         ));
-    }
-    let pixels = |(dx, dy): (f64, f64)| ((dx * scale).round(), (dy * scale).round());
-    let mut by_shared = moves.to_vec();
-    by_shared.sort_by_key(|&by| {
-        moves
-            .iter()
-            .filter(|&&other| pixels(other) == pixels(by))
-            .count()
-    });
-    std::iter::once(bounds)
-        .chain(by_shared.into_iter().map(|by| bounds.moved(by)))
+        return vec![bounds];
+    };
+    std::iter::once(0.0)
+        .chain(by_shared(down, scale))
+        .map(|down| bounds.moved((across, down)))
         .collect()
+}
+
+/// The <moves> along one axis, the one that the most of them share last, to the
+/// pixel at <scale> pixels to the point. Of moves that as many share, the
+/// shortest comes last.
+fn by_shared(mut moves: Vec<f64>, scale: f64) -> Vec<f64> {
+    let pixels: Vec<i64> = moves.iter().map(|by| (by * scale).round() as i64).collect();
+    moves.sort_by_key(|by| {
+        let by = (by * scale).round() as i64;
+        let shared = pixels.iter().filter(|&&other| other == by).count();
+        (shared, std::cmp::Reverse(by.abs()))
+    });
+    moves
 }
 
 /// The middle colour of the area <sample> of a glass face's picture.
