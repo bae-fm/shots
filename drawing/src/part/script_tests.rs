@@ -480,6 +480,19 @@ fn a_call_of_a_function_that_only_makes_a_value_is_left_out() {
 }
 
 #[test]
+fn a_property_of_a_literal_that_a_call_fills_in_part_stays_when_the_literal_is_passed_on() {
+    let code = "(function () {
+  function size(n) { return n + 'px'; }
+  var base = { width: size(2) };
+  base.color = 'red';
+  function Card() { return React.createElement('p', { style: base }); }
+  window.Demo = Object.assign({}, { Card: Card });
+})();";
+    let card = kept(code, "Demo.Card");
+    assert!(card.contains("base.color = 'red';"), "{card}");
+}
+
+#[test]
 fn a_property_that_react_reads_by_itself_stays_with_its_object() {
     let code = KEEPING.replace("Card.over = true;", "Card.defaultProps = { over: 1 };");
     let card = kept(&code, "Demo.Card");

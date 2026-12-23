@@ -15,8 +15,10 @@
 //! - an entry or a property of the namespace stays when the page or code that
 //!   stays writes down its key;
 //! - a property of a function or a literal stays when its object does and the
-//!   page or code that stays writes down its key. A property that React or
-//!   JavaScript reads by itself is no unit;
+//!   page or code that stays writes down its key, and each property of a
+//!   literal stays when code that stays passes the literal on, since what
+//!   takes it can list its keys. A property that React or JavaScript reads by
+//!   itself is no unit;
 //! - an entry that only gives a component another name stays when the component
 //!   does, since the element list of a picture names the component that drew
 //!   each element (read.rs). Such an entry keeps no other unit.
@@ -85,8 +87,12 @@ enum Found {
     /// By the key of an object's entry, or of a property of the namespace.
     Key(String),
     /// By the key of a property that a statement sets on what the variable
-    /// <object> names.
-    Property { object: String, key: String },
+    /// <object> names, which is an <own>.
+    Property {
+        object: String,
+        own: shown::Own,
+        key: String,
+    },
 }
 
 /// What a unit only gives another name: `MacRow` in `{ MacRow: MacRow }`, or
@@ -213,7 +219,7 @@ impl Script {
                         keyed.entry(word.to_string()).or_default().push(id);
                     }
                 }
-                Found::Property { object, key } => {
+                Found::Property { object, key, .. } => {
                     set_on.entry(object.clone()).or_default().push(id);
                     for word in words::of(key) {
                         keyed.entry(word.to_string()).or_default().push(id);
@@ -392,10 +398,10 @@ impl<'a> Kept<'a> {
                 let parent = &self.script.units[unit.parent];
                 self.words.names(key) || (parent.table && self.held(&parent.found))
             }
-            Found::Property { object, key } => {
+            Found::Property { object, own, key } => {
                 self.uses.contains(object.as_str())
                     && (self.words.names(key)
-                        || (self.script.has_table(object) && self.holds(object)))
+                        || (*own == shown::Own::Literal && self.holds(object)))
             }
         }
     }
@@ -832,13 +838,12 @@ impl<'t> Reader<'t> {
             && field(object, "property").is_some_and(|p| self.slice(p) == self.namespace);
         let found = if of_namespace {
             Found::Key(key.clone())
-        } else if self.shown.sets.contains(&assignment.id()) {
+        } else {
             Found::Property {
                 object: self.slice(object).to_string(),
+                own: *self.shown.sets.get(&assignment.id())?,
                 key: key.clone(),
             }
-        } else {
-            return None;
         };
         let id = self.unit(found, unit);
         // The element list of a picture names a component by a property of the

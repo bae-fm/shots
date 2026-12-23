@@ -50,8 +50,17 @@ pub(super) struct Shown {
     /// The ids of the calls that do no more than make a value.
     pub(super) makes: HashSet<usize>,
     /// The ids of the assignments of a property of an object that the script
-    /// makes, as in `Card.over = true`.
-    pub(super) sets: HashSet<usize>,
+    /// makes, as in `Card.over = true`, each with what that object is.
+    pub(super) sets: HashMap<usize, Own>,
+}
+
+/// An object that the script makes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Own {
+    Function,
+    /// An object or an array that the script writes, whose keys what takes it
+    /// can list, as React does those of a style.
+    Literal,
 }
 
 /// What a name is bound to.
@@ -109,8 +118,9 @@ pub(super) fn of(program: Node, text: &str) -> Shown {
     let sets = script
         .assignments
         .iter()
-        .filter(|(assignment, scope)| script.sets_own(*assignment, *scope))
-        .map(|(assignment, _)| assignment.id())
+        .filter_map(|(assignment, scope)| {
+            Some((assignment.id(), script.sets_own(*assignment, *scope)?))
+        })
         .collect();
     Shown { makes, sets }
 }
@@ -405,18 +415,21 @@ impl<'t> Script<'t> {
         }
     }
 
-    /// Whether <assignment>, in <scope>, sets a property of a function or of a
-    /// literal that the script makes.
-    fn sets_own(&self, assignment: Node<'t>, scope: usize) -> bool {
-        field(assignment, "left")
+    /// What <assignment>, in <scope>, sets a property of, when that is a
+    /// function or a literal that the script makes. A name that can be either
+    /// is a literal.
+    fn sets_own(&self, assignment: Node<'t>, scope: usize) -> Option<Own> {
+        let (_, bindings) = field(assignment, "left")
             .filter(|target| target.kind() == "member_expression")
             .and_then(|target| field(target, "object"))
             .filter(|object| object.kind() == "identifier")
-            .and_then(|object| self.resolve(scope, self.slice(object)))
-            .is_some_and(|(_, bindings)| {
-                bindings
-                    .iter()
-                    .all(|binding| matches!(binding, Binding::Function(_) | Binding::Literal))
+            .and_then(|object| self.resolve(scope, self.slice(object)))?;
+        bindings
+            .iter()
+            .try_fold(Own::Function, |own, binding| match binding {
+                Binding::Function(_) => Some(own),
+                Binding::Literal => Some(Own::Literal),
+                _ => None,
             })
     }
 }
