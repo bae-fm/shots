@@ -771,11 +771,13 @@ extension AccessibilityTree.Reader {
     /// window's process, and this private function of HIServices gives the
     /// one that draws.
     private static let actualProcess: ActualProcess = {
-        let everyLibrary = UnsafeMutableRawPointer(bitPattern: -2)
         guard
-            let symbol = dlsym(everyLibrary, "_AXUIElementGetActualPid")
+            let function = LoadedFunction.named(
+                "_AXUIElementGetActualPid",
+                as: ActualProcess.self
+            )
         else { fatalError("HIServices exports no _AXUIElementGetActualPid") }
-        return unsafeBitCast(symbol, to: ActualProcess.self)
+        return function
     }()
 
     private typealias ActualProcess =

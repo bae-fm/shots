@@ -1031,11 +1031,10 @@ extension ShotRenderer {
     /// CoreGraphics' `CGWindowListCreateImageFromArray`, or nil when it
     /// exports none. The SDK marks the function obsolete as of macOS 15, so
     /// Swift code can reach it by its symbol but not by its name.
-    nonisolated private static let windowListImage: WindowListImage? = {
-        let everyLibrary = UnsafeMutableRawPointer(bitPattern: -2)
-        return dlsym(everyLibrary, "CGWindowListCreateImageFromArray")
-            .map { unsafeBitCast($0, to: WindowListImage.self) }
-    }()
+    nonisolated private static let windowListImage = LoadedFunction.named(
+        "CGWindowListCreateImageFromArray",
+        as: WindowListImage.self
+    )
 
     private typealias WindowListImage =
         @convention(c) (CGRect, CFArray, CGWindowImageOption) ->
