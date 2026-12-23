@@ -174,7 +174,7 @@ rust_test(
         "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT",
         "@chrome_mac_arm64//:files",
     ],
-    env = {"SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
+    env = {"LC_ALL": "en_US.UTF-8", "SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
     lint_config = ":lints",
     size = "large",
 )
@@ -196,7 +196,7 @@ rust_test(
         "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT",
         "@chrome_mac_arm64//:files",
     ],
-    env = {"SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
+    env = {"LC_ALL": "en_US.UTF-8", "SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
     lint_config = ":lints",
     size = "large",
 )

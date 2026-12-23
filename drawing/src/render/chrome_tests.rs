@@ -1,4 +1,7 @@
 use super::*;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::ExitStatusExt;
 use tokio::io::AsyncReadExt;
 use tokio::time::Instant;
 
@@ -378,12 +381,13 @@ async fn a_watchdog_accepts_a_successful_kill_and_reports_a_failed_one() {
     );
 }
 
-/// Starts a process that names <pattern> on its command line and runs until its
+/// Starts a process that has <argument> on its command line and runs until its
 /// input closes, and returns once it runs. `echo` and `read` are the shell's own
-/// commands, so the shell forks no child, which would name <pattern> too.
-async fn helper_naming(pattern: &str) -> tokio::process::Child {
+/// commands, so the shell forks no child, which would have <argument> too.
+async fn helper_naming(argument: impl AsRef<OsStr>) -> tokio::process::Child {
     let mut helper = tokio::process::Command::new("sh")
-        .args(["-c", "echo; read line", "--", pattern])
+        .args(["-c", "echo; read line", "--"])
+        .arg(argument)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .kill_on_drop(true)
@@ -393,6 +397,39 @@ async fn helper_naming(pattern: &str) -> tokio::process::Child {
     let output = helper.stdout.as_mut().unwrap();
     output.read_exact(&mut line).await.unwrap();
     helper
+}
+
+/// Ends a browser whose profile folder's name starts with <prefix>, while the
+/// command line of another process is not UTF-8.
+async fn ends_its_own_browser(prefix: &str) {
+    let mut other = helper_naming(OsStr::from_bytes(b"\xff")).await;
+    let profile = tempfile::Builder::new().prefix(prefix).tempdir().unwrap();
+    let pattern = format!("--user-data-dir={}", profile.path().display());
+    let mut browser = helper_naming(&pattern).await;
+    // The listing alone: `true` stands in for the kill.
+    let listing = Watchdog {
+        child: tokio::process::Command::new("true").spawn().unwrap(),
+        pattern,
+    };
+    assert_eq!(listing.signal().await.unwrap().len(), 1);
+    Watchdog::over(profile.path())
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await
+        .unwrap();
+    // Signal 9 is SIGKILL: the browser did not end when its input closed.
+    assert_eq!(browser.wait().await.unwrap().signal(), Some(9));
+    assert!(other.try_wait().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_command_line_that_is_not_utf8_does_not_stop_the_cleanup() {
+    ends_its_own_browser("profile-").await;
+}
+
+#[tokio::test]
+async fn the_cleanup_ends_a_browser_whose_profile_path_is_not_ascii() {
+    ends_its_own_browser("profile-é-").await;
 }
 
 #[tokio::test]
@@ -525,6 +562,16 @@ mod needs_mac {
     #[test]
     fn the_cleanup_reports_a_surviving_helper() {
         super::a_successful_signal_does_not_cover_a_surviving_helper();
+    }
+
+    /// macOS's `pkill` and `pgrep` fail on a command line that is not UTF-8
+    /// only in a UTF-8 locale, which the test target sets (BUILD.bazel).
+    #[test]
+    fn the_cleanup_ends_its_browser_in_a_utf8_locale() {
+        let locale = std::env::var("LC_ALL").unwrap();
+        assert!(locale.ends_with(".UTF-8"), "{locale}");
+        super::a_command_line_that_is_not_utf8_does_not_stop_the_cleanup();
+        super::the_cleanup_ends_a_browser_whose_profile_path_is_not_ascii();
     }
 
     #[tokio::test]

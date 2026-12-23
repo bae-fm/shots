@@ -709,6 +709,17 @@ pub(crate) async fn with_chrome_slots<T>(
     with_executable(installed(cache)?, LAUNCH_DEADLINE, slots, scale, work).await
 }
 
+/// The locale in which `pkill` and `pgrep` match the watchdog's pattern against
+/// each process's command line, whatever the caller's locale. A command line
+/// can hold any bytes. In a UTF-8 locale macOS's two fail while one is not
+/// UTF-8, and in the C locale they compare bytes. Linux's read each byte
+/// outside ASCII as `?` in the C locale, where a profile folder whose path has
+/// one would match nothing.
+#[cfg(target_os = "macos")]
+const MATCHING_LOCALE: &str = "C";
+#[cfg(target_os = "linux")]
+const MATCHING_LOCALE: &str = "C.UTF-8";
+
 /// Ends every process of one Chrome when the program that started it ends,
 /// however it ends. The program's kill (SIGKILL, which no handler sees) leaves
 /// the browser and its helpers running, with the program's parent as their
@@ -734,6 +745,7 @@ impl Watchdog {
                 "cat >/dev/null; exec pkill -KILL -f -- \"$0\"",
                 &pattern,
             ])
+            .env("LC_ALL", MATCHING_LOCALE)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()
@@ -771,6 +783,7 @@ impl Watchdog {
         }
         let check = tokio::process::Command::new("pgrep")
             .args(["-f", "--", &self.pattern])
+            .env("LC_ALL", MATCHING_LOCALE)
             .kill_on_drop(true)
             .output()
             .await?;

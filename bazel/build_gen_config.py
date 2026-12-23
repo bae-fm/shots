@@ -45,7 +45,13 @@ CHROME_FILE = "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT"
 _CHROME_DATA = ["@chrome_mac_arm64//:files", CHROME_FILE]
 _CHROME_ENV = {"SHOTS_TEST_CHROME": f'"$(rlocationpath {CHROME_FILE})"'}
 TEST_DATA = {"drawing": _CHROME_DATA, "shots": _CHROME_DATA}
-TEST_ENV = {"drawing": _CHROME_ENV, "shots": _CHROME_ENV}
+# The drawing code's tests run on a Mac in the locale of a person's terminal, in
+# which macOS's `pkill` and `pgrep` read command lines as UTF-8. Bazel gives a
+# test no locale, which is the C one.
+TEST_ENV = {
+    "drawing": {**_CHROME_ENV, "LC_ALL": '"en_US.UTF-8"'},
+    "shots": _CHROME_ENV,
+}
 
 # Apps compile the harness sources from the same module as the shots
 # programs. The hosted iPhone tests use the Mac display without its renderer.
