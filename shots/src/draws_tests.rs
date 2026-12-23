@@ -43,12 +43,16 @@ fn args(at: &str, against: &str, boards: &[String], components: &[String]) -> Dr
 
 const BOARD: &str = "web.dashboard.designs-publish";
 
+/// A board that no commit of a history changes.
+const UNCHANGED_BOARD: &str = "web.dashboard.designs-publish-waiting";
+
 /// A shared board's name, which starts with no platform.
 const SHARED_BOARD: &str = "dashboard.publish-dialog";
 
-/// The repo's own design files as commit `a`, then `b`, which changes bytes
-/// only (a board position in canvas.json and a comment in a board's file), and
-/// `c`, which changes the board's padding.
+/// The repo's own design system with `BOARD` and `UNCHANGED_BOARD` as commit
+/// `a`, then `b`, which changes bytes only (a board position in canvas.json
+/// and a comment in a board's file), and `c`, which changes the board's
+/// padding.
 fn history() -> tempfile::TempDir {
     history_of(BOARD)
 }
@@ -70,6 +74,13 @@ fn history_of(name: &str) -> tempfile::TempDir {
         1,
     );
     std::fs::write(&canvas, text).unwrap();
+    // A comparison with no selectors draws each board of the repo at both
+    // revisions.
+    for other in design::frames(repo.path()).unwrap().keys() {
+        if other != BOARD && other != UNCHANGED_BOARD {
+            delete_board(repo.path(), other);
+        }
+    }
     if name != BOARD {
         copy_board(repo.path(), name);
     }
@@ -263,13 +274,13 @@ fn history_with_deletions() -> (tempfile::TempDir, String) {
     git(repo.path(), &["commit", "-q", "-m", "p"]);
     git(repo.path(), &["tag", "p"]);
     std::fs::remove_file(&preview).unwrap();
-    delete_board(repo.path());
+    delete_board(repo.path(), BOARD);
     git(repo.path(), &["commit", "-q", "-am", "d"]);
     git(repo.path(), &["tag", "d"]);
     // `e` also deletes both, on a branch of its own from `p`.
     git(repo.path(), &["checkout", "-q", "-b", "other", "p"]);
     std::fs::remove_file(&preview).unwrap();
-    delete_board(repo.path());
+    delete_board(repo.path(), BOARD);
     std::fs::write(repo.path().join("marker"), "e").unwrap();
     git(repo.path(), &["add", "-A"]);
     git(repo.path(), &["commit", "-q", "-m", "e"]);
@@ -277,15 +288,16 @@ fn history_with_deletions() -> (tempfile::TempDir, String) {
     (repo, component)
 }
 
-fn delete_board(repo: &Path) {
-    std::fs::remove_file(repo.join(boards::board_path(BOARD))).unwrap();
+/// Deletes the file and the canvas.json entry of the board <name> in <repo>.
+fn delete_board(repo: &Path, name: &str) {
+    std::fs::remove_file(repo.join(boards::board_path(name))).unwrap();
     let canvas = repo.join(boards::CANVAS);
     let mut index: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&canvas).unwrap()).unwrap();
     index["boards"]
         .as_object_mut()
         .unwrap()
-        .remove(&format!("{BOARD}{}", boards::BOARD_SUFFIX))
+        .remove(&format!("{name}{}", boards::BOARD_SUFFIX))
         .unwrap();
     std::fs::write(canvas, serde_json::to_vec(&index).unwrap()).unwrap();
 }
@@ -368,31 +380,36 @@ fn a_board_or_component_that_exists_at_one_revision_only_differs() {
     }
 }
 
-#[test]
-fn without_selectors_draws_compares_the_boards_and_previews_of_both_revisions() {
+/// Compares <at> with <against>, of which one is `p` and the other `d`, with
+/// no selectors.
+fn assert_without_selectors_compares_both(at: &str, against: &str) {
     let (repo, component) = history_with_deletions();
-    for (at, against) in [("p", "d"), ("d", "p")] {
-        let drawings = lines(
-            &test_git(),
-            repo.path(),
-            &args(at, against, &[], &[]),
-            &folders(),
-            VERSION,
-        )
-        .unwrap();
-        assert!(
-            drawings.contains(&format!("differs board {BOARD}")),
-            "{drawings:?}"
-        );
-        assert!(
-            drawings.contains(&format!("differs component {component}")),
-            "{drawings:?}"
-        );
-        assert!(
-            drawings.iter().any(|line| line.starts_with("alike board ")),
-            "{drawings:?}"
-        );
-    }
+    let drawings = lines(
+        &test_git(),
+        repo.path(),
+        &args(at, against, &[], &[]),
+        &folders(),
+        VERSION,
+    )
+    .unwrap();
+    assert_eq!(
+        drawings,
+        [
+            format!("differs board {BOARD}"),
+            format!("alike board {UNCHANGED_BOARD}"),
+            format!("differs component {component}"),
+        ]
+    );
+}
+
+#[test]
+fn without_selectors_draws_compares_the_boards_and_previews_the_first_revision_alone_holds() {
+    assert_without_selectors_compares_both("p", "d");
+}
+
+#[test]
+fn without_selectors_draws_compares_the_boards_and_previews_the_second_revision_alone_holds() {
+    assert_without_selectors_compares_both("d", "p");
 }
 
 #[test]
