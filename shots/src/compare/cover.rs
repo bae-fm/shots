@@ -96,11 +96,10 @@ pub(crate) fn over(
 /// sheet, popover or scrim over it. The box shows that element's pixels where
 /// they overlap, and a glyph the overlap cuts has no colour of its own to
 /// measure. A list holds an element after the elements under it, and each
-/// parent before its children (`Shot::problems`), except a table's column,
-/// which a Mac tree lists after the rows whose cells it holds and which draws
-/// nothing over them (`Reading::column_role`). See [`draw_order`] for windows
-/// that the reader lists before the page. A shot list without window roles
-/// cannot establish this order.
+/// parent before its children (`Shot::problems`), except the elements that
+/// `Reading::draws_over_nothing` names. See [`draw_order`] for windows that the
+/// reader lists before the page. A shot list without window roles cannot
+/// establish this order.
 pub(super) fn covering_area(
     platform: Platform,
     side: PictureSide,
@@ -126,7 +125,7 @@ pub(super) fn covering_area(
             && over.x < at.x + at.width - tolerance
             && over.y + over.height > at.y + tolerance
             && over.y < at.y + at.height - tolerance
-            && !(reading.column_role)(&list[index].native)
+            && !(reading.draws_over_nothing)(&list[index])
             && draw_order(platform, list, index) > (window, last)
             && !part_of_entry(index)
     })

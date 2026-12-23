@@ -1399,6 +1399,23 @@ fn a_table_column_the_mac_tree_lists_after_its_rows_covers_no_cell() {
     );
 }
 
+#[test]
+fn an_element_of_unknown_role_that_names_nothing_covers_no_text() {
+    // mac.component.sheet.nested: the shot lists the clear AppKit view that
+    // fills the sheet's group (207, 49, 460 x 142) after the group's texts.
+    let frame = (874.0, 240.0);
+    let text = |x| boxed(Role::Text, "Content", x, 108.0, 48.5, 16.0);
+    let mut fill = element(Role::Other, None, None);
+    fill.native = "AXUnknown".to_string();
+    fill.bounds = at(207.0, 49.0, 460.0, 142.0);
+    let board = drawn_with(text(236.0), at(236.0, 110.0, 48.5, 12.0), vec![], frame);
+    let shot = drawn_with(text(250.0), at(250.0, 110.0, 48.5, 12.0), vec![fill], frame);
+    assert_eq!(
+        warnings_on(Platform::Mac, &board, &shot, 0.0, false),
+        ["“Content” moved 14 pt right in the shot"]
+    );
+}
+
 /// A text of <size> points with <words> at <bounds>.
 fn sized_text(words: &str, (x, y, width, height): (f64, f64, f64, f64), size: f64) -> Element {
     let mut e = boxed(Role::Text, words, x, y, width, height);

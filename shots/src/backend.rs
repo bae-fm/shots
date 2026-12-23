@@ -7,6 +7,7 @@
 
 use crate::declared::{DeclarationFolders, Declared, DeclaredError};
 use crate::harness::Harness;
+use drawing::element_list::Element;
 use drawing::names::{App, Platform};
 use std::path::Path;
 
@@ -20,10 +21,9 @@ pub(crate) struct Reading {
     /// sheet or alert hides the page as a menu does, though the board
     /// reader reads only a menu as a window.
     pub(crate) hiding_role: fn(&str) -> bool,
-    /// Whether a native role of a shot's node is a table's column, which the
-    /// tree lists after the table's rows and which holds the rows' own cells:
-    /// it draws nothing over them.
-    pub(crate) column_role: fn(&str) -> bool,
+    /// Whether an element draws nothing over the elements that its list has
+    /// before it, though its box overlaps theirs.
+    pub(crate) draws_over_nothing: fn(&Element) -> bool,
     /// Whether the platform's shots list the windows over the screen. When
     /// not, only the board's list says what covers what.
     pub(crate) shot_lists_windows: bool,
@@ -161,7 +161,18 @@ impl Backend for Mac {
     fn reading(&self) -> Reading {
         Reading {
             hiding_role: |role| matches!(role, "menu" | "dialog"),
-            column_role: |role| role == "AXColumn",
+            // A Mac tree lists elements in the order VoiceOver reads them. It
+            // lists a table's column after the rows whose cells the column
+            // holds, and an AppKit view after the SwiftUI elements that draw
+            // over the view. The checker takes an AppKit view with no role,
+            // name or value, such as a clear view that gives a group its box,
+            // to draw nothing. If such a view does draw over a text, the
+            // comparison of the text finds the difference.
+            draws_over_nothing: |element| match element.native.as_str() {
+                "AXColumn" => true,
+                "AXUnknown" => element.label.is_none() && element.value.is_none(),
+                _ => false,
+            },
             shot_lists_windows: true,
             shot_reads_fonts: true,
             shot_reads_text_selection: true,
@@ -199,7 +210,7 @@ impl Backend for Ios {
     fn reading(&self) -> Reading {
         Reading {
             hiding_role: |role| matches!(role, "menu" | "dialog"),
-            column_role: |_| false,
+            draws_over_nothing: |_| false,
             // The iOS harness lists none of the screen under a window, so
             // only the board's list says what covers what.
             shot_lists_windows: false,
@@ -247,7 +258,7 @@ impl Backend for Android {
     fn reading(&self) -> Reading {
         Reading {
             hiding_role: |role| matches!(role, "menu" | "dialog"),
-            column_role: |_| false,
+            draws_over_nothing: |_| false,
             // The Android harness records no window in its list (it writes
             // Compose roles, never menu or dialog).
             shot_lists_windows: false,
@@ -337,7 +348,7 @@ impl Backend for Web {
     fn reading(&self) -> Reading {
         Reading {
             hiding_role: |_| false,
-            column_role: |_| false,
+            draws_over_nothing: |_| false,
             shot_lists_windows: true,
             shot_reads_fonts: false,
             shot_reads_text_selection: false,
