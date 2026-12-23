@@ -32,6 +32,28 @@ func flatPair(black: CGFloat, white: CGFloat) throws -> ShotImage.Pair {
     )
 }
 
+/// The picture of a scene whose pictures are `grays` in turn, and the
+/// backdrops they were taken over. The capture's time runs out after the
+/// last of them.
+@MainActor
+func stillPicture(
+    grays: [CGFloat]
+) async throws -> (CGImage, [ShotBackdrop.Shade]) {
+    var taken: [ShotBackdrop.Shade] = []
+    let image = try await ShotRenderer.stillPicture(
+        sceneId: "a scene of flat pictures",
+        by: ContinuousClock.now.advanced(by: HangGuard.duration)
+    ) { shade in
+        guard taken.count < grays.count else {
+            throw Wait.TimedOut(file: #filePath, line: #line)
+        }
+        let gray = grays[taken.count]
+        taken.append(shade)
+        return try flatPicture(gray: gray)
+    }
+    return (image, taken)
+}
+
 /// A look that adds nothing to a scene's view or window.
 struct PlainLook: ShotLook {
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
@@ -1257,27 +1279,6 @@ struct ShotDisplayTests {
             Issue.record("the scene was captured")
         }
         catch ShotError.refusedOnce(_, .showsThrough, _) {}
-    }
-
-    /// The picture of a scene whose pictures are `grays` in turn, and the
-    /// backdrops they were taken over. The capture's time runs out after the
-    /// last of them.
-    private func stillPicture(
-        grays: [CGFloat]
-    ) async throws -> (CGImage, [ShotBackdrop.Shade]) {
-        var taken: [ShotBackdrop.Shade] = []
-        let image = try await ShotRenderer.stillPicture(
-            sceneId: "a scene of flat pictures",
-            by: ContinuousClock.now.advanced(by: HangGuard.duration)
-        ) { shade in
-            guard taken.count < grays.count else {
-                throw Wait.TimedOut(file: #filePath, line: #line)
-            }
-            let gray = grays[taken.count]
-            taken.append(shade)
-            return try flatPicture(gray: gray)
-        }
-        return (image, taken)
     }
 
     private func isGray(_ image: CGImage, _ gray: CGFloat) throws -> Bool {

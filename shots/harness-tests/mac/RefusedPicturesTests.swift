@@ -40,18 +40,7 @@ struct RefusedPicturesTests {
 
     /// What the capture fails with when its pictures are `grays` in turn.
     private func failure(grays: [CGFloat]) async throws -> any Error {
-        var rest = grays[...]
-        do {
-            _ = try await ShotRenderer.stillPicture(
-                sceneId: "mac.welcome",
-                by: ContinuousClock.now.advanced(by: HangGuard.duration)
-            ) { _ in
-                guard let gray = rest.popFirst() else {
-                    throw Wait.TimedOut(file: #filePath, line: #line)
-                }
-                return try flatPicture(gray: gray)
-            }
-        }
+        do { _ = try await stillPicture(grays: grays) }
         catch { return error }
         throw NotRefused()
     }
