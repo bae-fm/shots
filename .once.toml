@@ -5,3 +5,7 @@
 [[deliberate]]
 settings = ["is exec configuration"]
 why = "Bazel compiles the tools that a build runs, such as proc macros and build scripts, optimized and in a configuration of their own, so that they run fast. The tests compile with the repo's own settings, which optimize the repo's code less, so that an edit compiles fast."
+
+[[deliberate]]
+settings = ["crate repository"]
+why = "rules_rust compiles its own tools from the crates that its release locks, and shots' crates come from Cargo.lock. Both locks have num-traits 0.2.19, with other features and another autocfg in each, so its build script compiles once for each."
