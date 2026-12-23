@@ -531,6 +531,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
         Action::Run {
             selection,
             before,
+            added,
             taken,
             into,
         } => {
@@ -580,7 +581,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
-                added: &Default::default(),
+                added: &added.into_iter().collect(),
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(

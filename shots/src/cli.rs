@@ -37,6 +37,10 @@ pub(crate) enum Action {
         /// that checked it.
         #[arg(long, conflicts_with = "base")]
         before: Vec<PathBuf>,
+        /// A scene that the branch adds: its merge base does not declare it,
+        /// so each finding of it fails the run. Repeat for each.
+        #[arg(long, conflicts_with = "base")]
+        added: Vec<String>,
         /// The folder the app's shots test wrote its shots into, which a mac,
         /// ios, android or gpui app needs.
         #[arg(long)]
