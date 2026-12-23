@@ -198,6 +198,15 @@ impl Bounds {
         }
     }
 
+    /// The box <dx> to the right and <dy> down.
+    pub fn moved(self, (dx, dy): (f64, f64)) -> Bounds {
+        Bounds {
+            x: self.x + dx,
+            y: self.y + dy,
+            ..self
+        }
+    }
+
     /// Whether the point (<x>, <y>) is in the box, which holds its left and
     /// top edges and not its right and bottom ones.
     pub fn contains(&self, x: f64, y: f64) -> bool {

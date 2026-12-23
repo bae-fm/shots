@@ -598,7 +598,7 @@ impl<'a> Placed<'a> {
 }
 
 /// The pixels of <side>'s picture in one point, at least one.
-fn one_point(side: &Side) -> i64 {
+pub(super) fn one_point(side: &Side) -> i64 {
     (side.scale.round() as i64).max(1)
 }
 
@@ -842,14 +842,7 @@ pub(super) fn regions(
         .chain(shot_text.iter().flat_map(|&index| {
             let bounds = shot.elements[index].bounds;
             let (dx, dy) = placement.of_shot(index);
-            [
-                bounds,
-                Bounds {
-                    x: bounds.x - dx,
-                    y: bounds.y - dy,
-                    ..bounds
-                },
-            ]
+            [bounds, bounds.moved((-dx, -dy))]
         }))
         .chain(hidden_elements(board))
         .chain(hidden_elements(shot))

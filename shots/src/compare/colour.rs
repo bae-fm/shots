@@ -691,11 +691,6 @@ fn read_areas(
             (0.0, 0.0)
         })
     };
-    let moved = |bounds: Bounds, (dx, dy): (f64, f64)| Bounds {
-        x: bounds.x + dx,
-        y: bounds.y + dy,
-        ..bounds
-    };
     let texts: Vec<Bounds> = std::iter::once(b.index)
         .chain(b.folded.iter().copied())
         .map(|index| board.elements[index].bounds)
@@ -707,11 +702,11 @@ fn read_areas(
         let shift = measured();
         texts
             .into_iter()
-            .map(|text| (text, moved(text, shift)))
+            .map(|text| (text, text.moved(shift)))
             .collect()
     } else if area(board_box) > WIDE_BOX * area(shot_box) {
         let (dx, dy) = measured();
-        vec![(moved(shot_box, (-dx, -dy)), shot_box)]
+        vec![(shot_box.moved((-dx, -dy)), shot_box)]
     } else {
         vec![(board_box, shot_box)]
     }

@@ -432,8 +432,7 @@ pub(crate) fn drawn_places(
             // The region grid still places the pair where the lists say it
             // is: the cover's pixels measure nothing.
             let (from, to) = (b.bounds(board.elements), s.bounds(shot.elements));
-            let dx = shared_shift(from.x, from.width, to.x, to.width, Shows::Both);
-            let dy = shared_shift(from.y, from.height, to.y, to.height, Shows::Both);
+            let (dx, dy) = shared_move(from, to);
             moves.push(Move {
                 board: from,
                 shot: to,

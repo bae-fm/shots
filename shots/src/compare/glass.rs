@@ -8,6 +8,7 @@ use super::colour::{Lab, Rgb, delta_e, is_foreground, rgb_delta};
 use super::components::components;
 use super::ink::{Inked, Rect, Unmeasured, inked};
 use super::normalize::Entry;
+use super::regions::one_point;
 use super::{DELTA_E_TOLERANCE, PictureSide, Side, cover, geometry};
 use crate::backend::Glass;
 use drawing::element_list::{Bounds, Cover};
@@ -153,11 +154,7 @@ fn places(bounds: Bounds, moves: &[(f64, f64)], scale: f64) -> Vec<Bounds> {
             .count()
     });
     std::iter::once(bounds)
-        .chain(by_shared.into_iter().map(|(dx, dy)| Bounds {
-            x: bounds.x + dx,
-            y: bounds.y + dy,
-            ..bounds
-        }))
+        .chain(by_shared.into_iter().map(|by| bounds.moved(by)))
         .collect()
 }
 
@@ -251,7 +248,7 @@ impl Bare {
             .flat_map(|y| (rect.left..rect.right).map(move |x| (x, y)))
             .map(|(x, y)| side.shown_pixel(x, y))
             .collect();
-        let point = (scale.round() as i64).max(1);
+        let point = one_point(side.side);
         let around = glass_around(&shown, rect.width() as usize, point, tint);
         let columns = rect.width() as usize;
         let pixels = shown
