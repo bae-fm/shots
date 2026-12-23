@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 import Testing
 
@@ -1370,6 +1371,27 @@ struct ShotDisplayTests {
             let corner = try #require(image.colorAt(x: x, y: y))
             #expect(isRed(corner), "\(x), \(y): \(corner)")
         }
+    }
+
+    /// macOS prompts the person for the screen recording permission when a
+    /// process requests it, which SkyLight, the window server's library, logs
+    /// in that process.
+    @Test
+    func aShotRequestsNoScreenRecording() async throws {
+        _ = try await redView(
+            size: CGSize(width: 300, height: 200),
+            in: PlainLook()
+        )
+        let requests = try OSLogStore(scope: .currentProcessIdentifier)
+            .getEntries(
+                matching: NSPredicate(
+                    format: "subsystem == %@ AND category == %@",
+                    "com.apple.SkyLight",
+                    "screencapture"
+                )
+            )
+            .map(\.composedMessage)
+        #expect(requests.isEmpty, "\(requests)")
     }
 
     /// The app's panel over a view shows in the view's shot.

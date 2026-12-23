@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 import SwiftUI
 
 /// Renders a `ShotScene` into a deterministic 2x PNG. The view is hosted in a

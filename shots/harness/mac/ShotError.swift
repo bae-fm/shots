@@ -36,8 +36,12 @@ enum ShotError: Error, CustomStringConvertible {
     case unset(String)
     case bitmapAllocationFailed(String)
     case pngEncodingFailed(String)
-    /// macOS is older than the one that captures an area of the screen.
-    case macOSTooOld(String)
+    /// CoreGraphics exports no `CGWindowListCreateImageFromArray`, which
+    /// takes a picture of the app's own windows without the screen recording
+    /// permission.
+    case noWindowListImage
+    /// The window server gave no list of windows or no picture of them.
+    case noPicture(String)
     /// The scene still changed between its pictures when the capture's time
     /// ran out; the difference is between the last two pictures over one
     /// backdrop that differed.
@@ -119,8 +123,12 @@ enum ShotError: Error, CustomStringConvertible {
             "failed to allocate the capture bitmap for scene \(id)"
         case .pngEncodingFailed(let id):
             "failed to PNG-encode scene \(id)"
-        case .macOSTooOld(let id):
-            "macOS 15.2 or later takes the picture of scene \(id)'s window"
+        case .noWindowListImage:
+            "CoreGraphics has no CGWindowListCreateImageFromArray, so no "
+                + "scene's windows can be pictured without asking for the "
+                + "screen recording permission"
+        case .noPicture(let id):
+            "the window server gave no picture of scene \(id)'s windows"
         case .changedDuringCapture(let id, let difference):
             "scene \(id) kept changing while its pictures were taken, until "
                 + "the capture's time ran out: the last two pictures over one "

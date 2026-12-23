@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 import os
 
 private let logger = ShotLog("ShotRenderer")
@@ -543,7 +542,7 @@ extension ShotRenderer {
     /// Wait for the window server to show each of `windows` on the screen,
     /// which it tells AppKit through each window's occlusion state: the
     /// window server lists a window it has not shown yet with an empty frame,
-    /// and ScreenCaptureKit refuses a capture sized from that frame.
+    /// and a capture sized from that frame is no picture of it.
     /// A window that a shown window drawn over it covers whole (`over`, the
     /// windows drawn over each window) is occluded by that window, as macOS
     /// marks it, and counts as shown.
@@ -991,30 +990,56 @@ extension ShotRenderer {
         )
     }
 
-    /// The part of the screen under `area`, in the window server's
-    /// coordinates, as the server shows it.
+    /// This app's windows in the part of the screen under `area`, in the
+    /// window server's coordinates, as the server shows them, with their
+    /// shadows and rims.
     ///
-    /// Of ScreenCaptureKit's captures, this one asks macOS for the screen
-    /// recording permission once for the whole process. A capture through a
-    /// content filter asks at each picture, and so does a list of the
-    /// shareable windows. macOS answers from tccd, which opens files for each
-    /// question: the questions of a few test processes that take pictures
-    /// side by side use up its file limit, and tccd then denies every
-    /// process on the Mac what it asks for. A stream asks as it starts and at
-    /// each change of its settings, but macOS draws its screen sharing button
-    /// over the buttons of a window that a stream shows. An app may capture
-    /// its own windows without the permission, and the picture then leaves
-    /// out other apps' windows.
+    /// macOS shows the person no prompt for a picture of windows that the app
+    /// names and that are its own, and asks tccd, its permission service,
+    /// about the app at the process's first picture alone. A capture of an
+    /// area of the screen requests the screen recording permission, and macOS
+    /// then prompts the person again for each new build of an app signed ad
+    /// hoc. A ScreenCaptureKit capture through a content filter prompts
+    /// nobody, but leaves out the windows' shadows and rims and asks tccd at
+    /// each picture. tccd opens files for each question: the questions of a
+    /// few test processes that take pictures side by side use up its file
+    /// limit, and tccd then denies every process on the Mac what it asks for.
     @concurrent
     nonisolated private static func screenArea(
         _ area: CGRect,
         sceneId: String
     ) async throws -> CGImage {
-        guard #available(macOS 15.2, *) else {
-            throw ShotError.macOSTooOld(sceneId)
-        }
-        return try await SCScreenshotManager.captureImage(in: area)
+        guard let windowListImage else { throw ShotError.noWindowListImage }
+        guard
+            let listed = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly],
+                kCGNullWindowID
+            ) as? [[String: Any]]
+        else { throw ShotError.noPicture(sceneId) }
+        // The function draws the windows in the order of its array, the front
+        // one first, as the window server lists them. The array's values are
+        // the window numbers themselves, not objects.
+        var windows = ShotWindowState.ownWindowIDs(in: listed)
+            .map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard
+            let array = CFArrayCreate(nil, &windows, windows.count, nil),
+            let image = windowListImage(area, array, [])
+        else { throw ShotError.noPicture(sceneId) }
+        return image.takeRetainedValue()
     }
+
+    /// CoreGraphics' `CGWindowListCreateImageFromArray`, or nil when it
+    /// exports none. The SDK marks the function obsolete as of macOS 15, so
+    /// Swift code can reach it by its symbol but not by its name.
+    nonisolated private static let windowListImage: WindowListImage? = {
+        let everyLibrary = UnsafeMutableRawPointer(bitPattern: -2)
+        return dlsym(everyLibrary, "CGWindowListCreateImageFromArray")
+            .map { unsafeBitCast($0, to: WindowListImage.self) }
+    }()
+
+    private typealias WindowListImage =
+        @convention(c) (CGRect, CFArray, CGWindowImageOption) ->
+        Unmanaged<CGImage>?
 
     /// The top left `size` points of `image`, to the nearest pixel, as the
     /// bytes of a PNG.
@@ -1057,9 +1082,9 @@ struct WindowCapturePlacementChanged: Error, CustomStringConvertible {
     }
 }
 
-/// The frame the window server shows window `id` at, in its coordinates,
-/// which ScreenCaptureKit's are too. Fails for a window that it does not
-/// list, or lists off the screen or with an empty frame.
+/// The frame the window server shows window `id` at, in its coordinates.
+/// Fails for a window that it does not list, or lists off the screen or with
+/// an empty frame.
 private func shownFrame(of id: CGWindowID, sceneId: String) throws -> CGRect {
     let listed =
         CGWindowListCopyWindowInfo([.optionIncludingWindow], id)

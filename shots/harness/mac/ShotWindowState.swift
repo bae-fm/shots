@@ -88,16 +88,7 @@ struct ShotWindowState: Sendable, Equatable {
     ) -> WindowList {
         guard let listed else { return .unread }
         let entries = listed.compactMap(entry(from:))
-        let pid = Int(getpid())
-        let ours = Set(
-            listed.compactMap { info -> CGWindowID? in
-                guard info[kCGWindowOwnerPID as String] as? Int == pid else {
-                    return nil
-                }
-                return (info[kCGWindowNumber as String] as? Int)
-                    .map(CGWindowID.init)
-            }
-        )
+        let ours = Set(ownWindowIDs(in: listed))
         let classes = Dictionary(
             NSApplication.shared.windows.map {
                 (CGWindowID($0.windowNumber), $0.className)
@@ -117,6 +108,19 @@ struct ShotWindowState: Sendable, Equatable {
                     Other(entry: $0, className: classes[$0.id] ?? "unknown")
                 }
         )
+    }
+
+    /// The numbers of this process's windows among those that `listed`, the
+    /// window server's list, describes, in its order.
+    static func ownWindowIDs(in listed: [[String: Any]]) -> [CGWindowID] {
+        let pid = Int(getpid())
+        return listed.compactMap { info in
+            guard info[kCGWindowOwnerPID as String] as? Int == pid else {
+                return nil
+            }
+            return (info[kCGWindowNumber as String] as? Int)
+                .map(CGWindowID.init)
+        }
     }
 
     /// The entry the window server's description of a window gives, or nil
