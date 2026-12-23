@@ -75,6 +75,24 @@ filegroup(
     url = "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip",
 )
 
+# The same Chrome for the Mac, which shots' tests take as data, so that no test
+# downloads it (shots/src/render/fixture.rs). The tests fail when this version
+# differs from PINNED.
+http_archive(
+    name = "chrome_mac_arm64",
+    build_file_content = """exports_files(["chrome-mac-arm64/ABOUT"], visibility = ["//visibility:public"])
+
+filegroup(
+    name = "files",
+    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    dev_dependency = True,
+    sha256 = "bf3b49d0fe62a62397e98641aa736ef813c46014f03ec13d4913442e6966c7fc",
+    url = "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/mac-arm64/chrome-mac-arm64.zip",
+)
+
 # The one font a drawing on Linux has beside the fonts its pages load: Unicode's
 # Last Resort font, which has a glyph for every character, each a placeholder.
 # Chrome draws its own window's text with it, which with no font at all stops

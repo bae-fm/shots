@@ -68,11 +68,23 @@ pub(crate) fn tree(boards: &[(&str, &str)]) -> tempfile::TempDir {
     root
 }
 
-/// The cache folder the tests keep pinned Chrome in, `~/.cache/builds-shots`:
-/// builds gives the checker one on its build volume, which a test does not
-/// have.
+/// The tests' cache folder, in the test's temporary folder, with the pinned
+/// Chrome in place, so that no test downloads it: builds gives the checker a
+/// cache on its build volume, which a test does not have.
 pub(crate) fn cache() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(".cache/builds-shots")
+    let cache = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("Bazel sets TEST_TMPDIR"))
+        .join("builds-shots");
+    // The test's data (bazel/build_gen_config.py): a file of the unpacked
+    // archive of MODULE.bazel's chrome_mac_arm64, by its path in the
+    // runfiles.
+    let about = PathBuf::from(std::env::var_os("TEST_SRCDIR").expect("Bazel sets TEST_SRCDIR"))
+        .join(std::env::var_os("SHOTS_TEST_CHROME").expect("the test target names its Chrome"));
+    let archive = about
+        .parent()
+        .and_then(Path::parent)
+        .expect("the file is in the archive's folder");
+    crate::render::chrome::place(archive, &cache);
+    cache
 }
 
 /// The build volume the tests keep the Chrome slots in, so that the tests and

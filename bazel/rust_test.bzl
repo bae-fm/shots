@@ -6,7 +6,7 @@ configuration's clippy lints and `bazel test` leaves out."""
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", _rust_test = "rust_test")
 
-def rust_test(name, size = "medium", tags = [], data = [], exec_properties = None, target_compatible_with = None, **kwargs):
+def rust_test(name, size = "medium", tags = [], data = [], env = None, exec_properties = None, target_compatible_with = None, **kwargs):
     package = native.package_name()
     binary = name + "_binary"
     _rust_test(
@@ -26,6 +26,7 @@ def rust_test(name, size = "medium", tags = [], data = [], exec_properties = Non
             "--",
         ],
         data = data + [":" + binary],
+        env = env,
         exec_properties = exec_properties,
         size = size,
         tags = tags,

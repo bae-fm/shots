@@ -131,6 +131,24 @@ fn installed(cache: &Path) -> Result<Start, ChromeError> {
     }
 }
 
+/// Links the unpacked pinned archive at <archive> to where `installed` looks
+/// for it in the cache folder <cache>.
+#[cfg(test)]
+pub(crate) fn place(archive: &Path, cache: &Path) {
+    let platform = Platform::of(std::env::consts::OS, std::env::consts::ARCH)
+        .expect("Chrome for Testing is published for the host");
+    let executable = archive.join(platform.executable);
+    assert!(executable.is_file(), "no {}", executable.display());
+    let chrome = cache.join("chrome");
+    std::fs::create_dir_all(&chrome).expect("the cache folder is writable");
+    match std::os::unix::fs::symlink(archive, platform.folder(&chrome, PINNED)) {
+        Ok(()) => {}
+        // Another test of the process, or of one it started, linked it.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => panic!("cannot link the pinned Chrome into the cache: {e}"),
+    }
+}
+
 /// Runs <program> with <args> in <cwd>, failing with <step> named.
 fn run(step: &str, cwd: &Path, program: &str, args: &[&str]) -> Result<(), ChromeError> {
     crate::log::note(step);

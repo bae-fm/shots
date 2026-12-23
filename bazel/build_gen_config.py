@@ -37,6 +37,12 @@ MEMBER_COMPILE_DATA = {
 
 # The whole test run of the shots checker takes minutes.
 TEST_SIZES = {"shots": "large"}
+# The pinned Chrome the tests draw with, so that none downloads it, and the file
+# of its archive whose path tells a test where the archive is (MODULE.bazel,
+# shots/src/render/fixture.rs).
+CHROME_FILE = "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT"
+TEST_DATA = {"shots": ["@chrome_mac_arm64//:files", CHROME_FILE]}
+TEST_ENV = {"shots": {"SHOTS_TEST_CHROME": f'"$(rlocationpath {CHROME_FILE})"'}}
 
 # Apps compile the harness sources from the same module as the shots
 # programs. The hosted iPhone tests use the Mac display without its renderer.
