@@ -22,6 +22,7 @@ pub(crate) static MAC: Harness = Harness {
         file!("mac", "HangGuard.swift"),
         file!("mac", "KeyAppearance.swift"),
         file!("mac", "KeyLossDrop.swift"),
+        file!("mac", "LoadedFunction.swift"),
         file!("mac", "MacPointer.swift"),
         file!("mac", "MacWindowServer.swift"),
         file!("mac", "NSScreen+ShotDisplayNumber.swift"),
