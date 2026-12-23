@@ -253,7 +253,7 @@ fn prepare(root: &Path, design_system: &Path, names: &[String], into: &Path) -> 
 /// previews, the canvas and the design system are read once, and the design
 /// system is taken apart once.
 fn prepare_groups(root: &Path, design_system: &Path, groups: &[Group]) -> Result<(), String> {
-    let design = DesignSystem::read(design_system, None)?;
+    let design = DesignSystem::read(design_system)?;
     let repo = Repo {
         root,
         settings: Settings::load(root).map_err(|e| e.to_string())?,
@@ -357,7 +357,9 @@ fn draw(
         }
     };
     let runtime = runtime::check(root).map_err(|e| e.to_string())?;
-    let design = DesignSystem::read(&root.join(DESIGN_SYSTEM), fonts)?;
+    let design = DesignSystem::read(&root.join(DESIGN_SYSTEM))?
+        .with_fonts(fonts)
+        .map_err(|e| e.to_string())?;
     let previews = Previews::of(root)?;
     let scales: Scales = names.into_iter().map(|name| (name, scale)).collect();
     let versions = crate::own_versions()?;

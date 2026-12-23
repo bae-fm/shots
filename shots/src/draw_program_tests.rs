@@ -65,7 +65,7 @@ fn a_prepared_folder_holds_the_group_s_boards_and_parts_and_no_other_board() {
         })
     );
     assert_eq!(
-        DesignSystem::read(&into.path().join(DESIGN_SYSTEM), None).unwrap(),
+        DesignSystem::read(&into.path().join(DESIGN_SYSTEM)).unwrap(),
         system("tokens", "css", "js")
     );
 }

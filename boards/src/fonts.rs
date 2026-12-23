@@ -72,6 +72,17 @@ pub fn font_face_css(dir: &Path) -> Result<String> {
     Ok(rules.join("\n"))
 }
 
+/// The tokens.css <css> as a page loads it that draws with the files of the
+/// family in <dir>: a line break, then their `@font-face` rules. Without <dir>
+/// the page has none of those rules.
+pub fn with_font_faces(css: &str, dir: Option<&Path>) -> Result<String> {
+    let rules = match dir {
+        Some(dir) => font_face_css(dir)?,
+        None => String::new(),
+    };
+    Ok(format!("{css}\n{rules}"))
+}
+
 #[cfg(test)]
 #[path = "fonts_tests.rs"]
 mod tests;
