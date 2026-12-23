@@ -439,42 +439,44 @@ fn a_command_that_times_out_names_its_method() {
 #[test]
 fn each_page_has_a_browser_context_of_its_own_and_gives_it_back() {
     use chromiumoxide::cdp::browser_protocol::target::GetBrowserContextsParams;
-    let root = tempfile::tempdir().unwrap();
-    let (while_open, after) =
-        tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(crate::render::fixture::with_browser(
-                root.path(),
-                async |_server, chrome| {
-                    let contexts = async || {
-                        chrome
-                            .browser
-                            .execute(GetBrowserContextsParams::default())
-                            .await
-                            .unwrap()
-                            .result
-                            .browser_context_ids
-                            .len()
-                    };
-                    // Each page counts the contexts once both pages are open.
-                    let (opened_first, first_open) = futures::channel::oneshot::channel::<()>();
-                    let (opened_second, second_open) = futures::channel::oneshot::channel::<()>();
-                    let (first, second) = futures::future::join(
-                        chrome.with_page("first", async |_page| {
-                            opened_first.send(()).unwrap();
-                            second_open.await.unwrap();
-                            Ok(contexts().await)
-                        }),
-                        chrome.with_page("second", async |_page| {
-                            opened_second.send(()).unwrap();
-                            first_open.await.unwrap();
-                            Ok(contexts().await)
-                        }),
-                    )
-                    .await;
-                    ((first.unwrap(), second.unwrap()), contexts().await)
-                },
-            ));
+    let (while_open, after) = tokio::runtime::Runtime::new()
+        .unwrap()
+        // A browser of its own: other tests open pages in the shared one.
+        .block_on(with_chrome(
+            &crate::render::fixture::folders(),
+            Pages::OfHost,
+            1.0,
+            async |chrome| {
+                let contexts = async || {
+                    chrome
+                        .browser
+                        .execute(GetBrowserContextsParams::default())
+                        .await
+                        .unwrap()
+                        .result
+                        .browser_context_ids
+                        .len()
+                };
+                // Each page counts the contexts once both pages are open.
+                let (opened_first, first_open) = futures::channel::oneshot::channel::<()>();
+                let (opened_second, second_open) = futures::channel::oneshot::channel::<()>();
+                let (first, second) = futures::future::join(
+                    chrome.with_page("first", async |_page| {
+                        opened_first.send(()).unwrap();
+                        second_open.await.unwrap();
+                        Ok(contexts().await)
+                    }),
+                    chrome.with_page("second", async |_page| {
+                        opened_second.send(()).unwrap();
+                        first_open.await.unwrap();
+                        Ok(contexts().await)
+                    }),
+                )
+                .await;
+                ((first.unwrap(), second.unwrap()), contexts().await)
+            },
+        ))
+        .unwrap();
     // Both pages are open when each counts, and each has a context of its own.
     assert_eq!(while_open, (2, 2));
     assert_eq!(after, 0);
