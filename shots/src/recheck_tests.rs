@@ -1,4 +1,5 @@
 use super::*;
+use crate::CheckerVersions;
 use crate::lists::Lists;
 use crate::report::{Header, write};
 use crate::shots::tests::{LIST, png};
@@ -43,15 +44,23 @@ fn report_of_a_pair_missing_a_button(dir: &Path) -> std::path::PathBuf {
 /// A report of one pair whose shot lacks the board's button when <missing>,
 /// and is the board's own list otherwise.
 fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
+    report_of_a_shot_list(dir, |shot| {
+        if missing {
+            shot.elements.pop();
+        }
+    })
+}
+
+/// A report of one pair whose shot's list is the board's own after <change>,
+/// which leaves a finding or a warning unless it changes nothing.
+fn report_of_a_shot_list(dir: &Path, change: impl FnOnce(&mut ElementList)) -> std::path::PathBuf {
     let name = Name::parse(SCENE, &Apps::default()).unwrap();
     let pictures = dir.join("in");
     std::fs::create_dir_all(&pictures).unwrap();
     let mut board_list = ElementList::parse(LIST).unwrap();
     board_list.board = SCENE.to_owned();
     let mut shot_list = board_list.clone();
-    if missing {
-        shot_list.elements.pop();
-    }
+    change(&mut shot_list);
     let png = png(800, 380);
     std::fs::write(pictures.join("board.png"), &png).unwrap();
     std::fs::write(pictures.join("shot.png"), &png).unwrap();
@@ -82,7 +91,6 @@ fn report_of_a_pair(dir: &Path, missing: bool) -> std::path::PathBuf {
         pictures.join("shot.png"),
         &Default::default(),
     );
-    assert_eq!(!pair.analysis.findings.is_empty(), missing);
     let outcome = Outcome {
         runtime: String::new(),
         checked: vec![pair],
@@ -114,20 +122,27 @@ fn records(text: &str) -> serde_json::Value {
     file["findings"].clone()
 }
 
+/// The report in <report> compared again by the version "new", with no
+/// warning kind failing.
+fn again(report: &Path) -> Result<String, String> {
+    findings_file(report, "new", &Default::default())
+}
+
+/// A base run compared again keeps what its file records of the pictures,
+/// such as the commit and the board hashes, and takes this checker's
+/// version, findings, elements read and failing scenes, so that a run can
+/// compare with it beside the base's pictures.
 #[test]
 fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
     let written = std::fs::read_to_string(report.join(FILE)).unwrap();
-    let again = text(&report, "new", &Default::default()).unwrap();
-    assert_eq!(records(&again), records(&written));
-    assert_ne!(records(&again), serde_json::json!([]));
-    let file: serde_json::Value = serde_json::from_str(&again).unwrap();
+    let text = again(&report).unwrap();
+    assert_eq!(records(&text), records(&written));
+    assert_ne!(records(&text), serde_json::json!([]));
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let source: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(file["version"], "new");
-    assert_eq!(
-        file["passed"], false,
-        "a pair with a finding and no before run fails the run"
-    );
     assert_eq!(
         file["failing"],
         serde_json::json!([SCENE]),
@@ -137,16 +152,16 @@ fn a_report_is_compared_again_to_the_findings_it_holds_under_the_new_version() {
         file["capture_version"], "capture",
         "the pictures keep the capture version of the checker that made them"
     );
-    assert_eq!(file["commit"], "abc123def");
+    assert_eq!(file["commit"], source["commit"]);
     assert_eq!(
         file["boards"],
         serde_json::json!({(SCENE): "b0a2"}),
         "the pictures keep the hash of the board they were drawn from"
     );
-    assert!(
-        file.get("failed").is_none() && file.get("components").is_none(),
-        "the recheck states nothing of the run's failed scenes or components"
-    );
+    let path = dir.path().join("rechecked.json");
+    std::fs::write(&path, &text).unwrap();
+    let before = crate::before::Before::load_with_pictures(&path, &report, "new").unwrap();
+    assert_eq!(before.drawn(SCENE), Some(("b0a2", report.as_path())));
 }
 
 #[test]
@@ -254,7 +269,10 @@ fn a_staged_reference_keeps_the_compared_row_of_a_component() {
     );
     std::fs::write(path, file.to_string()).unwrap();
     let into = dir.path().join("subset");
-    stage_reference(&report, &into, &BTreeSet::from([SCENE.to_owned()])).unwrap();
+    let reference = ReferenceReport::read(&report).unwrap();
+    reference
+        .stage(&into, &BTreeSet::from([SCENE.to_owned()]))
+        .unwrap();
     let staged: Value = serde_json::from_slice(&std::fs::read(into.join(FILE)).unwrap()).unwrap();
     assert_eq!(
         staged["components"],
@@ -264,8 +282,28 @@ fn a_staged_reference_keeps_the_compared_row_of_a_component() {
     );
 }
 
+/// One read report stages each selection of its pairs whole, whatever it
+/// staged before.
 #[test]
-fn a_standalone_recheck_reads_pairs_without_the_dashboard_catalog_or_sizes() {
+fn a_read_report_stages_each_selection_in_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = report_of_a_pair_missing_a_button(dir.path());
+    let reference = ReferenceReport::read(&report).unwrap();
+    let none = dir.path().join("none");
+    reference.stage(&none, &BTreeSet::new()).unwrap();
+    let one = dir.path().join("one");
+    reference
+        .stage(&one, &BTreeSet::from([SCENE.to_owned()]))
+        .unwrap();
+    assert_eq!(
+        records(&again(&one).unwrap()),
+        records(&again(&report).unwrap())
+    );
+    assert_eq!(records(&again(&none).unwrap()), serde_json::json!([]));
+}
+
+#[test]
+fn a_comparison_again_reads_pairs_without_the_dashboard_catalog_or_sizes() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
     let path = report.join(FILE);
@@ -275,10 +313,7 @@ fn a_standalone_recheck_reads_pairs_without_the_dashboard_catalog_or_sizes() {
     fields.remove("sizes").unwrap();
     fields.remove("components").unwrap();
     std::fs::write(path, file.to_string()).unwrap();
-    assert_eq!(
-        records(&text(&report, "new", &Default::default()).unwrap()),
-        records(&original)
-    );
+    assert_eq!(records(&again(&report).unwrap()), records(&original));
 }
 
 #[test]
@@ -286,66 +321,63 @@ fn a_report_without_element_lists_is_refused_naming_the_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair_missing_a_button(dir.path());
     std::fs::remove_file(report.join(crate::report::shot_list(SCENE))).unwrap();
-    let error = text(&report, "new", &Default::default()).unwrap_err();
+    let error = again(&report).unwrap_err();
     assert!(error.contains(&crate::report::shot_list(SCENE)), "{error}");
 }
 
+/// A failed capture is in no pair, so a comparison again leaves it failing.
 #[test]
-fn a_run_whose_report_names_problems_or_failed_captures_fails_though_its_pairs_hold() {
+fn a_scene_the_capture_failed_stays_failing_though_the_pairs_hold() {
     let dir = tempfile::tempdir().unwrap();
     let report = report_of_a_pair(dir.path(), false);
-    let passed = |text: &str| {
-        let file: serde_json::Value = serde_json::from_str(text).unwrap();
-        file["passed"].as_bool().unwrap()
+    let failing = |report: &Path| {
+        let file: serde_json::Value = serde_json::from_str(&again(report).unwrap()).unwrap();
+        file["failing"].clone()
     };
-    assert!(passed(&text(&report, "new", &Default::default()).unwrap()));
+    assert_eq!(failing(&report), serde_json::json!([]));
     let path = report.join(FILE);
-    let original = std::fs::read_to_string(&path).unwrap();
-    let mut file: serde_json::Value = serde_json::from_str(&original).unwrap();
-    file["problems"] = serde_json::json!(1);
-    std::fs::write(&path, file.to_string()).unwrap();
-    assert!(
-        !passed(&text(&report, "new", &Default::default()).unwrap()),
-        "a problem fails the run"
-    );
-    let mut file: serde_json::Value = serde_json::from_str(&original).unwrap();
+    let mut file: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     file["failed"] = serde_json::json!([{"scene": "mac.welcome.b", "platform": "macos", "error": "the capture crashed"}]);
     std::fs::write(&path, file.to_string()).unwrap();
-    assert!(
-        !passed(&text(&report, "new", &Default::default()).unwrap()),
-        "a scene the capture failed fails the run"
-    );
+    assert_eq!(failing(&report), serde_json::json!(["mac.welcome.b"]));
 }
 
-/// A base run compared again keeps what its file records of the pictures,
-/// such as the commit and the board hashes, and takes this checker's
-/// version, findings, elements read and failing scenes, so that a run can
-/// compare with it beside the base's pictures.
+/// The comparing program compares a report again with the warning kinds that
+/// `--failing` names, so that a warning of one is a finding, as in the run
+/// that wrote the report with them.
 #[test]
-fn a_findings_file_compared_again_keeps_the_pictures_record_and_takes_the_new_findings() {
+fn the_recheck_step_makes_a_warning_of_a_failing_kind_a_finding() {
     let dir = tempfile::tempdir().unwrap();
-    let report = report_of_a_pair_missing_a_button(dir.path());
-    let text = findings_file(&report, "new").unwrap();
-    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let source: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(report.join(FILE)).unwrap()).unwrap();
-    assert_eq!(file["version"], "new");
-    assert_eq!(file["commit"], source["commit"]);
-    assert_eq!(file["boards"], source["boards"]);
-    assert_eq!(file["capture_version"], "capture");
+    let report = report_of_a_shot_list(dir.path(), |shot| {
+        shot.elements[0].text.as_mut().expect("a styled text").size = Some(15.0);
+    });
+    let into = dir.path().join("rechecked.json");
+    let versions = CheckerVersions {
+        boards: String::new(),
+        mac: String::new(),
+        ios: String::new(),
+        android: String::new(),
+        gpui: String::new(),
+        web: String::new(),
+        comparison: "new".to_string(),
+    };
+    let args: Vec<String> = [
+        "recheck",
+        "--report",
+        report.to_str().unwrap(),
+        "--into",
+        into.to_str().unwrap(),
+        "--failing",
+        "mac:font-size",
+    ]
+    .map(String::from)
+    .to_vec();
+    crate::compare_program::run(dir.path(), &versions, &args).unwrap();
+    let again = std::fs::read_to_string(&into).unwrap();
+    assert_eq!(records(&again)[0]["level"], "finding", "{again}");
+    let file: serde_json::Value = serde_json::from_str(&again).unwrap();
     assert_eq!(file["failing"], serde_json::json!([SCENE]));
-    assert!(!records(&text).as_array().unwrap().is_empty());
-    let before = crate::before::Before::load_with_pictures(
-        &{
-            let path = dir.path().join("rechecked.json");
-            std::fs::write(&path, &text).unwrap();
-            path
-        },
-        &report,
-        "new",
-    )
-    .unwrap();
-    assert_eq!(before.drawn(SCENE), Some(("b0a2", report.as_path())));
 }
 
 #[test]

@@ -31,7 +31,7 @@ pub use crate::board_sizes::entries as size_entries;
 pub use crate::capture::takes_scene;
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::{DeclarationFolders, Declared, declaration_folders, declared_scenes};
-pub use crate::recheck::{ReportInputs, stage_reference};
+pub use crate::recheck::{ReferenceReport, ReportInputs};
 pub use crate::report::{board_picture, shot_picture};
 pub use crate::web_picture::{
     SETTLE_LIMIT as WEB_SETTLE_LIMIT, WebPage, WebPicture, WebPictureError, picture as web_picture,
@@ -692,7 +692,7 @@ fn run(checker: &Checker, git: &boards::Git, here: &Path, action: Action) -> Res
         }
         Action::States(args) => states::command(checker, git, &root, args),
         Action::Draws(args) => draws::command(checker, git, &root, args),
-        Action::Version | Action::Recheck { .. } | Action::Harness { .. } => {
+        Action::Version | Action::Harness { .. } => {
             unreachable!("`main` runs these before it reads a repo")
         }
         Action::Runtime => {
@@ -746,13 +746,6 @@ fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String])
             Ok(true)
         }
         Action::Harness { platform, into } => write_harness(&platform, &into).map(|()| true),
-        Action::Recheck { report, failing } => {
-            let failing = failing.into_iter().collect();
-            recheck::text(&report, &checker.versions.comparison, &failing).map(|text| {
-                println!("{text}");
-                true
-            })
-        }
         action => std::env::current_dir()
             .map_err(|e| format!("cannot read the working directory: {e}"))
             .and_then(|here| run(checker, git, &here, action)),

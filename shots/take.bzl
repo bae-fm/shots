@@ -3,7 +3,9 @@ for each take and names with `--repo_env=BUILDS_SHOTS_TAKE=<folder>`. The
 folder holds the BUILD file builds writes, which declares the take's drawing
 and comparing targets (rules.bzl), the shots the app's tests took and the
 base's report. Bazel fetches the repository again when the variable or
-anything in the folder changes.
+anything in the folder changes. `builds shots check-program` fills the folder
+for each of its runs the same way, with the screens of a cached run that it
+compares again.
 
 An app repo declares it once in its MODULE.bazel:
 

@@ -1,10 +1,9 @@
-//! `recheck`: compares again the pairs of a report this checker, or another
-//! version of it, wrote, with this checker's comparison. The report holds each
-//! pair's two pictures and element lists (report.rs), so the command takes no
-//! shot, draws no board and reads no repo: it shows what a change to the
-//! comparison clears and adds on a run that has already been made. It prints
-//! only what it compared again, the scenes and their findings, and none of
-//! the run's failed captures or component listing, which it does not read.
+//! Compares again the pairs of a report this checker, or another version of
+//! it, wrote, with this checker's comparison (compare_program.rs `recheck`).
+//! The report holds each pair's two pictures and element lists (report.rs),
+//! so the comparison takes no shot, draws no board and reads no repo. A take
+//! compares its base's report again so, and `builds shots check-program` a
+//! cached run, staged one screen at a time (`ReferenceReport`).
 
 use crate::capture::Failed;
 use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};
@@ -18,10 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The parts of the report's findings.json that name what to compare.
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Pairs {
     /// The capture version of the checker that made the report's pictures,
     /// which a comparison again leaves as it is.
@@ -40,8 +39,8 @@ struct Pairs {
 }
 
 /// CI also publishes sizes and component previews for the dashboard.
-/// A standalone recheck needs neither to compare the saved pairs.
-#[derive(Deserialize, Serialize)]
+/// A comparison of the saved pairs needs neither.
+#[derive(Clone, Deserialize, Serialize)]
 pub struct ReportInputs {
     #[serde(flatten)]
     pairs: Pairs,
@@ -83,54 +82,71 @@ fn place(
     }
 }
 
-/// Stages the selected pairs of a complete CI report as inputs to recheck.
-/// The pairs' files are links to the source's when both folders are on one
-/// volume and copies when they are on two. Recheck supplies the comparison
-/// version, elements seen and findings for the subset.
-pub fn stage_reference(
-    from: &Path,
-    into: &Path,
-    selected: &BTreeSet<String>,
-) -> Result<(), String> {
-    let source = from.join(FILE);
-    let bytes =
-        std::fs::read(&source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    let mut report: ReportInputs = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    let inputs = &mut report.pairs;
-    inputs.scenes.retain(|scene| selected.contains(scene));
-    let paired: BTreeSet<_> = inputs.scenes.iter().collect();
-    inputs.boards.retain(|scene, _| paired.contains(scene));
-    inputs.failing.retain(|scene| selected.contains(scene));
-    report.sizes.retain(|scene, _| paired.contains(scene));
-    report.components.retain_mut(|component| {
-        component.rows.retain(|row| paired.contains(row));
-        !component.rows.is_empty()
-    });
+/// A complete CI report, read once, that stages any selection of its pairs
+/// as inputs to recheck.
+pub struct ReferenceReport {
+    folder: PathBuf,
+    inputs: ReportInputs,
+}
 
-    std::fs::create_dir_all(into).map_err(|e| format!("cannot create {}: {e}", into.display()))?;
-    if !inputs.scenes.is_empty() {
-        let pictures = into.join("img");
-        std::fs::create_dir(&pictures)
-            .map_err(|e| format!("cannot create {}: {e}", pictures.display()))?;
+impl ReferenceReport {
+    /// Reads the findings.json of the report in <folder>.
+    pub fn read(folder: &Path) -> Result<Self, String> {
+        let source = folder.join(FILE);
+        let bytes =
+            std::fs::read(&source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+        let inputs = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("cannot read {}: {e}", source.display()))?;
+        Ok(Self {
+            folder: folder.to_path_buf(),
+            inputs,
+        })
     }
-    for scene in &inputs.scenes {
-        for file in ReportInputs::pair_files(scene) {
-            let source = from.join(&file);
-            let target = into.join(file);
-            place(&source, &target, device_of).map_err(|e| {
-                format!(
-                    "cannot place {} at {}: {e}",
-                    source.display(),
-                    target.display()
-                )
-            })?;
+
+    /// Stages the pairs of the scenes <selected> into the folder <into>, as a
+    /// report of those alone. The pairs' files are links to the source's when
+    /// both folders are on one volume and copies when they are on two. Recheck
+    /// supplies the comparison version, elements seen and findings for the
+    /// subset.
+    pub fn stage(&self, into: &Path, selected: &BTreeSet<String>) -> Result<(), String> {
+        let mut report = self.inputs.clone();
+        let inputs = &mut report.pairs;
+        inputs.scenes.retain(|scene| selected.contains(scene));
+        let paired: BTreeSet<_> = inputs.scenes.iter().collect();
+        inputs.boards.retain(|scene, _| paired.contains(scene));
+        inputs.failing.retain(|scene| selected.contains(scene));
+        report.sizes.retain(|scene, _| paired.contains(scene));
+        report.components.retain_mut(|component| {
+            component.rows.retain(|row| paired.contains(row));
+            !component.rows.is_empty()
+        });
+
+        std::fs::create_dir_all(into)
+            .map_err(|e| format!("cannot create {}: {e}", into.display()))?;
+        if !inputs.scenes.is_empty() {
+            let pictures = into.join("img");
+            std::fs::create_dir(&pictures)
+                .map_err(|e| format!("cannot create {}: {e}", pictures.display()))?;
         }
+        for scene in &inputs.scenes {
+            for file in ReportInputs::pair_files(scene) {
+                let source = self.folder.join(&file);
+                let target = into.join(file);
+                place(&source, &target, device_of).map_err(|e| {
+                    format!(
+                        "cannot place {} at {}: {e}",
+                        source.display(),
+                        target.display()
+                    )
+                })?;
+            }
+        }
+        let target = into.join(FILE);
+        let bytes = serde_json::to_vec(&report)
+            .map_err(|e| format!("cannot serialize {}: {e}", target.display()))?;
+        std::fs::write(&target, bytes)
+            .map_err(|e| format!("cannot write {}: {e}", target.display()))
     }
-    let target = into.join(FILE);
-    let bytes = serde_json::to_vec(&report)
-        .map_err(|e| format!("cannot serialize {}: {e}", target.display()))?;
-    std::fs::write(&target, bytes).map_err(|e| format!("cannot write {}: {e}", target.display()))
 }
 
 impl ReportInputs {
@@ -226,15 +242,26 @@ impl ReportInputs {
     }
 }
 
-/// The scenes and findings (findings_file.rs `rechecked`) that this checker, version <version>, makes of the pairs
-/// the report in <report> holds.
-pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<String, String> {
-    let file = report.join(FILE);
-    let named: Pairs = serde_json::from_str(
-        &std::fs::read_to_string(&file)
-            .map_err(|e| format!("cannot read {}: {e}", file.display()))?,
+/// The findings.json of the report in <report> compared again by this
+/// checker, version <version>, with the warning kinds of <failing> failing
+/// scenes: the report's own file with the comparison version, the findings,
+/// the elements read and the failing scenes of this comparison. The rest of
+/// the file records the pictures and stays, so a run can compare with the
+/// report's pictures and these findings (before.rs `load_with_pictures`). A
+/// run compares with the file by each record's kind (before.rs), so a take
+/// passes no failing kind.
+pub(crate) fn findings_file(
+    report: &Path,
+    version: &str,
+    failing: &Failing,
+) -> Result<String, String> {
+    let source = report.join(FILE);
+    let mut file: Value = serde_json::from_str(
+        &std::fs::read_to_string(&source)
+            .map_err(|e| format!("cannot read {}: {e}", source.display()))?,
     )
-    .map_err(|e| format!("{}: {e}", file.display()))?;
+    .map_err(|e| format!("{}: {e}", source.display()))?;
+    let named = Pairs::deserialize(&file).map_err(|e| format!("{}: {e}", source.display()))?;
     let mut checked = Vec::new();
     for scene in &named.scenes {
         let [board_png, shot_png, board_elements, _] =
@@ -247,7 +274,9 @@ pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<St
                 hash: named
                     .boards
                     .get(scene)
-                    .ok_or_else(|| format!("{}: names no board hash for {scene}", file.display()))?
+                    .ok_or_else(|| {
+                        format!("{}: names no board hash for {scene}", source.display())
+                    })?
                     .clone(),
             },
         };
@@ -255,21 +284,20 @@ pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<St
         // The report reads no repo, so the shot's own list gives the platform
         // of the app the scene's first segment names.
         let name = scene_name(scene, shot.list.platform)
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+            .map_err(|e| format!("{}: {e}", source.display()))?;
         checked.push(verify::compare_pair(&name, board, &shot, shot_png, failing));
     }
     let mut failed = Vec::new();
     for scene in &named.failed {
         let name = scene_name(&scene.scene, scene.platform)
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+            .map_err(|e| format!("{}: {e}", source.display()))?;
         failed.push(Failed {
             name,
             why: scene.error.clone(),
         });
     }
-    // The run has no before run, so each pair's findings fail it, as the
-    // checker's own verdict says (`Outcome::passed`). The report holds only
-    // the count of the run's problems, so each counts as one that fails.
+    // The run has no before run, so each pair's findings fail it
+    // (`Outcome::failing_scenes`).
     let outcome = Outcome {
         runtime: String::new(),
         checked,
@@ -281,46 +309,18 @@ pub(crate) fn text(report: &Path, version: &str, failing: &Failing) -> Result<St
     };
     // A scene that is no pair of the report, a failed capture or a problem,
     // fails the run as before; each pair fails it when it has a finding.
-    let mut failing = outcome.failing_scenes();
-    failing.extend(
+    let mut fails = outcome.failing_scenes();
+    fails.extend(
         named
             .failing
             .iter()
             .filter(|scene| !named.scenes.contains(scene))
             .cloned(),
     );
-    failing.sort();
-    failing.dedup();
-    Ok(findings_file::rechecked(
-        version,
-        &named.capture_version,
-        &named.commit,
-        &outcome.checked,
-        named.problems == 0 && outcome.passed(),
-        failing,
-    ))
-}
-
-/// The findings.json of the report in <report> compared again by this
-/// checker, version <version>: the report's own file with the comparison
-/// version, the findings, the elements read and the failing scenes that
-/// `text` makes. The rest of the file records the pictures and stays, so a
-/// run can compare with the report's pictures and these findings
-/// (before.rs `load_with_pictures`).
-pub(crate) fn findings_file(report: &Path, version: &str) -> Result<String, String> {
-    let source = report.join(FILE);
-    let mut file: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&source)
-            .map_err(|e| format!("cannot read {}: {e}", source.display()))?,
-    )
-    .map_err(|e| format!("{}: {e}", source.display()))?;
-    // A run compares with the file by each record's kind (before.rs), so the
-    // failing warning kinds change nothing here.
-    let again: serde_json::Value =
-        serde_json::from_str(&text(report, version, &Failing::default())?)
-            .expect("`text` writes JSON");
-    for key in ["version", "findings", "seen", "failing"] {
-        file[key] = again[key].clone();
+    fails.sort();
+    fails.dedup();
+    for (key, value) in findings_file::rechecked(version, &outcome.checked, fails) {
+        file[key] = value;
     }
     Ok(file.to_string())
 }

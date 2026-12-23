@@ -3,9 +3,11 @@
 //! that Bazel's action cache and its remote store keep each comparison by its
 //! shots, its board pictures and this program.
 //!
-//! - `recheck` compares the pairs of the base's report again with this
-//!   program, so that a take compares with findings of its own version
-//!   whatever program made the base's run (recheck.rs `findings_file`).
+//! - `recheck` compares the pairs of a report again with this program
+//!   (recheck.rs `findings_file`): a take, those of the base's report, so
+//!   that it compares with findings of its own version whatever program made
+//!   the base's run, and `builds shots check-program`, those of a cached
+//!   run, to show what a change to the comparison clears and adds.
 //! - `match` checks a drawing group's shots against the drawings, without
 //!   reference to a commit or a base.
 //! - `compare` judges one prefix's matches against the base's findings and
@@ -20,6 +22,7 @@
 use crate::before::Before;
 use crate::{CheckerVersions, capture, pairs, verify};
 use clap::{Parser, Subcommand};
+use drawing::failing::{Failing, WarningKind};
 use drawing::names::Prefix;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -40,6 +43,11 @@ enum Step {
         report: PathBuf,
         #[arg(long)]
         into: PathBuf,
+        /// A warning kind that fails an app's scenes, as <app>:<kind>, such
+        /// as android:moved, which a repo's .shots gives with a
+        /// `shots-failing` line. Repeat for each.
+        #[arg(long, value_parser = crate::failing::choice)]
+        failing: Vec<(String, WarningKind)>,
     },
     /// Check an app's shots against one group of drawings.
     Match {
@@ -114,7 +122,16 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
     let cli =
         Cli::parse_from(std::iter::once("shots-compare").chain(args.iter().map(String::as_str)));
     match cli.step {
-        Step::Recheck { report, into } => recheck(&report, &into, &versions.comparison),
+        Step::Recheck {
+            report,
+            into,
+            failing,
+        } => recheck(
+            &report,
+            &into,
+            &versions.comparison,
+            &failing.into_iter().collect(),
+        ),
         Step::Match {
             taken,
             boards,
@@ -157,8 +174,8 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
     }
 }
 
-fn recheck(report: &Path, into: &Path, version: &str) -> Result<(), String> {
-    let text = crate::recheck::findings_file(report, version)?;
+fn recheck(report: &Path, into: &Path, version: &str, failing: &Failing) -> Result<(), String> {
+    let text = crate::recheck::findings_file(report, version, failing)?;
     std::fs::write(into, text).map_err(|e| format!("cannot write {}: {e}", into.display()))
 }
 

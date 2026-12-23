@@ -374,3 +374,13 @@ http_archive(
     strip_prefix = "shellcheck-v0.11.0",
     url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz",
 )
+
+# The targets and files of the run that `builds shots check-program` names with
+# --repo_env=BUILDS_SHOTS_TAKE (shots/take.bzl), which compares a cached run's
+# pairs again with this checkout's comparing program.
+shots_take = use_repo_rule("//shots:take.bzl", "shots_take")
+
+shots_take(
+    name = "shots_take",
+    dev_dependency = True,
+)

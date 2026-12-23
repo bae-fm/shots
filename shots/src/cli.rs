@@ -86,22 +86,6 @@ pub(crate) enum Action {
         #[arg(long)]
         sha: String,
     },
-    /// Compare again the pairs a report holds, with this checker, and print
-    /// the findings as records (the report's findings.json). The report is
-    /// a cached run's folder, which holds each pair's pictures and element
-    /// lists. The command draws and captures nothing and reads no repo, so a
-    /// change to the comparison shows what it clears and adds on a run that
-    /// another checker made.
-    Recheck {
-        /// The report's folder, with its findings.json and its `img` folder.
-        #[arg(long)]
-        report: PathBuf,
-        /// A warning kind that fails an app's scenes, as <app>:<kind>, such
-        /// as android:moved, which a repo's .shots gives with a
-        /// `shots-failing` line. Repeat for each.
-        #[arg(long, value_parser = crate::failing::choice)]
-        failing: Vec<(String, drawing::failing::WarningKind)>,
-    },
     /// Write a platform's harness, the code that takes an app's shots inside
     /// the app's own tests, into a folder that those tests compile. The command writes the folder whole, with a .gitignore that
     /// keeps it out of the app's commits, and leaves a folder that already

@@ -317,11 +317,10 @@ fn a_run_records_the_elements_as_the_comparison_read_them() {
         PathBuf::new(),
         &Default::default(),
     );
-    let printed = crate::findings_file::rechecked("v1", "c1", "abc", &[pair], true, Vec::new());
-    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    let [_, _, (_, seen), _] = crate::findings_file::rechecked("v1", &[pair], Vec::new());
     let field = serde_json::json!([{"role": "field", "words": "Name Required"}]);
     assert_eq!(
-        printed["seen"]["android.welcome.a"],
+        seen["android.welcome.a"],
         serde_json::json!({"board": field, "shot": field})
     );
 }

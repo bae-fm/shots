@@ -4,6 +4,8 @@ board picture and each comparison by what it is made from.
 
 `builds shots take` writes, for each take, a BUILD file that declares these
 targets for the scenes it takes (take.bzl gives the file to the app's repo).
+`builds shots check-program` writes one that declares a `shots_recheck` for
+each screen it compares again.
 Where each action runs (drawing/src/draw_program.rs,
 src/compare_program.rs):
 
@@ -258,21 +260,25 @@ def shots_draw(name, platform, volume = None, **kwargs):
 
 def _recheck_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")
+    failing = []
+    for choice in ctx.attr.failing:
+        failing += ["--failing", choice]
     ctx.actions.run(
         executable = ctx.executable._compare,
-        arguments = ["recheck", "--report", ctx.file.findings.dirname, "--into", out.path],
+        arguments = ["recheck", "--report", ctx.file.findings.dirname, "--into", out.path] + failing,
         inputs = ctx.files.findings + ctx.files.pictures,
         outputs = [out],
         exec_group = _COMPARING,
         mnemonic = "ShotsRecheck",
-        progress_message = "Comparing the base's shots again for %{label}",
+        progress_message = "Comparing a report's shots again for %{label}",
     )
     return [DefaultInfo(files = depset([out]))]
 
 shots_recheck = rule(
     implementation = _recheck_impl,
-    doc = "The findings.json of a base's report as the comparing program makes it.",
+    doc = "The findings.json of a report as the comparing program makes it.",
     attrs = {
+        "failing": attr.string_list(doc = "The warning kinds that fail an app's scenes, each as <app>:<kind>. A take gives none: it compares with the report's records by their kinds."),
         "findings": attr.label(allow_single_file = True, mandatory = True, doc = "The report's findings.json."),
         "pictures": attr.label_list(allow_files = True, doc = "The report's pictures and element lists."),
         "_compare": _program("//shots:shots-compare", _COMPARING),

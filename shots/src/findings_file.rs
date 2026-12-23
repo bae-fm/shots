@@ -55,13 +55,12 @@ pub(crate) const FILE: &str = "findings.json";
 
 #[derive(Serialize)]
 struct File<'a> {
-    /// The version, commit, scenes and findings, which `recheck` prints alone.
+    /// The version, commit, scenes and findings.
     #[serde(flatten)]
-    compared: Rechecked<'a>,
+    compared: Compared<'a>,
     failed: Vec<FailedScene>,
     /// How many problems the run found (a declared shot with no board, for
-    /// one), each of which fails it. A recheck reads the count, since the
-    /// problems come from the repo, which it does not read.
+    /// one), each of which fails it.
     problems: usize,
     /// The scenes that fail the run, sorted: a pair whose findings fail it, a
     /// scene the capture wrote no usable shot of, and a shot with a problem.
@@ -74,7 +73,7 @@ struct File<'a> {
 
 /// A selected scene the capture wrote no usable shot of, and why. It is in no
 /// pair, so a later run compares it as a scene the run did not check.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct FailedScene {
     pub(crate) scene: String,
     /// The file word of the platform of the scene's app, which a recheck
@@ -88,7 +87,7 @@ pub(crate) struct FailedScene {
 }
 
 /// A pair's board and shot sizes, in points.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sizes {
     board: Size,
@@ -111,7 +110,7 @@ impl Sizes {
 }
 
 /// A component of one app, and the shot of each row of its preview.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Component {
     name: String,
@@ -574,10 +573,9 @@ fn records(checked: &[Checked]) -> Vec<Record> {
     findings
 }
 
-/// What `recheck` prints: the scenes it compared again and the records it made
-/// of them, which are the parts of a findings.json that builds compares.
+/// The scenes a run compared and the records it made of them.
 #[derive(Serialize)]
-struct Rechecked<'a> {
+struct Compared<'a> {
     version: &'a str,
     capture_version: &'a str,
     commit: &'a str,
@@ -623,34 +621,31 @@ impl Seen {
     }
 }
 
-/// The text `recheck` prints for the pairs <checked>, which the checker of
-/// comparison version <version> compared again from a run of <commit>, whose
-/// pictures the checker of capture version <capture_version> made, with the
-/// checker's verdict <passed> on the run.
+/// The members of a findings.json that comparing its pairs again replaces,
+/// each with its new value: the comparison version <version>, the records and
+/// elements read of the pairs <checked> and the scenes <failing> that fail the
+/// run.
 pub(crate) fn rechecked(
     version: &str,
-    capture_version: &str,
-    commit: &str,
     checked: &[Checked],
-    passed: bool,
     failing: Vec<String>,
-) -> String {
-    #[derive(Serialize)]
-    struct Printed<'a> {
-        #[serde(flatten)]
-        compared: Rechecked<'a>,
-        /// Whether the checker's verdict on the run is that nothing fails.
-        passed: bool,
-        /// The scenes that fail the run (`File::failing`).
-        failing: Vec<String>,
-    }
-    let compared = compared(version, capture_version, commit, checked);
-    serde_json::to_string(&Printed {
-        compared,
-        passed,
-        failing,
-    })
-    .expect("the records are plain data")
+) -> [(&'static str, serde_json::Value); 4] {
+    let json =
+        |value: serde_json::Result<serde_json::Value>| value.expect("the records are plain data");
+    [
+        ("version", version.into()),
+        ("findings", json(serde_json::to_value(records(checked)))),
+        ("seen", json(serde_json::to_value(seen(checked)))),
+        ("failing", failing.into()),
+    ]
+}
+
+/// The elements each pair of <checked> compared, by scene.
+fn seen(checked: &[Checked]) -> BTreeMap<String, &Seen> {
+    checked
+        .iter()
+        .map(|pair| (pair.name.to_string(), &pair.analysis.seen))
+        .collect()
 }
 
 /// The scenes <checked> names and the records of their findings.
@@ -659,8 +654,8 @@ fn compared<'a>(
     capture_version: &'a str,
     commit: &'a str,
     checked: &'a [Checked],
-) -> Rechecked<'a> {
-    Rechecked {
+) -> Compared<'a> {
+    Compared {
         version,
         capture_version,
         commit,
@@ -669,10 +664,7 @@ fn compared<'a>(
             .iter()
             .map(|pair| (pair.name.to_string(), pair.board.hash.clone()))
             .collect(),
-        seen: checked
-            .iter()
-            .map(|pair| (pair.name.to_string(), &pair.analysis.seen))
-            .collect(),
+        seen: seen(checked),
         added: checked
             .iter()
             .filter(|pair| pair.against == Some(Against::Added))
