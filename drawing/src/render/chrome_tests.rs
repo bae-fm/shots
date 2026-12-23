@@ -212,11 +212,8 @@ async fn a_failed_watchdog_stops_browser_replacement() {
             original.is_none(),
             "Chrome restarted after its watchdog failed"
         );
-        // Give pkill an invalid pattern. Keep the real watchdog for cleanup.
-        original = Some(std::mem::replace(
-            &mut chrome.watchdog,
-            Watchdog::over(Path::new("/x[")).unwrap(),
-        ));
+        // Keep the real watchdog for cleanup.
+        original = Some(std::mem::replace(&mut chrome.watchdog, failing_watchdog()));
         verify_version(Duration::ZERO, std::future::pending()).await
     })
     .await;
@@ -370,15 +367,24 @@ async fn a_watchdog_accepts_a_successful_kill_and_reports_a_failed_one() {
         .await;
     left.wait().await.unwrap();
     killed.unwrap();
-    // A pattern that is no valid expression makes pkill exit 2.
-    let failed = Watchdog::over(Path::new("/x["))
-        .unwrap()
-        .fire(CLOSE_DEADLINE)
-        .await;
+    let failed = failing_watchdog().fire(CLOSE_DEADLINE).await;
     assert!(
         failed.unwrap_err().to_string().contains("pkill failed"),
         "named"
     );
+}
+
+/// A watchdog whose kill exits 2, as `pkill` does when it cannot match.
+fn failing_watchdog() -> Watchdog {
+    Watchdog {
+        child: tokio::process::Command::new("sh")
+            .args(["-c", "cat >/dev/null; exit 2"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+        // A failed kill lists no process, so nothing reads the pattern.
+        pattern: String::new(),
+    }
 }
 
 /// Starts a process that has <argument> on its command line and runs until its
@@ -404,12 +410,12 @@ async fn helper_naming(argument: impl AsRef<OsStr>) -> tokio::process::Child {
 async fn ends_its_own_browser(prefix: &str) {
     let mut other = helper_naming(OsStr::from_bytes(b"\xff")).await;
     let profile = tempfile::Builder::new().prefix(prefix).tempdir().unwrap();
-    let pattern = format!("--user-data-dir={}", profile.path().display());
-    let mut browser = helper_naming(&pattern).await;
+    let argument = format!("--user-data-dir={}", profile.path().display());
+    let mut browser = helper_naming(argument).await;
     // The listing alone: `true` stands in for the kill.
     let listing = Watchdog {
         child: tokio::process::Command::new("true").spawn().unwrap(),
-        pattern,
+        pattern: profile_pattern(profile.path()),
     };
     assert_eq!(listing.signal().await.unwrap().len(), 1);
     Watchdog::over(profile.path())
@@ -433,6 +439,29 @@ async fn the_cleanup_ends_a_browser_whose_profile_path_is_not_ascii() {
 }
 
 #[tokio::test]
+async fn the_cleanup_ends_a_browser_whose_profile_path_reads_as_an_expression() {
+    // Each character that an extended regular expression reads specially.
+    ends_its_own_browser(r"profile-^$.[]()|*+?{}\-").await;
+}
+
+#[tokio::test]
+async fn the_cleanup_leaves_a_browser_whose_profile_path_starts_with_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let own = folder.path().join("profile");
+    let longer = folder.path().join("profile-longer");
+    // Chrome's command lines go on after the profile folder's argument.
+    let mut browser = helper_naming(format!("--user-data-dir={} --after", own.display())).await;
+    let mut other = helper_naming(format!("--user-data-dir={}", longer.display())).await;
+    Watchdog::over(&own)
+        .unwrap()
+        .fire(CLOSE_DEADLINE)
+        .await
+        .unwrap();
+    assert_eq!(browser.wait().await.unwrap().signal(), Some(9));
+    assert!(other.try_wait().unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_successful_signal_does_not_cover_a_surviving_helper() {
     let profile = tempfile::tempdir().unwrap();
     let mut watchdog = Watchdog::over(profile.path()).unwrap();
@@ -443,7 +472,8 @@ async fn a_successful_signal_does_not_cover_a_surviving_helper() {
         child: std::mem::replace(&mut watchdog.child, signal),
         pattern: watchdog.pattern.clone(),
     };
-    let mut helper = helper_naming(&watchdog.pattern).await;
+    let argument = format!("--user-data-dir={}", profile.path().display());
+    let mut helper = helper_naming(argument).await;
     // The helper reads a pipe that stays open, so it has not ended at a
     // deadline that has passed.
     let running = watchdog.signal().await.unwrap();
@@ -461,12 +491,12 @@ async fn a_successful_signal_does_not_cover_a_surviving_helper() {
 #[tokio::test]
 async fn cleanup_waits_for_a_helper_that_ends_after_the_signal() {
     let profile = tempfile::tempdir().unwrap();
-    let pattern = format!("--user-data-dir={}", profile.path().display());
     let cleanup = Watchdog {
         child: tokio::process::Command::new("true").spawn().unwrap(),
-        pattern: pattern.clone(),
+        pattern: profile_pattern(profile.path()),
     };
-    let mut helper = helper_naming(&pattern).await;
+    let argument = format!("--user-data-dir={}", profile.path().display());
+    let mut helper = helper_naming(argument).await;
     let running = cleanup.signal().await.unwrap();
     assert_eq!(running.len(), 1);
     let input = helper.stdin.take();
@@ -581,6 +611,18 @@ mod needs_mac {
     fn the_cleanup_ends_a_browser_with_a_non_ascii_profile_path_in_a_utf8_locale() {
         assert_utf8_locale();
         super::the_cleanup_ends_a_browser_whose_profile_path_is_not_ascii();
+    }
+
+    /// macOS's `pkill` and `pgrep` read an expression with another library than
+    /// Linux's, so the pattern is checked on both.
+    #[test]
+    fn the_cleanup_ends_a_browser_whose_profile_path_reads_as_an_expression() {
+        super::the_cleanup_ends_a_browser_whose_profile_path_reads_as_an_expression();
+    }
+
+    #[test]
+    fn the_cleanup_leaves_a_browser_whose_profile_path_starts_with_its_own() {
+        super::the_cleanup_leaves_a_browser_whose_profile_path_starts_with_its_own();
     }
 
     #[tokio::test]

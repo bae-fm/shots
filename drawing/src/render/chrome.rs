@@ -720,14 +720,32 @@ const MATCHING_LOCALE: &str = "C";
 #[cfg(target_os = "linux")]
 const MATCHING_LOCALE: &str = "C.UTF-8";
 
+/// The watchdog's pattern: an extended regular expression, as `pkill` and
+/// `pgrep` read theirs, of a command line with the argument that makes <profile>
+/// a browser's profile folder. The expression reads each character of the path
+/// as itself. The argument ends at a space or at the line's end, so that a
+/// folder whose path only starts with <profile>'s does not match.
+fn profile_pattern(profile: &Path) -> String {
+    let argument = format!("--user-data-dir={}", profile.display());
+    let mut pattern = String::new();
+    for character in argument.chars() {
+        if r"\^$.[()|*+?{".contains(character) {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern.push_str("( |$)");
+    pattern
+}
+
 /// Ends every process of one Chrome when the program that started it ends,
 /// however it ends. The program's kill (SIGKILL, which no handler sees) leaves
 /// the browser and its helpers running, with the program's parent as their
 /// parent; the kernel closes the program's end of the watchdog's stdin, and the
 /// watchdog then kills each process whose command line names the browser's
-/// profile folder, which no other browser shares. Each run that ends the
-/// program's own way calls `fire`, which does the same for what the browser
-/// left behind.
+/// profile folder (`profile_pattern`), which no other browser shares. Each run
+/// that ends the program's own way calls `fire`, which does the same for what
+/// the browser left behind.
 struct Watchdog {
     pattern: String,
     child: tokio::process::Child,
@@ -738,7 +756,7 @@ impl Watchdog {
     /// <profile>, before Chrome starts, so that a kill while Chrome starts
     /// leaves nothing either.
     fn over(profile: &Path) -> Result<Self, ChromeError> {
-        let pattern = format!("--user-data-dir={}", profile.display());
+        let pattern = profile_pattern(profile);
         let child = tokio::process::Command::new("sh")
             .args([
                 "-c",
