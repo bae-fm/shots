@@ -56,7 +56,7 @@ fn versions(boards: &str) -> CheckerVersions {
 /// the drawing of a board.
 fn hash_of(root: &Path, folders: &boards::Folders, version: &str, settings: &Settings) -> String {
     let name = Name::parse(SCENE, &settings.apps).unwrap();
-    let scales: Scales = [(name.clone(), 1.0)].into();
+    let scales: Scales = [(name.clone(), crate::shot_scale(name.platform()))].into();
     let runtime = runtime::check(root).unwrap();
     let design = DesignSystem::of(root, folders).unwrap();
     let previews = Previews::of(root).unwrap();

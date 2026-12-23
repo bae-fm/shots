@@ -8,7 +8,7 @@ use crate::verify::{self, Boards};
 use drawing::design::{self, DesignSystem};
 use drawing::element_list::{ElementList, Size};
 use drawing::names::{Name, Previews};
-use drawing::render::chrome::{ChromeBuild, Pages};
+use drawing::render::chrome::ChromeBuild;
 use drawing::render::serve::Tree;
 use drawing::render::{self, Drawer, Scales, runtime};
 use drawing::settings::Settings;
@@ -107,10 +107,7 @@ fn components(
         tree,
         settings,
         previews: &previews,
-        build: ChromeBuild::Downloaded {
-            folders: checker.folders,
-            pages: Pages::OfHost,
-        },
+        build: chrome_build(checker.folders),
     }
     .boards_into(&hashes, &scales, scratch.path())?;
     components
@@ -121,6 +118,18 @@ fn components(
             Ok((name, list.size))
         })
         .collect()
+}
+
+/// The browser that draws the component boards `components` reads sizes from.
+/// The tests draw them in the browser that they share.
+fn chrome_build(folders: &boards::Folders) -> ChromeBuild<'_> {
+    #[cfg(test)]
+    return ChromeBuild::Shared(folders);
+    #[cfg(not(test))]
+    ChromeBuild::Downloaded {
+        folders,
+        pages: drawing::render::chrome::Pages::OfHost,
+    }
 }
 
 /// The size of each of <components> in the element list of its drawing in

@@ -263,6 +263,10 @@ pub enum ChromeBuild<'a> {
     /// The pinned build that a Bazel action has as inputs, which draws with no
     /// font of the machine. Its pages are the action's (`Pages::OfAction`).
     Given(&'a given::Given),
+    /// The browser that the tests of one binary share at each device scale
+    /// (`shared`), with the Chrome in the cache folder of these folders.
+    #[cfg(any(test, feature = "fixtures"))]
+    Shared(&'a boards::Folders),
 }
 
 /// How a browser starts: its executable, what its environment adds to the
@@ -973,7 +977,8 @@ impl Launched {
 }
 
 /// Runs <work> with <build> started at a device scale of <scale> and closes it,
-/// as `with_chrome` does with the downloaded one.
+/// as `with_chrome` does with the downloaded one. The shared browser stays
+/// open for the next test.
 pub(crate) async fn with_build<T>(
     build: ChromeBuild<'_>,
     scale: f64,
@@ -985,6 +990,10 @@ pub(crate) async fn with_build<T>(
         }
         ChromeBuild::Given(given) => {
             with_executable(given.start(), LAUNCH_DEADLINE, None, scale, work).await
+        }
+        #[cfg(any(test, feature = "fixtures"))]
+        ChromeBuild::Shared(folders) => {
+            Ok(work(shared::chrome(folders.clone(), scale).await).await)
         }
     }
 }
