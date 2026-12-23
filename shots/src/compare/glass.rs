@@ -5,6 +5,7 @@
 //! without comparing the colours the glass picks up from behind it.
 
 use super::colour::{Lab, Rgb, delta_e, is_foreground, rgb_delta};
+use super::components::components;
 use super::ink::{Inked, Rect, Unmeasured, inked};
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, PictureSide, Side, cover, geometry};
@@ -200,30 +201,49 @@ impl Face {
             && self.rims.bottom.matches(&other.rims.bottom, glass)
     }
 
+    /// Whether the glass, its rim or its edge line gives the pixel its colour. A
+    /// faint fill is bare ([`Self::is_bare`]) and not this.
+    pub(super) fn is_glass(&self, pixel: (i64, i64)) -> bool {
+        self.bare.shows(pixel) == Shows::Glass
+    }
+
     /// The colour that the glass has with nothing behind it.
     pub(super) fn tint(&self) -> Rgb {
         self.tint
     }
 
-    /// Whether the picture shows bare glass, or the face's rim, at the pixel.
-    pub(super) fn is_bare(&self, pixel: (i64, i64)) -> bool {
-        self.bare.holds(pixel)
+    /// Whether the picture shows no foreground at the pixel.
+    fn is_bare(&self, pixel: (i64, i64)) -> bool {
+        self.bare.shows(pixel) != Shows::Foreground
     }
 }
 
-/// The pixels where a picture shows a face's glass and nothing drawn on it.
+/// What a picture shows at a pixel of a face.
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+    /// The glass, with the colour it picks up from behind it, or its rim.
+    Glass,
+    /// A colour near the glass's tint, parted by an edge from glass of another
+    /// colour: a faint fill drawn on the glass, or the glass past the end of a
+    /// thing behind it. The picture does not tell which.
+    Faint,
+    /// A thing drawn on the glass, or a pixel that is hidden or off the face.
+    Foreground,
+}
+
+/// What a picture shows at the pixels of a face.
 struct Bare {
     rect: Rect,
-    /// Whether each pixel of `rect` is bare, row by row.
-    pixels: Vec<bool>,
+    /// What each pixel of `rect` shows, row by row.
+    pixels: Vec<Shows>,
     /// The pixels outside the face's edge that show no more than the line that
     /// the glass darkens the page with ([`edge_line`]).
     edge_line: HashSet<(i64, i64)>,
 }
 
 impl Bare {
-    /// A pixel is bare where its colour is no foreground on the glass around
-    /// it ([`glass_around`]), or on the rim at the face's straight edge.
+    /// A pixel is no foreground where its colour is none on the glass around it
+    /// ([`glass_around`]), or on the rim at the face's straight edge.
     fn read(side: &Inked, bounds: Bounds, tint: Rgb, rims: &Rims) -> Self {
         let scale = side.side.scale;
         let rect = Rect::of(side.side.picture, scale, bounds);
@@ -232,7 +252,7 @@ impl Bare {
             .map(|(x, y)| side.shown_pixel(x, y))
             .collect();
         let point = (scale.round() as i64).max(1);
-        let around = glass_around(&shown, rect.width(), point, tint);
+        let around = glass_around(&shown, rect.width() as usize, point, tint);
         let columns = rect.width() as usize;
         let pixels = shown
             .iter()
@@ -240,7 +260,7 @@ impl Bare {
             .enumerate()
             .map(|(at, (shown, around))| {
                 let Some(colour) = *shown else {
-                    return false;
+                    return Shows::Foreground;
                 };
                 // Inside the face the rim's colour can also be an icon's or a
                 // separator's, even near a corner.
@@ -251,8 +271,19 @@ impl Bare {
                 } else {
                     (from_bottom, &rims.bottom)
                 };
-                around.is_some_and(|glass| !is_foreground(glass, colour))
-                    || (distance <= 1.0 && !is_foreground(rim.edge, colour))
+                if distance <= 1.0 && !is_foreground(rim.edge, colour) {
+                    return Shows::Glass;
+                }
+                match around {
+                    Some(around) if !is_foreground(around.colour, colour) => {
+                        if around.faint {
+                            Shows::Faint
+                        } else {
+                            Shows::Glass
+                        }
+                    }
+                    _ => Shows::Foreground,
+                }
             })
             .collect();
         Self {
@@ -262,12 +293,14 @@ impl Bare {
         }
     }
 
-    fn holds(&self, (x, y): (i64, i64)) -> bool {
+    fn shows(&self, (x, y): (i64, i64)) -> Shows {
         if self.rect.holds(x, y) {
             let at = (y - self.rect.top) * self.rect.width() + (x - self.rect.left);
             self.pixels[at as usize]
+        } else if self.edge_line.contains(&(x, y)) {
+            Shows::Glass
         } else {
-            self.edge_line.contains(&(x, y))
+            Shows::Foreground
         }
     }
 }
@@ -310,27 +343,49 @@ fn edge_line(side: &Inked, rect: Rect, point: i64) -> HashSet<(i64, i64)> {
         .collect()
 }
 
-/// The colour of the glass at each pixel of a face <columns> pixels wide,
-/// whose pixels are <shown>, none where hidden, at <point> pixels to the
-/// point. None where no gradual pixel of the face is near the glass's <tint>.
+/// The glass at a pixel, or at the nearest pixel that shows glass.
+#[derive(Clone, Copy)]
+struct Around {
+    colour: Lab,
+    /// Whether an edge parts this glass from glass of another colour
+    /// ([`Shows::Faint`]).
+    faint: bool,
+}
+
+/// The glass around each pixel of a face <columns> pixels wide, whose pixels
+/// are <shown>, none where hidden, at <point> pixels to the point. None where
+/// no gradual pixel of the face is near the glass's <tint>.
 ///
 /// Glass blurs what is behind it, so its colour changes gradually, however
 /// far from the tint it gets, while a label, a symbol, a separator or a fill
-/// drawn on the glass ends at an edge. So the glass is each gradual pixel that
-/// is no foreground on the tint, and each that a path of gradual pixels joins
-/// to one of those. A pixel is gradual when the pixels one point from it,
-/// across and down, differ from it by at most [`DELTA_E_TOLERANCE`]. Each
-/// other pixel has the glass's colour at the nearest pixel of glass.
-fn glass_around(shown: &[Option<Rgb>], columns: i64, point: i64, tint: Rgb) -> Vec<Option<Lab>> {
-    let rows = shown.len() as i64 / columns;
+/// drawn on the glass ends at an edge. A pixel is gradual when the pixels one
+/// point from it, across and down, differ from it by at most
+/// [`DELTA_E_TOLERANCE`]. So the glass is each group of gradual pixels that
+/// share edges and of which one is no foreground on the tint. Each other pixel
+/// has the glass at the nearest pixel of glass.
+///
+/// The largest group is the face's own glass, and so is each group with a pixel
+/// within [`DELTA_E_TOLERANCE`] of the tint. The largest can be without one: the
+/// median that gives the tint can mix the channels of several colours. In
+/// another group, a pixel is faint when it is farther than that from the
+/// nearest pixel of the face's own glass, as a fill is. A pocket of
+/// glass that a closed letter cuts off has the colour of the glass outside the
+/// letter.
+fn glass_around(
+    shown: &[Option<Rgb>],
+    columns: usize,
+    point: i64,
+    tint: Rgb,
+) -> Vec<Option<Around>> {
+    let rows = shown.len() / columns;
     let colours: Vec<Option<Lab>> = shown.iter().map(|rgb| rgb.map(Lab::of)).collect();
     let beside = |at: usize, reach: i64| {
-        let (x, y) = (at as i64 % columns, at as i64 / columns);
+        let (x, y) = ((at % columns) as i64, (at / columns) as i64);
         [(-reach, 0), (reach, 0), (0, -reach), (0, reach)]
             .into_iter()
             .map(move |(dx, dy)| (x + dx, y + dy))
-            .filter(move |(x, y)| (0..columns).contains(x) && (0..rows).contains(y))
-            .map(move |(x, y)| (y * columns + x) as usize)
+            .filter(move |(x, y)| (0..columns as i64).contains(x) && (0..rows as i64).contains(y))
+            .map(move |(x, y)| y as usize * columns + x as usize)
     };
     let gradual: Vec<bool> = colours
         .iter()
@@ -343,34 +398,53 @@ fn glass_around(shown: &[Option<Rgb>], columns: i64, point: i64, tint: Rgb) -> V
             })
         })
         .collect();
-    let tint = Lab::of(tint);
-    let mut around: Vec<Option<Lab>> = vec![None; shown.len()];
-    let mut glass: Vec<usize> = (0..shown.len())
-        .filter(|&at| gradual[at] && shown[at].is_some_and(|c| !is_foreground(tint, c)))
+    let tint_lab = Lab::of(tint);
+    let near_tint = |at: usize| shown[at].is_some_and(|rgb| !is_foreground(tint_lab, rgb));
+    let at_tint =
+        |at: usize| colours[at].is_some_and(|lab| delta_e(tint_lab, lab) <= DELTA_E_TOLERANCE);
+    let groups: Vec<Vec<usize>> = components(columns, rows, |x, y| gradual[y * columns + x])
+        .into_iter()
+        .map(|group| group.cells.iter().map(|(x, y)| y * columns + x).collect())
+        .filter(|group: &Vec<usize>| group.iter().any(|&at| near_tint(at)))
         .collect();
-    for &at in &glass {
-        around[at] = colours[at];
-    }
-    let mut next = 0;
-    while let Some(&at) = glass.get(next) {
-        next += 1;
-        for near in beside(at, 1) {
-            if gradual[near] && around[near].is_none() {
-                around[near] = colours[near];
-                glass.push(near);
+    let largest = groups.iter().map(Vec::len).max();
+    let (own, parted): (Vec<_>, Vec<_>) = groups
+        .into_iter()
+        .partition(|group| Some(group.len()) == largest || group.iter().any(|&at| at_tint(at)));
+    // Gives each pixel without a value the one of the nearest pixel with one.
+    let spread = |mut values: Vec<Option<Around>>| {
+        let mut spreading: VecDeque<usize> = (0..values.len())
+            .filter(|&at| values[at].is_some())
+            .collect();
+        while let Some(at) = spreading.pop_front() {
+            for near in beside(at, 1) {
+                if values[near].is_none() {
+                    values[near] = values[at];
+                    spreading.push_back(near);
+                }
             }
         }
+        values
+    };
+    let mut glass: Vec<Option<Around>> = vec![None; shown.len()];
+    for at in own.into_iter().flatten() {
+        glass[at] = colours[at].map(|colour| Around {
+            colour,
+            faint: false,
+        });
     }
-    let mut spreading = VecDeque::from(glass);
-    while let Some(at) = spreading.pop_front() {
-        for near in beside(at, 1) {
-            if around[near].is_none() {
-                around[near] = around[at];
-                spreading.push_back(near);
-            }
-        }
+    if parted.is_empty() {
+        return spread(glass);
     }
-    around
+    let nearest_own = spread(glass.clone());
+    for at in parted.into_iter().flatten() {
+        glass[at] = colours[at].map(|colour| Around {
+            colour,
+            faint: nearest_own[at]
+                .is_none_or(|own| delta_e(own.colour, colour) > DELTA_E_TOLERANCE),
+        });
+    }
+    spread(glass)
 }
 
 /// The highlights along a face's top and bottom edges.

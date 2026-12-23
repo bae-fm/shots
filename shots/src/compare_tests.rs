@@ -1644,6 +1644,74 @@ fn ios_menu_glass_keeps_a_fill_in_the_colour_of_what_is_behind() {
     }
 }
 
+#[test]
+fn ios_menu_glass_warns_of_a_faint_fill_that_the_shot_lacks() {
+    let fill = [(ink::tests::at(8.0, 104.0, 80.0, 24.0), [52, 52, 60])];
+    let found = menu_with_rows_warnings(0.0, &fill, &[]);
+    assert!(
+        found.iter().any(|warning| matches!(
+            warning,
+            Warning::Colour {
+                part: Part::Background,
+                board: [52, 52, 60],
+                shot: [40, 40, 48],
+                ..
+            }
+        )),
+        "{found:?}"
+    );
+}
+
+/// mac.errors.alert.play-outcome: the closed letters of a label cut off pockets
+/// of the glass, which a cover behind it colours near the glass's tint.
+#[test]
+fn ios_menu_glass_allows_a_colour_from_behind_inside_a_closed_letter() {
+    use ink::tests::at;
+    let row = |behind: Rgb| {
+        let glow = (0..=24_u8).map(|step| {
+            let part = f64::from(step) / 24.0;
+            let shade = std::array::from_fn(|channel| {
+                let tint = f64::from([40_u8, 40, 48][channel]);
+                (tint + (f64::from(behind[channel]) - tint) * part).round() as u8
+            });
+            (at(8.0, 96.0 + 8.0 * part, 80.0, 36.0 - 14.0 * part), shade)
+        });
+        let letter = [
+            (at(9.0, 104.5, 78.0, 22.0), ink::tests::WHITE),
+            (at(10.0, 105.5, 76.0, 20.0), behind),
+        ];
+        glow.chain(letter).collect::<Vec<_>>()
+    };
+    let found = menu_with_rows_warnings(0.0, &row([52, 52, 60]), &row([58, 50, 64]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// mac.errors.alert.play-outcome: three colours from behind fade into each other
+/// across the glass, and the median of each channel mixes them into a tint that
+/// no pixel of the glass is near.
+#[test]
+fn ios_menu_glass_allows_colours_from_behind_whose_median_shows_nowhere() {
+    let across = |left: Rgb| {
+        let (middle, right): (Rgb, Rgb) = ([70, 58, 74], [52, 36, 30]);
+        (0..240)
+            .map(|column| {
+                let x = f64::from(column) / 3.0;
+                let to_middle = ((x - 36.0) / 8.0).clamp(0.0, 1.0);
+                let to_right = ((x - 56.0) / 8.0).clamp(0.0, 1.0);
+                let shade = std::array::from_fn(|channel| {
+                    let [left, middle, right] =
+                        [left, middle, right].map(|colour| f64::from(colour[channel]));
+                    let shade = left + (middle - left) * to_middle;
+                    (shade + (right - shade) * to_right).round() as u8
+                });
+                (ink::tests::at(8.0 + x, 8.0, 1.0 / 3.0, 128.0), shade)
+            })
+            .collect::<Vec<_>>()
+    };
+    let found = menu_with_rows_warnings(0.0, &across([36, 30, 49]), &across([45, 24, 46]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// ios.playlists.track-menu: a row of the page goes under the menu's left edge,
 /// where iOS's glass draws a dark line two pixels wide.
 #[test]

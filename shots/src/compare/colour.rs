@@ -416,8 +416,9 @@ fn surfaces(
 /// out the colours of each second surface the box crosses ([`surfaces`]),
 /// which a text's glyphs are drawn over and not in.
 ///
-/// The background is <tint> for an element on glass of that tint, even where a
-/// fill drawn on the glass covers most of the box.
+/// On glass of the colour <tint>, a colour that is foreground on the tint is a
+/// fill drawn on the glass, not the background, even where it covers most of
+/// the box: the background is then the tint.
 fn palette(
     sample: impl Fn(i64, i64) -> Option<Rgb>,
     scale: f64,
@@ -440,7 +441,10 @@ fn palette(
         }
     }
     let most = background_of(&counts)?;
-    let (background, lab) = tint.map_or(most, |tint| (tint, Lab::of(tint)));
+    let (background, lab) = tint
+        .map(|tint| (tint, Lab::of(tint)))
+        .filter(|(_, tint)| is_foreground(*tint, most.0))
+        .unwrap_or(most);
     let pixels = counts.values().sum();
     let backdrop = backdrop_of(&sample, (left, top, right, bottom), lab);
     let is_foreground = |colour: Rgb| is_foreground(lab, colour);
@@ -506,13 +510,13 @@ fn palette(
 }
 
 /// The palette of <bounds> in the picture of <side>. In an element on the glass
-/// <face>, each pixel of bare glass reads as the glass's tint, whatever shows
-/// through it.
+/// <face>, each pixel of the glass reads as the glass's tint, whatever shows
+/// through it. A faint fill on the glass keeps its colour.
 fn palette_on(side: &Inked, bounds: Bounds, ink: bool, face: Option<&Face>) -> Option<Palette> {
     let sample = |x, y| {
         let colour = side.shown_pixel(x, y)?;
         Some(match face {
-            Some(face) if face.is_bare((x, y)) => face.tint(),
+            Some(face) if face.is_glass((x, y)) => face.tint(),
             _ => colour,
         })
     };
