@@ -70,6 +70,25 @@ struct PlainDressing: ShotDressing {
     func undress() {}
 }
 
+/// A look whose windows let half of what lies under them through.
+private struct SeeThroughLook: ShotLook {
+    func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
+        SeeThroughDressing(rootView: view)
+    }
+}
+
+private struct SeeThroughDressing: ShotDressing {
+    let rootView: AnyView
+    let overlays: [ShotOverlay] = []
+
+    func dress(_ window: NSWindow) {
+        window.isOpaque = false
+        window.backgroundColor = NSColor(white: 1, alpha: 0.5)
+    }
+
+    func undress() {}
+}
+
 /// The words a test's field holds, which the test reads after its scene.
 @MainActor
 private final class FieldText {
@@ -301,9 +320,11 @@ private struct PanelOverSheetDressing: ShotDressing {
 /// A look that puts one flat panel over a scene's window.
 private struct CoverLook: ShotLook {
     let cover: Cover
+    /// Whether the dressing tells the renderer of the cover.
+    var isListed = true
 
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
-        CoverDressing(rootView: view, cover: cover)
+        CoverDressing(rootView: view, cover: cover, isListed: isListed)
     }
 }
 
@@ -346,9 +367,11 @@ private final class Cover {
 private struct CoverDressing: ShotDressing {
     let rootView: AnyView
     let cover: Cover
+    let isListed: Bool
 
     var overlays: [ShotOverlay] {
-        [ShotOverlay(panel: cover.panel, reading: .unlisted)]
+        guard isListed else { return [] }
+        return [ShotOverlay(panel: cover.panel, reading: .unlisted)]
     }
 
     func dress(_ window: NSWindow) { cover.raise(over: window) }
@@ -1195,6 +1218,75 @@ struct ShotDisplayTests {
         #expect(middle.alphaComponent == 1)
     }
 
+    /// The window server can still show the black backdrop at a scene's window
+    /// when it shows the white one elsewhere. A black frame over the window's
+    /// corners and the backdrop beside them, which the renderer knows nothing
+    /// of, stands for that here: the picture is taken again until the white
+    /// backdrop shows beside the window.
+    @Test
+    func aBackdropThatShowsLateAtTheWindowIsWaitedFor() async throws {
+        let display = try ShotDisplay.leased()
+        let screen = try display.screen()
+        let late = Cover(.clear, inset: -4)
+        let border = try #require(late.panel.contentView)
+        border.wantsLayer = true
+        border.layer?.borderWidth = CGFloat(4 + ShotImage.cornerPoints)
+        border.layer?.borderColor = .black
+        let showing = Task {
+            try await Wait.until(
+                atFramesOf: screen,
+                by: ContinuousClock.now.advanced(by: HangGuard.duration)
+            ) {
+                NSApplication.shared.windows.contains {
+                    $0.styleMask == late.panel.styleMask
+                        && $0.backgroundColor == .white
+                }
+            }
+            // Pictures over the white backdrop are taken in these frames.
+            try await Wait.frames(20, of: border)
+            late.takeDown()
+        }
+        defer { showing.cancel() }
+        let scene = ShotScene(
+            id: "a window whose backdrop shows late",
+            size: CGSize(width: 400, height: 300),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(Color.clear)
+        }
+        let capture = try await render(
+            scene,
+            in: CoverLook(cover: late, isListed: false),
+            on: display
+        )
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        let corner = try #require(image.colorAt(x: 0, y: 0))
+        try #require(corner.alphaComponent < 0.5, "\(corner)")
+        try await showing.value
+    }
+
+    /// A window that lets its backdrop through its face shows another backdrop
+    /// in each of the two pictures, and is refused.
+    @Test
+    func aSeeThroughWindowIsRefused() async throws {
+        let scene = ShotScene(
+            id: "a see-through window",
+            size: CGSize(width: 400, height: 300),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(Color.clear)
+        }
+        do {
+            _ = try await render(
+                scene,
+                in: SeeThroughLook(),
+                on: try ShotDisplay.leased()
+            )
+            Issue.record("the scene was captured")
+        }
+        catch ShotError.refusedTwice(_, .showsThrough, _, _) {}
+    }
+
     /// The window server rounds the colours of the pixels on a window's
     /// curves apart by an amount that depends on the window's colour and
     /// height: a window that stands still is shot whatever they are.
@@ -1526,8 +1618,9 @@ struct ShotDisplayTests {
         #expect(middle.greenComponent < 0.5, "\(middle)")
     }
 
-    /// A panel over the point where the capture reads its backdrop fails the
-    /// scene at once, rather than at the end of its time.
+    /// A panel that leaves nothing of the display beside it, where the capture
+    /// reads its backdrop, fails the scene at once, rather than at the end of
+    /// its time.
     @Test
     func aPanelOverTheWholeDisplayFailsTheScene() async throws {
         let cover = Cover(.white, inset: -ShotDisplay.size.width)
@@ -1539,9 +1632,9 @@ struct ShotDisplayTests {
     }
 
     /// A window that moves and comes back while its pictures are taken can
-    /// make them differ, or cover the point where the capture reads its
-    /// backdrop. The move is why, so the renderer places the window again;
-    /// with no move, the failure is the scene's own.
+    /// make them differ, or cover the part of the display where the capture
+    /// reads its backdrop. The move is why, so the renderer places the window
+    /// again; with no move, the failure is the scene's own.
     @Test(
         arguments: try [
             ShotError.changedDuringCapture(

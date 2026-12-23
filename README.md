@@ -63,7 +63,10 @@ no shot, and compares the other scenes.
 
 The Mac harness pictures a scene's window over a black backdrop and over a white
 one, and refuses a scene whose window differs between the two away from its
-rounded corners, even by one step of one colour. When it refuses a scene, it
+rounded corners, even by one step of one colour. A picture counts as taken over
+a backdrop when the picture itself shows that backdrop beside the window:
+otherwise the harness takes it again at a later frame of the display, until the
+scene's time runs out. When it refuses a scene, it
 writes the pictures of each pair it compared beside the shots, as
 `<name>@macos.refused-<pair>-over-black.png` and
 `<name>@macos.refused-<pair>-over-white.png`, and names the files in the reason.

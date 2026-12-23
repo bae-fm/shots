@@ -1,7 +1,7 @@
 import AppKit
 
-/// A flat window of this app right under a scene's window, over the free area
-/// of the shot display. A picture of the app's windows has the backdrop in it
+/// A flat window of this app right under a scene's window, over the whole
+/// shot display. A picture of the app's windows has the backdrop in it
 /// where the scene's window lets it through, as outside the window's rounded
 /// corners, under the window's shadow. The backdrop puts a known colour
 /// there, and two pictures over two colours tell how transparent each pixel
@@ -19,37 +19,26 @@ final class ShotBackdrop {
             }
         }
 
-        /// The colours of a pixel that shows the backdrop, also under a
-        /// window's shadow, which only darkens it, by less than half.
+        /// The colours of a pixel beside a window that shows the backdrop. The
+        /// window's rim lightens a black backdrop there by a step or so, and
+        /// the window's shadow leaves about two thirds of a white one, so
+        /// shadows of several windows leave it lighter than any rim leaves
+        /// black.
         var shown: ClosedRange<UInt8> {
             switch self {
-            case .black: 0...0
-            case .white: 128...255
+            case .black: 0...15
+            case .white: 16...255
             }
         }
     }
 
     private let window: NSWindow
     private let panel: NSPanel
-    /// The bottom right point of the backdrop, in the window server's
-    /// coordinates, which tells whether the server shows the backdrop
-    /// (`draw`). The scene's window is at the top left, and
-    /// its pictures leave this point out.
-    let probe: CGRect
 
     init(under window: NSWindow, on display: ShotDisplay) throws {
         self.window = window
-        let screen = try display.screen()
-        let room = screen.visibleFrame
-        let bounds = CGDisplayBounds(display.id)
-        probe = CGRect(
-            x: bounds.minX + room.maxX - screen.frame.minX - 1,
-            y: bounds.minY + screen.frame.maxY - room.minY - 1,
-            width: 1,
-            height: 1
-        )
         panel = NSPanel(
-            contentRect: room,
+            contentRect: try display.screen().frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -64,12 +53,48 @@ final class ShotBackdrop {
 
     /// Hands the window server the backdrop in `shade`, under the window. The
     /// server draws it at a later frame of the display and tells the app of
-    /// none, so a picture of `probe` says whether it did (`Shade.shown`).
+    /// none, so each picture says itself whether the server had
+    /// (`strips(beside:on:)`).
     func draw(_ shade: Shade) {
         panel.backgroundColor = shade.color
         panel.order(.below, relativeTo: window.windowNumber)
         panel.displayIfNeeded()
         CATransaction.flush()
+    }
+
+    /// Where a picture of windows that lie in `frame` shows the backdrop
+    /// beside them, on a display with these `bounds`: a strip one point wide
+    /// along each edge of `frame`, one point away from it, where the rim that
+    /// the window server draws around a window has all but ended. An edge at the display's own
+    /// edge has no strip.
+    nonisolated static func strips(
+        beside frame: CGRect,
+        on bounds: CGRect
+    ) -> [CGRect] {
+        let outer = frame.insetBy(dx: -2, dy: -2)
+        return [
+            CGRect(x: outer.minX, y: outer.minY, width: outer.width, height: 1),
+            CGRect(
+                x: outer.minX,
+                y: outer.maxY - 1,
+                width: outer.width,
+                height: 1
+            ),
+            CGRect(
+                x: outer.minX,
+                y: outer.minY,
+                width: 1,
+                height: outer.height
+            ),
+            CGRect(
+                x: outer.maxX - 1,
+                y: outer.minY,
+                width: 1,
+                height: outer.height
+            ),
+        ]
+        .map { $0.intersection(bounds) }
+        .filter { !$0.isEmpty }
     }
 
     func close() {

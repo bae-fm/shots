@@ -789,7 +789,7 @@ extension ShotRenderer {
         }
         catch {
             // A move can leave the server without the window or its frame,
-            // put the window over the backdrop's probe, or make the pictures
+            // spread the windows over the whole backdrop, or make the pictures
             // differ. Other failures stand even if the window moved.
             switch error {
             case is WindowNotDrawn, ShotError.windowNotListed,
@@ -900,9 +900,8 @@ extension ShotRenderer {
 
     /// `window` and the windows `above` it, over `backdrop` in `shade`. The
     /// window server can draw the backdrop later than the frame it is due at,
-    /// so the picture waits until the server shows the shade at the
-    /// backdrop's `probe`, a point that no window of the scene may cover: the
-    /// scene can paint each pixel of its own picture.
+    /// so the picture is taken again at a later frame until it shows the
+    /// shade beside the windows itself.
     private static func picture(
         of window: NSWindow,
         above: [CGWindowID],
@@ -920,35 +919,24 @@ extension ShotRenderer {
         let size = window.frame.size
         let displayID = display.id
         let sceneID = scene.id
-        let probe = backdrop.probe
         backdrop.draw(shade)
-        var isShown = false
-        while !isShown {
+        while true {
             // The window server shows what AppKit drew at the display's next
             // frame, which the second frame follows.
             try await Wait.frames(2, of: view, requiring: placement, by: end)
-            for id in [windowID] + above {
-                let frame = try shownFrame(of: id, sceneId: sceneID)
-                guard !frame.intersects(probe) else {
-                    throw ShotError.backdropCovered(sceneID, frame)
-                }
+            let image = try await Wait.result(by: end) {
+                try await windowPicture(
+                    windowID,
+                    size: size,
+                    above: above,
+                    on: displayID,
+                    over: shade.shown,
+                    sceneId: sceneID
+                )
             }
-            let point = try await Wait.result(by: end) {
-                try await screenArea(probe, sceneId: sceneID)
-            }
-            isShown = try ShotImage.isWhole(
-                point,
-                in: shade.shown,
-                sceneId: sceneID
-            )
-        }
-        return try await Wait.result(by: end) {
-            try await windowPicture(
-                windowID,
-                size: size,
-                above: above,
-                on: displayID,
-                sceneId: sceneID
+            if let image { return image }
+            logger.info(
+                "a picture of scene \(sceneID) did not show the \(shade) backdrop beside its windows"
             )
         }
     }
@@ -956,23 +944,26 @@ extension ShotRenderer {
     /// The part of the screen under the window's frame, toolbar and title bar
     /// included, as the window server shows it: the window, its sheets and
     /// its overlays with their native shadows and rims, over what lies under
-    /// the window. The window server must already show every one of the
-    /// windows on the screen.
+    /// the window; nil when the same capture does not show a backdrop with
+    /// colours in `shades` beside the windows. The scene can paint each pixel
+    /// of its own windows, so only the pixels beside all of them tell. The
+    /// window server must already show every one of the windows on the screen.
     @concurrent
     nonisolated private static func windowPicture(
         _ windowID: CGWindowID,
         size: CGSize,
         above: [CGWindowID],
         on displayID: CGDirectDisplayID,
+        over shades: ClosedRange<UInt8>,
         sceneId: String
-    ) async throws -> CGImage {
+    ) async throws -> CGImage? {
         func placement() throws -> WindowCapturePlacement {
             WindowCapturePlacement(
                 window: try shownFrame(of: windowID, sceneId: sceneId),
                 display: CGDisplayBounds(displayID)
             )
         }
-        for id in above { _ = try shownFrame(of: id, sceneId: sceneId) }
+        let over = try above.map { try shownFrame(of: $0, sceneId: sceneId) }
         let placed = try placement()
         guard placed.window.size == size, placed.display.contains(placed.window)
         else {
@@ -981,7 +972,13 @@ extension ShotRenderer {
                 placement: placed
             )
         }
-        let image = try await screenArea(placed.window, sceneId: sceneId)
+        let windows = over.reduce(placed.window) { $0.union($1) }
+        let strips = ShotBackdrop.strips(beside: windows, on: placed.display)
+        guard !strips.isEmpty else {
+            throw ShotError.backdropCovered(sceneId, windows)
+        }
+        let area = strips.reduce(placed.window) { $0.union($1) }
+        let image = try await screenArea(area, sceneId: sceneId)
         try Task.checkCancellation()
         let current = try placement()
         guard current == placed else {
@@ -990,8 +987,26 @@ extension ShotRenderer {
                 placement: current
             )
         }
+        let pixels = CGFloat(image.width) / area.width
+        func part(_ frame: CGRect) throws -> CGImage {
+            let part = frame.offsetBy(dx: -area.minX, dy: -area.minY)
+                .applying(CGAffineTransform(scaleX: pixels, y: pixels))
+            guard let cropped = image.cropping(to: part) else {
+                throw ShotError.bitmapAllocationFailed(sceneId)
+            }
+            return cropped
+        }
+        for strip in strips {
+            guard
+                try ShotImage.isWhole(
+                    part(strip),
+                    in: shades,
+                    sceneId: sceneId
+                )
+            else { return nil }
+        }
         return try ShotImage.scaled(
-            image,
+            part(placed.window),
             width: Int(size.width) * scale,
             height: Int(size.height) * scale,
             sceneId: sceneId

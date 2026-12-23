@@ -57,8 +57,8 @@ enum ShotError: Error, CustomStringConvertible {
     /// The capture's time ran out after `cutOut` refused a pair of the
     /// scene's pictures, before a second pair could confirm the refusal.
     case refusedOnce(String, ShotImage.Refusal, ShotImage.Pair)
-    /// A window of the scene, with this frame, reaches the point of the
-    /// shot display where the capture reads its backdrop.
+    /// The scene's windows, which lie in this frame, leave no part of the
+    /// shot display beside them, where the capture reads its backdrop.
     case backdropCovered(String, CGRect)
     /// The window server gives no frame for the scene's window.
     case windowNotListed(String)
@@ -165,9 +165,9 @@ enum ShotError: Error, CustomStringConvertible {
                 + "of pictures could confirm that it cannot be cut out of its "
                 + "backdrop: \(refusal)"
         case .backdropCovered(let id, let frame):
-            "scene \(id) shows a window with frame \(frame), which covers "
-                + "the bottom right of the shot display's free area, where "
-                + "the capture reads its backdrop"
+            "scene \(id)'s windows reach over the frame \(frame), which "
+                + "leaves no part of the shot display beside them, where the "
+                + "capture reads its backdrop"
         case .windowNotListed(let id):
             "the window server gives no frame for scene \(id)'s window"
         case .windowNotDrawn(let id, .some(let frame), let state):
