@@ -107,7 +107,7 @@ pub(super) fn of(program: Node, text: &str) -> Shown {
         .calls
         .iter()
         .filter(|(call, scope)| {
-            let arguments = field(*call, "arguments").map(parts).unwrap_or_default();
+            let arguments = parts(field(*call, "arguments").expect("a call has arguments"));
             script
                 .called(*call, *scope)
                 .is_some_and(|called| called.iter().all(|function| pure.contains(function)))
@@ -291,7 +291,7 @@ impl<'t> Script<'t> {
                 let mut needs = Vec::new();
                 parts(*function)
                     .into_iter()
-                    .all(|child| self.makes_only(child, function.id(), function.id(), &mut needs))
+                    .all(|child| self.makes_only(child, function.id(), &mut needs))
                     .then_some((function.id(), needs))
             })
             .collect();
@@ -309,15 +309,9 @@ impl<'t> Script<'t> {
         }
     }
 
-    /// Whether <node>, code in <scope> that runs when <function> is called,
-    /// only makes values, if the functions it adds to <needs> do.
-    fn makes_only(
-        &self,
-        node: Node<'t>,
-        scope: usize,
-        function: usize,
-        needs: &mut Vec<usize>,
-    ) -> bool {
+    /// Whether <node>, code of <function> that runs when it is called, only
+    /// makes values, if the functions it adds to <needs> do.
+    fn makes_only(&self, node: Node<'t>, function: usize, needs: &mut Vec<usize>) -> bool {
         match node.kind() {
             // A function that the code only makes does not run.
             "function_declaration" | "generator_function_declaration" | "method_definition" => true,
@@ -332,37 +326,29 @@ impl<'t> Script<'t> {
             "assignment_expression" | "augmented_assignment_expression" | "update_expression" => {
                 let target = field(node, "left").or_else(|| field(node, "argument"));
                 target.is_some_and(|target| {
-                    target.kind() == "identifier" && self.declares(function, scope, target)
-                }) && self.children_make_only(node, scope, function, needs)
+                    target.kind() == "identifier" && self.declares(function, target)
+                }) && self.children_make_only(node, function, needs)
             }
             "call_expression" => {
-                let arguments = field(node, "arguments");
-                let given = arguments.map(parts).unwrap_or_default();
-                self.call_makes_only(node, &given, scope, needs)
-                    && arguments
-                        .is_none_or(|arguments| self.makes_only(arguments, scope, function, needs))
+                let arguments = field(node, "arguments").expect("a call has arguments");
+                self.call_makes_only(node, &parts(arguments), function, needs)
+                    && self.makes_only(arguments, function, needs)
                     && field(node, "function")
-                        .is_some_and(|called| self.makes_only(called, scope, function, needs))
+                        .is_some_and(|called| self.makes_only(called, function, needs))
             }
-            _ => self.children_make_only(node, scope, function, needs),
+            _ => self.children_make_only(node, function, needs),
         }
     }
 
-    fn children_make_only(
-        &self,
-        node: Node<'t>,
-        scope: usize,
-        function: usize,
-        needs: &mut Vec<usize>,
-    ) -> bool {
+    fn children_make_only(&self, node: Node<'t>, function: usize, needs: &mut Vec<usize>) -> bool {
         children(node)
             .into_iter()
-            .all(|child| self.makes_only(child, scope, function, needs))
+            .all(|child| self.makes_only(child, function, needs))
     }
 
-    /// Whether <function> declares the name <target> of code in <scope>.
-    fn declares(&self, function: usize, scope: usize, target: Node<'t>) -> bool {
-        self.resolve(scope, self.slice(target))
+    /// Whether <function> declares the name <target> of its code.
+    fn declares(&self, function: usize, target: Node<'t>) -> bool {
+        self.resolve(function, self.slice(target))
             .is_some_and(|(declared, _)| declared == function)
     }
 

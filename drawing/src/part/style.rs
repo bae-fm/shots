@@ -236,15 +236,23 @@ fn can_have(classes: &BTreeSet<String>, words: &Words) -> bool {
 /// element of a page with <words> can match, as the list writes them; none
 /// when no element can match one. A list that does not parse stays.
 pub(crate) fn matching(list: &str, words: &Words) -> Option<String> {
+    let whole = |why: &str| {
+        crate::log::note(format_args!(
+            "a marker's selector list `{list}` stays whole, which shots cannot take apart: {why}"
+        ));
+        Some(list.to_string())
+    };
     let rule = format!("{list}{{}}");
-    let parsed = super::parse(&tree_sitter_css::LANGUAGE.into(), &rule);
-    let set = parsed.as_ref().ok().and_then(|tree| {
-        tree.root_node()
-            .named_child(0)
-            .filter(|set| set.kind() == "rule_set" && set.end_byte() == rule.len())
-    });
+    let tree = match super::parse(&tree_sitter_css::LANGUAGE.into(), &rule) {
+        Ok(tree) => tree,
+        Err(why) => return whole(&why),
+    };
+    let set = tree
+        .root_node()
+        .named_child(0)
+        .filter(|set| set.kind() == "rule_set" && set.end_byte() == rule.len());
     let Some(set) = set else {
-        return Some(list.to_string());
+        return whole("it is not one list of selectors");
     };
     let selectors = selector_nodes(set);
     let kept: Vec<&str> = selectors
@@ -266,10 +274,7 @@ fn items(node: Node, text: &str) -> Vec<Item> {
             "comment" => {}
             "rule_set" => found.push(Item::Rule(rule(child, text))),
             "media_statement" | "supports_statement" => {
-                let block = child
-                    .named_children(&mut child.walk())
-                    .find(|part| part.kind() == "block")
-                    .expect("a condition has a block");
+                let block = block(child).expect("a condition has a block");
                 found.push(Item::Group {
                     condition: uncommented(child, block.start_byte(), text),
                     items: items(block, text),
