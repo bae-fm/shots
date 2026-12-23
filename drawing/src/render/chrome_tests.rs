@@ -566,11 +566,20 @@ mod needs_mac {
 
     /// macOS's `pkill` and `pgrep` fail on a command line that is not UTF-8
     /// only in a UTF-8 locale, which the test target sets (BUILD.bazel).
-    #[test]
-    fn the_cleanup_ends_its_browser_in_a_utf8_locale() {
+    fn assert_utf8_locale() {
         let locale = std::env::var("LC_ALL").unwrap();
         assert!(locale.ends_with(".UTF-8"), "{locale}");
+    }
+
+    #[test]
+    fn the_cleanup_ends_its_browser_in_a_utf8_locale() {
+        assert_utf8_locale();
         super::a_command_line_that_is_not_utf8_does_not_stop_the_cleanup();
+    }
+
+    #[test]
+    fn the_cleanup_ends_a_browser_with_a_non_ascii_profile_path_in_a_utf8_locale() {
+        assert_utf8_locale();
         super::the_cleanup_ends_a_browser_whose_profile_path_is_not_ascii();
     }
 
