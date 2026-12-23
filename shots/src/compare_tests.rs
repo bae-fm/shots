@@ -1453,6 +1453,117 @@ fn ios_menu_glass_reads_the_visible_part_of_a_rim() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// A row of the menu, its top at <top>, as wide as the menu.
+fn menu_row(words: &str, parent: Option<usize>, top: f64) -> Element {
+    placed(
+        Role::Button,
+        Some(words),
+        parent,
+        "button",
+        (8.0, top, 80.0, 24.0),
+    )
+}
+
+/// The warnings of an iPhone glass menu 128 pt high with the rows "Play" and
+/// "Remove" at its top and bottom, drawn at 3 pixels a point. The board draws
+/// the menu at y 8, and the shot draws it <lower> pt below that. The tint and
+/// the rows of pixels of the rims are those of ios.playback.queue.track-menu:
+/// the board's rim is one colour, and iOS's fades into the glass. <board> and
+/// <shot> are painted over the glass of their side.
+fn menu_with_rows_warnings(
+    lower: f64,
+    board: &[(Bounds, Rgb)],
+    shot: &[(Bounds, Rgb)],
+) -> Vec<Warning> {
+    use ink::tests::{at, painted};
+    let pixel = 1.0 / 3.0;
+    let picture = |top: f64, rims: [&[Rgb]; 2], changes: &[(Bounds, Rgb)]| {
+        let mut shapes = vec![(at(8.0, top, 80.0, 128.0), [40, 40, 48])];
+        shapes.extend(changes);
+        for (row, colour) in rims[0].iter().enumerate() {
+            shapes.push((at(8.0, top + row as f64 * pixel, 80.0, pixel), *colour));
+        }
+        for (row, colour) in rims[1].iter().enumerate() {
+            let y = top + 128.0 - (row + 1) as f64 * pixel;
+            shapes.push((at(8.0, y, 80.0, pixel), *colour));
+        }
+        painted(96.0, 144.0, 3.0, &shapes)
+    };
+    let flat: &[Rgb] = &[[78, 78, 85]; 3];
+    let (top, bottom): (&[Rgb], &[Rgb]) = (
+        &[[99, 99, 113], [83, 83, 95], [68, 68, 78], [52, 51, 61]],
+        &[
+            [91, 91, 100],
+            [76, 76, 84],
+            [63, 63, 71],
+            [48, 48, 56],
+            [46, 46, 54],
+            [45, 45, 52],
+            [44, 44, 51],
+            [43, 43, 50],
+            [42, 42, 49],
+            [42, 42, 49],
+            [41, 41, 48],
+            [41, 41, 48],
+        ],
+    );
+    let board_picture = picture(8.0, [flat, flat], board);
+    let shot_picture = picture(8.0 + lower, [top, bottom], shot);
+    let rows = |parent, top: f64| {
+        [
+            menu_row("Play", parent, top + 8.0),
+            menu_row("Remove", parent, top + 96.0),
+        ]
+    };
+    let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 128.0));
+    let board_elements = [vec![menu], rows(Some(0), 8.0).to_vec()].concat();
+    let shot_elements = rows(None, 8.0 + lower);
+    let side = |elements, picture| Side {
+        elements,
+        picture,
+        scale: 3.0,
+        unshot: &[],
+        animated: &[],
+        pictures: &[],
+    };
+    let board = side(&board_elements[..], &board_picture);
+    let shot = side(&shot_elements[..], &shot_picture);
+    let found = compare_sides(Platform::Ios, &board, &shot, &[], false);
+    assert_eq!(found.pairs.len(), 2);
+    warnings(Platform::Ios, &board, &shot, None, &[], &found).differences
+}
+
+/// The colour <colour> showing through the glass of the menu's lower row,
+/// blurred: it fades into the menu's tint over 12 pt at its top, right and
+/// bottom, by at most 2 ΔE a point.
+fn blurred_through_the_lower_row(colour: Rgb) -> Vec<(Bounds, Rgb)> {
+    let tint: Rgb = [40, 40, 48];
+    let steps = 36;
+    (0..=steps)
+        .map(|step| {
+            let part = f64::from(step) / f64::from(steps);
+            let inset = 12.0 * part;
+            let shade = std::array::from_fn(|channel| {
+                let (from, to) = (f64::from(tint[channel]), f64::from(colour[channel]));
+                (from + (to - from) * part).round() as u8
+            });
+            (
+                ink::tests::at(8.0, 94.0 + inset, 72.0 - inset, 40.0 - 2.0 * inset),
+                shade,
+            )
+        })
+        .collect()
+}
+
+/// ios.playback.queue.track-menu: the board draws the menu at y 353.33 pt and
+/// the app draws it one pixel lower, at y 353.67 pt.
+#[test]
+fn ios_menu_glass_reads_the_rims_where_the_shot_draws_the_menu() {
+    let behind = blurred_through_the_lower_row([60, 46, 60]);
+    let found = menu_with_rows_warnings(1.0 / 3.0, &[], &behind);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn ios_menu_glass_with_another_tint_warns() {
     let found = menu_warnings(

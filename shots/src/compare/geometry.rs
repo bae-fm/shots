@@ -102,6 +102,15 @@ fn shared_shift(
     }
 }
 
+/// How far right and down of <board> the box <shot> lies: on each axis, the
+/// part of the shift that both edges share ([`shared_shift`]).
+pub(super) fn shared_move(board: Bounds, shot: Bounds) -> (f64, f64) {
+    (
+        shared_shift(board.x, board.width, shot.x, shot.width, Shows::Both),
+        shared_shift(board.y, board.height, shot.y, shot.height, Shows::Both),
+    )
+}
+
 /// How one axis of a drawing differs: the shift of its start, and how much
 /// longer it is.
 struct Axis {

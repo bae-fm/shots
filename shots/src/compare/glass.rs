@@ -1,10 +1,12 @@
-//! Glass menus and alerts. The board's role gives the face's bounds.
+//! Glass menus and alerts. The board's role gives the face's bounds there,
+//! and the elements inside the face show how far from them the shot draws it.
 //! Where both pictures show the same tint and rim, compare the foreground
 //! without comparing the colours the glass picks up from behind it.
 
 use super::colour::{Lab, Rgb, delta_e, is_foreground};
 use super::ink::{Inked, Unmeasured, inked};
-use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side};
+use super::normalize::Entry;
+use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side, cover, geometry};
 use crate::backend::Glass;
 use drawing::element_list::{Bounds, Cover};
 
@@ -41,7 +43,6 @@ impl UnreadGlass {
 }
 
 pub(super) struct Menu {
-    bounds: Bounds,
     board: Face,
     shot: Face,
 }
@@ -51,6 +52,7 @@ impl Menu {
         glass: Glass,
         board: &Side,
         shot: &Side,
+        pairs: &[(Entry, Entry)],
         system: &[Bounds],
         unread: &mut Vec<UnreadGlass>,
     ) -> Vec<Self> {
@@ -64,24 +66,31 @@ impl Menu {
         board
             .elements
             .iter()
-            .filter(|e| match glass {
+            .enumerate()
+            .filter(|(_, e)| match glass {
                 Glass::Menu => e.native == "menu" && e.parent.is_none() && e.cover == Cover::Clear,
                 Glass::Alert => e.native == "alertdialog",
             })
-            .map(|e| e.bounds)
-            .filter(|bounds| !system.iter().any(|area| bounds.middle_within(*area)))
-            .filter_map(|bounds| {
+            .map(|(index, e)| (index, e.bounds))
+            .filter(|(_, bounds)| !system.iter().any(|area| bounds.middle_within(*area)))
+            .filter_map(|(index, bounds)| {
+                let shifts = pairs
+                    .iter()
+                    .filter(|(b, _)| cover::descends_from(board.elements, b.index, index))
+                    .map(|(b, s)| {
+                        geometry::shared_move(b.bounds(board.elements), s.bounds(shot.elements))
+                    })
+                    .collect();
+                let in_shot = moved(bounds, shifts);
                 let pair =
                     Face::read(&pictures.0, bounds, PictureSide::Board, glass).and_then(|board| {
-                        Face::read(&pictures.1, bounds, PictureSide::Shot, glass)
+                        Face::read(&pictures.1, in_shot, PictureSide::Shot, glass)
                             .map(|shot| (board, shot))
                     });
                 match pair {
-                    Ok((board, shot)) => board.matches(&shot, glass).then_some(Self {
-                        bounds,
-                        board,
-                        shot,
-                    }),
+                    Ok((board, shot)) => {
+                        board.matches(&shot, glass).then_some(Self { board, shot })
+                    }
                     Err(sample) => {
                         unread.push(sample);
                         None
@@ -99,14 +108,28 @@ impl Menu {
         there: (f64, f64),
         colours: (Rgb, Rgb),
     ) -> bool {
-        self.bounds.contains(here.0, here.1)
-            && self.bounds.contains(there.0, there.1)
-            && self.board.background(self.bounds, here, colours.0)
-            && self.shot.background(self.bounds, there, colours.1)
+        self.board.background(here, colours.0) && self.shot.background(there, colours.1)
+    }
+}
+
+/// <bounds> moved, on each axis, by the median of <shifts>, or in place when
+/// there are none. The median leaves out an element that moved inside the
+/// face.
+fn moved(bounds: Bounds, shifts: Vec<(f64, f64)>) -> Bounds {
+    let (across, down): (Vec<f64>, Vec<f64>) = shifts.into_iter().unzip();
+    let median = |mut shifts: Vec<f64>| {
+        shifts.sort_by(f64::total_cmp);
+        shifts.get(shifts.len() / 2).copied().unwrap_or(0.0)
+    };
+    Bounds {
+        x: bounds.x + median(across),
+        y: bounds.y + median(down),
+        ..bounds
     }
 }
 
 struct Face {
+    bounds: Bounds,
     tint: Lab,
     top: Rim,
     bottom: Rim,
@@ -143,6 +166,7 @@ impl Face {
             })
         };
         Ok(Self {
+            bounds,
             tint: sample(bounds)?,
             top: rim(bounds.y, 3.0)?,
             bottom: rim(bounds.y + bounds.height - 1.0, -3.0)?,
@@ -155,14 +179,17 @@ impl Face {
             && self.bottom.matches(&other.bottom, glass)
     }
 
-    fn background(&self, bounds: Bounds, (_, y): (f64, f64), colour: Rgb) -> bool {
+    fn background(&self, (x, y): (f64, f64), colour: Rgb) -> bool {
+        if !self.bounds.contains(x, y) {
+            return false;
+        }
         if !is_foreground(self.tint, colour) {
             return true;
         }
         // Rim colour identifies the straight edge here. Inside the menu it
         // can also be an icon or a separator, even near a corner.
-        let top = y - bounds.y;
-        let bottom = bounds.height - top;
+        let top = y - self.bounds.y;
+        let bottom = self.bounds.height - top;
         let (distance, rim) = if top < bottom {
             (top, &self.top)
         } else {

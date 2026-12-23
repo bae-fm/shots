@@ -670,6 +670,7 @@ fn mask_for(
     board: &Side,
     shot: &Side,
     window: Option<&WindowShape>,
+    pairs: &[(Entry, Entry)],
     materials: &[Bounds],
     unread_glass: &mut Vec<UnreadGlass>,
 ) -> Mask {
@@ -678,7 +679,7 @@ fn mask_for(
         .window_frame
         .and_then(|frame| window::Window::of(board, shot, window, frame));
     let glass = allowances.glass.map_or_else(Vec::new, |glass| {
-        glass::Menu::matching(glass, board, shot, materials, unread_glass)
+        glass::Menu::matching(glass, board, shot, pairs, materials, unread_glass)
     });
     Mask { window, glass }
 }
@@ -807,6 +808,7 @@ pub(crate) fn since_base(
             board,
             &matched.side,
             window,
+            &matched.pairs,
             matched.materials,
             &mut Vec::new(),
         );
@@ -885,7 +887,15 @@ pub(crate) fn warnings(
     found.extend(weight::warnings(platform, board, shot, &outside));
     found.extend(picture_size(board, shot));
     let mut unread_glass = Vec::new();
-    let mask = mask_for(platform, board, shot, window, materials, &mut unread_glass);
+    let mask = mask_for(
+        platform,
+        board,
+        shot,
+        window,
+        pairs,
+        materials,
+        &mut unread_glass,
+    );
     if let Some(window) = &mask.window {
         if window.corners_differ() {
             found.push(Warning::WindowCorners);
