@@ -93,6 +93,10 @@ reaches in the scene's frame, in the order it reads them:
 - On a Mac, the list leaves out the text that Live Text reads in a picture, which
   VisionKit's overlay lists as a text area over the picture. A board draws the
   picture whole.
+- A text's style gives the size, weight, family and sRGB colour of its words,
+  each where the platform gives it. On a board the colour is one that Chrome
+  computes as `rgb()`, `rgba()` or `color(srgb …)`: a text whose colour has
+  another form keeps its size, weight and family.
 
 ## Develop
 

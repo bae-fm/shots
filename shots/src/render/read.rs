@@ -504,14 +504,14 @@ fn element(
     }
 }
 
-/// The style of a visible text: its size, weight and colour, when the page
-/// gave all three, and the <family> of the face it is drawn in.
+/// The style of a visible text: its size and weight, when the page gave both,
+/// the <family> of the face it is drawn in, and its colour where [`srgb`] reads
+/// the form Chrome gives it in.
 fn text_style(geometry: &Geometry, family: Option<String>) -> Option<TextStyle> {
-    let (size, weight, color) = (geometry.size?, geometry.weight?, geometry.color.as_deref()?);
-    srgb(color).map(|color| TextStyle {
-        size: Some(size),
-        weight: Some(weight),
-        color: Some(color),
+    Some(TextStyle {
+        size: Some(geometry.size?),
+        weight: Some(geometry.weight?),
+        color: geometry.color.as_deref().and_then(srgb),
         family,
     })
 }
@@ -857,27 +857,42 @@ const GEOMETRY_WITH_LABELS: &str = geometry_js!(
     "controlLabels(this, bounds)"
 );
 
-/// `rgb(r, g, b)` or `rgba(r, g, b, a)` as `#RRGGBBAA`; anything else is not
-/// guessed.
+/// `rgb(r, g, b)` or `rgba(r, g, b, a)` with channels up to 255, or
+/// `color(srgb r g b)` or `color(srgb r g b / a)` with channels up to 1, as
+/// `#RRGGBBAA`; anything else is not guessed.
 fn srgb(css: &str) -> Option<String> {
-    let inner = css
-        .strip_prefix("rgba(")
-        .or_else(|| css.strip_prefix("rgb("))?
-        .strip_suffix(')')?;
-    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-    if parts.len() != 3 && parts.len() != 4 {
-        return None;
-    }
-    let channel = |p: &str| {
-        p.parse::<f64>()
-            .ok()
-            .map(|v| v.round().clamp(0.0, 255.0) as u8)
+    let (channels, alpha, full): (Vec<&str>, _, _) = match css.strip_prefix("color(srgb ") {
+        Some(inner) => {
+            let inner = inner.strip_suffix(')')?;
+            let (channels, alpha) = match inner.split_once('/') {
+                Some((channels, alpha)) => (channels, Some(alpha)),
+                None => (inner, None),
+            };
+            (channels.split_whitespace().collect(), alpha, 1.0)
+        }
+        None => {
+            let inner = css
+                .strip_prefix("rgba(")
+                .or_else(|| css.strip_prefix("rgb("))?
+                .strip_suffix(')')?;
+            let mut parts: Vec<&str> = inner.split(',').collect();
+            let alpha = if parts.len() == 4 { parts.pop() } else { None };
+            (parts, alpha, 255.0)
+        }
     };
-    let (r, g, b) = (channel(parts[0])?, channel(parts[1])?, channel(parts[2])?);
-    let a = match parts.get(3) {
-        Some(alpha) => (alpha.parse::<f64>().ok()?.clamp(0.0, 1.0) * 255.0).round() as u8,
+    let [r, g, b] = channels[..] else {
+        return None;
+    };
+    // The byte of a part that is whole at <full>.
+    let byte = |part: &str, full: f64| {
+        let value = part.trim().parse::<f64>().ok()?;
+        Some((value / full * 255.0).round().clamp(0.0, 255.0) as u8)
+    };
+    let a = match alpha {
+        Some(alpha) => byte(alpha, 1.0)?,
         None => 255,
     };
+    let (r, g, b) = (byte(r, full)?, byte(g, full)?, byte(b, full)?);
     Some(format!("#{r:02X}{g:02X}{b:02X}{a:02X}"))
 }
 

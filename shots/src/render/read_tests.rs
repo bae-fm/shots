@@ -349,7 +349,13 @@ fn a_child_the_tree_does_not_hold_is_an_error() {
 fn colours_are_srgb_with_alpha_or_absent() {
     assert_eq!(srgb("rgb(27, 27, 34)").as_deref(), Some("#1B1B22FF"));
     assert_eq!(srgb("rgba(255, 0, 128, 0.5)").as_deref(), Some("#FF008080"));
-    assert_eq!(srgb("color(srgb 1 0 0)"), None);
+    // Chrome computes a `color-mix` in sRGB to this form, channels 0 to 1.
+    assert_eq!(srgb("color(srgb 1 0 0)").as_deref(), Some("#FF0000FF"));
+    assert_eq!(
+        srgb("color(srgb 0.2 0 1 / 0.5)").as_deref(),
+        Some("#3300FF80")
+    );
+    assert_eq!(srgb("color(display-p3 1 0 0)"), None);
 }
 
 const BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:13px Roboto}</style></helmet>
@@ -1832,4 +1838,36 @@ fn gpui_capture_masks_a_password_on_the_board() {
     field.value = Some("test".to_owned());
     let elements = build(&[field], Platform::Gpui).unwrap();
     assert_eq!(elements[0].value.as_deref(), Some("••••"));
+}
+
+const COLOURS_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:600 13px Roboto}</style></helmet>
+<p style="color:color-mix(in srgb, #ff0000 50%, transparent)">Mixed</p>
+<p style="color:oklch(0.5 0.1 200)">Unread</p>
+</x-dc>"##;
+
+#[tokio::test]
+async fn a_text_keeps_its_font_whatever_form_its_colour_has() {
+    let root = fixture::tree(&[("fixture.colours", COLOURS_BOARD)]);
+    let elements = fixture::with_browser(root.path(), async |server, chrome| {
+        let page = chrome.new_page().await.unwrap();
+        let rendered = render(
+            &page,
+            "fixture.colours",
+            &server.board_url("fixture.colours"),
+            Frame { w: 300, h: 100 },
+        )
+        .await
+        .unwrap();
+        elements(&page, rendered.frame, None, Platform::Mac).await
+    })
+    .await
+    .unwrap();
+    for (words, colour) in [("Mixed", Some("#FF000080")), ("Unread", None)] {
+        let style = find(&elements, Role::Text, words).text.as_ref();
+        assert_eq!(
+            style.map(|s| (s.size, s.weight, s.color.as_deref())),
+            Some((Some(13.0), Some(600), colour)),
+            "{words}"
+        );
+    }
 }
