@@ -199,7 +199,6 @@ async fn a_shared_row_gets_the_android_class_on_the_android_lane_only() {
 /// tree gives, so the page fetches the font once it carries the class.
 const ANDROID_FONT_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
-<style>html,button,input,select,textarea{font-family:Roboto}</style>
 <style>@font-face{font-family:Late;src:url(/late.woff2)}
 body{margin:0;font:13px Roboto}.demo-preview-android .row-cell{font-family:Late}
 .row{display:flex}.row-cell{width:300px}</style></head>
@@ -247,7 +246,6 @@ async fn an_android_row_whose_class_names_a_font_to_fetch_is_drawn() {
 /// the second draws a part of the same class inside its own cell.
 const KEYBOARD_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
-<style>html,button,input,select,textarea{font-family:Roboto}</style>
 <style>body{margin:0;font:13px Roboto}.row{display:flex;height:300px}
 .row-cell{width:400px;position:relative}
 .kb{position:absolute;left:10px;top:200px;width:380px;height:80px;background:#ccc}</style></head>
@@ -449,7 +447,6 @@ async fn a_row_draws_the_same_picture_below_a_row_of_a_fractional_height() {
 /// third neither.
 const WINDOW_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
-<style>html,button,input,select,textarea{font-family:Roboto}</style>
 <style>body{margin:0;font:13px Roboto}.row{display:flex;height:100px}
 .row-cell{width:200px;position:relative}
 .demo-window{width:100px;height:60px;border-radius:12px;corner-shape:round}
@@ -575,7 +572,6 @@ async fn an_ios_row_is_the_box_its_cell_holds_and_a_mac_row_is_the_cell() {
 /// narrow row is.
 const ELLIPSIZED_PREVIEW: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
-<style>html,button,input,select,textarea{font-family:Roboto}</style>
 <style>body{margin:0;font:13px Roboto}.row{display:flex}
 .row-cell{width:900px;padding-top:10px}
 .name{width:120px;height:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}</style></head>
