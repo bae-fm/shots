@@ -11,24 +11,15 @@ use std::path::Path;
 /// an action is too long for.
 const TEMPORARY_ROOT: &str = "/tmp";
 
-/// The fontconfig file: the folder <fonts> alone, so Chrome finds no font of
-/// the machine, and no hinting. Linux rounds each hinted glyph to whole pixels, which moves
-/// the lines of a text, where macOS, which draws the apps' pictures of the
-/// boards that stay there, does not hint.
+/// The fontconfig file (fonts.conf, which the tests' script fills too,
+/// bazel/chrome_test.bzl): the folder <fonts> alone, so Chrome finds no font of
+/// the machine, and no hinting. Linux rounds each hinted glyph to whole pixels,
+/// which moves the lines of a text, where macOS, which draws the apps' pictures
+/// of the boards that stay there, does not hint.
 fn fontconfig(fonts: &Path, cache: &Path) -> String {
-    let edits = r#"<edit name="hinting" mode="assign"><bool>false</bool></edit><edit name="hintstyle" mode="assign"><const>hintnone</const></edit>"#;
-    format!(
-        r#"<?xml version="1.0"?>
-<fontconfig>
-  <dir>{}</dir>
-  <cachedir>{}</cachedir>
-  <match target="pattern">{edits}</match>
-  <match target="font">{edits}</match>
-</fontconfig>
-"#,
-        fonts.display(),
-        cache.display()
-    )
+    include_str!("fonts.conf")
+        .replace("@FONTS@", &fonts.display().to_string())
+        .replace("@CACHE@", &cache.display().to_string())
 }
 
 /// The given Chrome with its environment. Its temporary folder is deleted when
@@ -42,20 +33,10 @@ impl Given {
     /// The Chrome at <executable>, which loads the libraries in <libraries>
     /// and finds one font beside those of its pages, the file <font>.
     pub(crate) fn new(executable: &Path, libraries: &Path, font: &Path) -> Result<Self, String> {
-        Self::in_folder(Path::new(TEMPORARY_ROOT), executable, libraries, font)
-    }
-
-    /// `new` with its temporary folder made in <root>.
-    fn in_folder(
-        root: &Path,
-        executable: &Path,
-        libraries: &Path,
-        font: &Path,
-    ) -> Result<Self, String> {
         let temporary = tempfile::Builder::new()
             .prefix("shots-")
-            .tempdir_in(root)
-            .map_err(|e| format!("cannot make a folder in {}: {e}", root.display()))?;
+            .tempdir_in(TEMPORARY_ROOT)
+            .map_err(|e| format!("cannot make a folder in {TEMPORARY_ROOT}: {e}"))?;
         let folder = temporary.path();
         // A folder of its own, so that fontconfig finds this font alone.
         let font_folder = folder.join("fonts");
@@ -98,30 +79,6 @@ impl Given {
     pub(super) fn start(&self) -> Start {
         self.start.clone()
     }
-}
-
-/// The Chrome that the test's target has as data (bazel/chrome_test.bzl), for
-/// every browser the tests start; none where the target gives none, as on a
-/// Mac, where they download the pinned build. Its folder is in the one that the
-/// target's script deletes, since a `static` never drops.
-#[cfg(test)]
-pub(super) fn of_the_test() -> Option<&'static Given> {
-    static GIVEN: std::sync::LazyLock<Option<Given>> = std::sync::LazyLock::new(|| {
-        let executable = std::env::var_os("SHOTS_TEST_CHROME")?;
-        let value = |name: &str| {
-            std::path::PathBuf::from(std::env::var_os(name).expect("the test's script sets it"))
-        };
-        Some(
-            Given::in_folder(
-                &value("SHOTS_TEST_TEMPORARY"),
-                Path::new(&executable),
-                &value("SHOTS_TEST_CHROME_LIBRARIES"),
-                &value("SHOTS_TEST_LAST_RESORT_FONT"),
-            )
-            .expect("the test's Chrome is set up"),
-        )
-    });
-    GIVEN.as_ref()
 }
 
 #[cfg(test)]

@@ -19,16 +19,28 @@ _to_linux = transition(
     outputs = ["//command_line_option:platforms"],
 )
 
-# Chrome's helpers can outlive the test's process by a moment, so they end
-# before their folder is deleted. Its path is short, as Chrome's socket needs
-# (shots/src/render/chrome/given.rs).
+# The tests' fixture links into their cache, as the unpacked pinned archive, the
+# folder two above the file SHOTS_TEST_CHROME names (shots/src/render/fixture.rs).
+# The script makes that folder, with a launcher of the given Chrome with its
+# libraries and its one font, so that the tests start that Chrome.
+#
+# Chrome puts a socket in the temporary folder, whose path Linux limits to 107
+# bytes, so the folder is under /tmp. Chrome's helpers can outlive the test's
+# process by a moment, so they end before the folder is deleted.
 _SCRIPT = """#!/bin/bash
-temporary=$(mktemp -d /tmp/shots-XXXXXX) || exit 1
-trap 'pkill -KILL -f -- "$temporary"; rm -rf "$temporary"' EXIT
-export HOME="$temporary" BUILDS_ROOT="$temporary" SHOTS_TEST_TEMPORARY="$temporary"
-export SHOTS_TEST_CHROME="$PWD"/{chrome}
-export SHOTS_TEST_CHROME_LIBRARIES="$PWD"/{libraries}
-export SHOTS_TEST_LAST_RESORT_FONT="$PWD"/{font}
+set -euo pipefail
+temporary=$(mktemp -d /tmp/shots-XXXXXX)
+trap 'pkill -KILL -f -- "$temporary" || true; rm -rf "$temporary"' EXIT
+export HOME="$temporary" TMPDIR="$temporary" BUILDS_ROOT="$temporary"
+archive="$temporary/archive/chrome-linux64"
+mkdir -p "$archive" "$temporary/fonts"
+cp {font} "$temporary/fonts/last-resort.ttf"
+sed -e "s|@FONTS@|$temporary/fonts|" -e "s|@CACHE@|$temporary/fontconfig|" \\
+    {fontconfig} > "$temporary/fonts.conf"
+printf '#!/bin/bash\\nLD_LIBRARY_PATH=%q FONTCONFIG_FILE=%q exec %q "$@"\\n' \\
+    "$PWD"/{libraries} "$temporary/fonts.conf" "$PWD"/{chrome} > "$archive/chrome"
+chmod +x "$archive/chrome"
+export SHOTS_TEST_CHROME="$archive/ABOUT"
 export RUST_TEST_THREADS={threads}
 {runner} {binary} {package} -- "$@"
 """
@@ -42,13 +54,14 @@ def _chrome_test_impl(ctx):
         chrome = shell.quote(ctx.file._chrome.short_path),
         libraries = shell.quote("../" + libraries.workspace_name + "/usr/lib/x86_64-linux-gnu"),
         font = shell.quote(ctx.file._last_resort_font.short_path),
+        fontconfig = shell.quote(ctx.file._fontconfig.short_path),
         threads = _CORES,
         runner = shell.quote("./" + runner.files_to_run.executable.short_path),
         binary = shell.quote(binary.files_to_run.executable.short_path),
         package = shell.quote(ctx.label.package),
     ), is_executable = True)
     runfiles = ctx.runfiles(
-        files = [ctx.file._last_resort_font],
+        files = [ctx.file._fontconfig, ctx.file._last_resort_font],
         transitive_files = depset(transitive = [
             ctx.attr._chrome_files[DefaultInfo].files,
             ctx.attr._libraries[DefaultInfo].files,
@@ -69,6 +82,7 @@ _chrome_test = rule(
         "_chrome_files": attr.label(default = Label("@chrome_linux_x86_64//:files")),
         "_libraries": attr.label(default = Label("@chrome_libraries_linux_x86_64//:libraries")),
         "_last_resort_font": attr.label(default = Label("@last_resort_font//file"), allow_single_file = True),
+        "_fontconfig": attr.label(default = Label("//shots:src/render/chrome/fonts.conf"), allow_single_file = True),
     },
 )
 

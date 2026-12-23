@@ -81,7 +81,8 @@ pub(crate) fn cache() -> PathBuf {
         .join("builds-shots");
     // The test's data (bazel/build_gen_config.py): a file of the unpacked
     // archive of MODULE.bazel's chrome_mac_arm64, by its path in the
-    // runfiles.
+    // runfiles. On Linux the test's script names a file in a folder it makes
+    // with a launcher of the given Chrome (bazel/chrome_test.bzl).
     let about = PathBuf::from(std::env::var_os("TEST_SRCDIR").expect("Bazel sets TEST_SRCDIR"))
         .join(std::env::var_os("SHOTS_TEST_CHROME").expect("the test target names its Chrome"));
     let archive = about

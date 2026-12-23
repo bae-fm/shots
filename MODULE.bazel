@@ -77,14 +77,17 @@ filegroup(
 
 # The same Chrome for the Mac, which shots' tests take as data, so that no test
 # downloads it (shots/src/render/fixture.rs). The tests fail when this version
-# differs from PINNED.
+# differs from PINNED. A test built for Linux takes none of its files.
 http_archive(
     name = "chrome_mac_arm64",
     build_file_content = """exports_files(["chrome-mac-arm64/ABOUT"], visibility = ["//visibility:public"])
 
 filegroup(
     name = "files",
-    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+    srcs = select({
+        "@platforms//os:macos": glob(["**"], exclude = ["BUILD.bazel"]),
+        "//conditions:default": [],
+    }),
     visibility = ["//visibility:public"],
 )
 """,

@@ -62,6 +62,7 @@ rust_library(
         "canvas/web-fonts/roboto/vietnamese.woff2",
         "harness/swift/ShotPart.swift",
         "harness/swift/ShotSelection.swift",
+        "src/render/chrome/fonts.conf",
         "src/render/control_labels.js",
     ],
     rustc_env = {"CARGO_PKG_NAME": "shots"},
@@ -135,6 +136,7 @@ rust_binary(
         "canvas/web-fonts/roboto/vietnamese.woff2",
         "harness/swift/ShotPart.swift",
         "harness/swift/ShotSelection.swift",
+        "src/render/chrome/fonts.conf",
         "src/render/control_labels.js",
     ],
     rustc_env = {"CARGO_PKG_NAME": "shots"},
@@ -209,6 +211,7 @@ rust_binary(
         "canvas/web-fonts/roboto/vietnamese.woff2",
         "harness/swift/ShotPart.swift",
         "harness/swift/ShotSelection.swift",
+        "src/render/chrome/fonts.conf",
         "src/render/control_labels.js",
     ],
     rustc_env = {"CARGO_PKG_NAME": "shots"},
@@ -283,6 +286,7 @@ rust_binary(
         "canvas/web-fonts/roboto/vietnamese.woff2",
         "harness/swift/ShotPart.swift",
         "harness/swift/ShotSelection.swift",
+        "src/render/chrome/fonts.conf",
         "src/render/control_labels.js",
     ],
     rustc_env = {"CARGO_PKG_NAME": "shots"},
@@ -357,6 +361,7 @@ rust_binary(
         "canvas/web-fonts/roboto/vietnamese.woff2",
         "harness/swift/ShotPart.swift",
         "harness/swift/ShotSelection.swift",
+        "src/render/chrome/fonts.conf",
         "src/render/control_labels.js",
     ],
     rustc_env = {"CARGO_PKG_NAME": "shots"},
@@ -540,7 +545,11 @@ filegroup(
     ] + glob(["harness-tests/mac/*.swift"]),
 )
 
-exports_files(["harness-tests/mac/test.sh"])
+exports_files([
+    "harness-tests/mac/test.sh",
+    # The tests' script fills it (//bazel:chrome_test.bzl).
+    "src/render/chrome/fonts.conf",
+])
 
 filegroup(
     name = "mac_display",

@@ -79,7 +79,11 @@ filegroup(
     ] + glob(["harness-tests/mac/*.swift"]),
 )
 
-exports_files(["harness-tests/mac/test.sh"])
+exports_files([
+    "harness-tests/mac/test.sh",
+    # The tests' script fills it (//bazel:chrome_test.bzl).
+    "src/render/chrome/fonts.conf",
+])
 
 filegroup(
     name = "mac_display",
