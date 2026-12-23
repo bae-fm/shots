@@ -9,7 +9,7 @@ use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, PictureSide, Side, cover, geometry};
 use crate::backend::Glass;
 use drawing::element_list::{Bounds, Cover};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UnreadGlass {
@@ -211,6 +211,9 @@ struct Bare {
     rect: Rect,
     /// Whether each pixel of `rect` is bare, row by row.
     pixels: Vec<bool>,
+    /// The pixels outside the face's edge that show no more than the line that
+    /// the glass darkens the page with ([`edge_line`]).
+    edge_line: HashSet<(i64, i64)>,
 }
 
 impl Bare {
@@ -247,14 +250,59 @@ impl Bare {
                     || (distance <= 1.0 && !is_foreground(rim.edge, colour))
             })
             .collect();
-        Self { rect, pixels }
+        Self {
+            rect,
+            pixels,
+            edge_line: edge_line(side, rect, point),
+        }
     }
 
     fn holds(&self, (x, y): (i64, i64)) -> bool {
-        self.rect.holds(x, y)
-            && self.pixels
-                [((y - self.rect.top) * self.rect.width() + (x - self.rect.left)) as usize]
+        if self.rect.holds(x, y) {
+            let at = (y - self.rect.top) * self.rect.width() + (x - self.rect.left);
+            self.pixels[at as usize]
+        } else {
+            self.edge_line.contains(&(x, y))
+        }
     }
+}
+
+/// The pixels within one point (<point> pixels) outside the edges of the face
+/// <rect> that are no lighter than the page one point farther out. iOS's glass
+/// darkens the page in a line there, which a board's glass does not draw. A
+/// lighter pixel is something that the page or the app draws.
+fn edge_line(side: &Inked, rect: Rect, point: i64) -> HashSet<(i64, i64)> {
+    let beside = (rect.top..rect.bottom).flat_map(|y| {
+        (1..=point).flat_map(move |out| {
+            [
+                ((rect.left - out, y), (-point, 0)),
+                ((rect.right - 1 + out, y), (point, 0)),
+            ]
+        })
+    });
+    let above_and_below = (rect.left..rect.right).flat_map(|x| {
+        (1..=point).flat_map(move |out| {
+            [
+                ((x, rect.top - out), (0, -point)),
+                ((x, rect.bottom - 1 + out), (0, point)),
+            ]
+        })
+    });
+    beside
+        .chain(above_and_below)
+        .filter(|&((x, y), (dx, dy))| {
+            let pixels = (side.shown_pixel(x, y), side.shown_pixel(x + dx, y + dy));
+            let (Some(colour), Some(page)) = pixels else {
+                return false;
+            };
+            colour
+                .iter()
+                .zip(page)
+                .all(|(colour, page)| *colour <= page)
+                || rgb_delta(colour, page) <= DELTA_E_TOLERANCE
+        })
+        .map(|(pixel, _)| pixel)
+        .collect()
 }
 
 /// The colour of the glass at each pixel of a face <columns> pixels wide,

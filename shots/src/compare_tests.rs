@@ -1624,6 +1624,30 @@ fn ios_menu_glass_keeps_a_fill_in_the_colour_of_what_is_behind() {
     }
 }
 
+/// ios.playlists.track-menu: a row of the page goes under the menu's left edge,
+/// where iOS's glass draws a dark line two pixels wide.
+#[test]
+fn ios_menu_glass_draws_a_dark_line_and_no_light_one_outside_its_edge() {
+    use ink::tests::at;
+    let row = [
+        (at(8.0, 104.0, 72.0, 24.0), [86, 52, 74]),
+        (at(0.0, 104.0, 8.0, 24.0), [88, 29, 58]),
+    ];
+    let with_line = |outer, inner| {
+        let column = |pixel: f64, colour| (at(pixel / 3.0, 104.0, 1.0 / 3.0, 24.0), colour);
+        [&row[..], &[column(22.0, outer), column(23.0, inner)]].concat()
+    };
+    let dark = menu_with_rows_warnings(0.0, &row, &with_line([59, 17, 37], [32, 7, 17]));
+    assert!(dark.is_empty(), "{dark:?}");
+    let light = menu_with_rows_warnings(0.0, &row, &with_line([150, 80, 110], [150, 80, 110]));
+    assert!(
+        light
+            .iter()
+            .any(|warning| matches!(warning, Warning::Region(_))),
+        "{light:?}"
+    );
+}
+
 #[test]
 fn ios_menu_glass_with_another_tint_warns() {
     let found = menu_warnings(
