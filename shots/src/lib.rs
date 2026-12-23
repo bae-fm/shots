@@ -459,12 +459,10 @@ fn commit(git: &boards::Git, root: &Path) -> Result<String, String> {
     Ok(text.trim().to_string())
 }
 
-/// The repo the program runs in: git's top of the working directory.
-fn repository_root(git: &boards::Git) -> Result<PathBuf, String> {
-    let here =
-        std::env::current_dir().map_err(|e| format!("cannot read the working directory: {e}"))?;
+/// The repo the program runs in: git's top of <here>, its working directory.
+fn repository_root(git: &boards::Git, here: &Path) -> Result<PathBuf, String> {
     let top = boards::git_text(
-        git.at(&here).args(["rev-parse", "--show-toplevel"]),
+        git.at(here).args(["rev-parse", "--show-toplevel"]),
         "find the repo builds shots runs in",
     )
     .map_err(|e| e.to_string())?;
@@ -532,8 +530,8 @@ fn write_report(
     Ok(outcome.passed())
 }
 
-fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, String> {
-    let root = repository_root(git)?;
+fn run(checker: &Checker, git: &boards::Git, here: &Path, action: Action) -> Result<bool, String> {
+    let root = repository_root(git, here)?;
     let settings = load_settings(&root)?;
     let read_declared = || declared::read(&root, &settings.declared).map_err(|e| e.to_string());
     match action {
@@ -562,6 +560,8 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                 }
             };
             let declared = read_declared()?;
+            let added: BTreeSet<String> = added.into_iter().collect();
+            capture::check_added(&declared, &added).map_err(|e| e.to_string())?;
             let shots = into.unwrap_or_else(|| root.join("shots"));
             let taken = capture(
                 &root,
@@ -590,7 +590,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
-                added: &added.into_iter().collect(),
+                added: &added,
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(
@@ -753,7 +753,9 @@ fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String])
                 true
             })
         }
-        action => run(checker, git, action),
+        action => std::env::current_dir()
+            .map_err(|e| format!("cannot read the working directory: {e}"))
+            .and_then(|here| run(checker, git, &here, action)),
     };
     outcome.unwrap_or_else(|message| {
         drawing::log::note(message);
@@ -792,6 +794,41 @@ mod tests {
             .err()
             .expect("clap refuses the two flags together");
         assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn a_run_refuses_an_added_scene_that_no_shot_declares() {
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::write(repo.path().join(".shots"), "shots-declared mac Shots\n").unwrap();
+        std::fs::create_dir(repo.path().join("Shots")).unwrap();
+        std::fs::write(
+            repo.path().join("Shots/Shots.swift"),
+            r#"welcomeWindow("mac.welcome.a")"#,
+        )
+        .unwrap();
+        let git = boards::Git::find().unwrap();
+        let initialized = git.at(repo.path()).arg("init").output().unwrap();
+        assert!(initialized.status.success(), "{initialized:?}");
+        let versions = CheckerVersions {
+            boards: String::new(),
+            mac: String::new(),
+            ios: String::new(),
+            android: String::new(),
+            gpui: String::new(),
+            web: String::new(),
+            comparison: String::new(),
+        };
+        let folders = drawing::render::fixture::folders();
+        let checker = Checker {
+            versions: &versions,
+            folders: &folders,
+        };
+        let cli = parse(&["run", "--added", "mac.welcome.a", "--added", "mac.welcom.b"]).unwrap();
+        let error = run(&checker, &git, repo.path(), cli.action).unwrap_err();
+        assert_eq!(
+            error,
+            "the added scene 'mac.welcom.b' names no declared shot"
+        );
     }
 
     /// A merge base whose capture fails to build writes no shot, and its run

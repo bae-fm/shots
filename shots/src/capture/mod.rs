@@ -15,6 +15,7 @@ pub(crate) mod web;
 use crate::declared::Declared;
 use crate::shots::Shot;
 use drawing::names::{App, Apps, EXTENSIONS, FAILED, Name, Prefix};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +26,8 @@ pub(crate) enum CaptureError {
     Directory(PathBuf, std::io::Error),
     #[error("the prefix '{0}' selects no declared shot")]
     UnknownPrefix(String),
+    #[error("the added scene '{0}' names no declared shot")]
+    UnknownAdded(String),
     #[error("no declared {0} shot is selected")]
     NothingSelected(String),
     #[error(transparent)]
@@ -73,6 +76,22 @@ pub(crate) fn selected(
         ));
     }
     Ok(selected)
+}
+
+/// Refuses a name of <added>, the scenes the run's caller says the branch adds,
+/// that no shot declares. Such a name marks no pair as added, so the scene the
+/// caller meant would fail nothing.
+pub(crate) fn check_added(
+    declared: &[Declared],
+    added: &BTreeSet<String>,
+) -> Result<(), CaptureError> {
+    match added
+        .iter()
+        .find(|added| !declared.iter().any(|d| d.name.to_string() == **added))
+    {
+        Some(unknown) => Err(CaptureError::UnknownAdded(unknown.clone())),
+        None => Ok(()),
+    }
 }
 
 /// Why a shot is left out of a run given no `--windows`.
