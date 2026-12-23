@@ -49,6 +49,12 @@ use drawing::{log, render};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// The pixels per point of <platform>'s shots, the scale at which a take
+/// draws the platform's component boards.
+pub fn shot_scale(platform: Platform) -> f64 {
+    backend::of(platform).shot_scale()
+}
+
 /// The two versions of the checker that make a platform's runs. The capture
 /// version is a hash of the files that draw a board and take that platform's
 /// shots: a run's findings.json names it, so that a run compared again

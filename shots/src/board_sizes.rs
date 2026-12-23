@@ -2,6 +2,7 @@
 //! so the harness can draw each scene at its board's size.
 
 use crate::Checker;
+use crate::backend;
 use crate::lint;
 use crate::verify::{self, Boards};
 use drawing::design::{self, DesignSystem};
@@ -15,14 +16,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The size in points of the board of each scene in `names`: a screen's is
-/// its frame on the canvas, and a component's is its preview cell, drawn by
-/// the renderer that draws the boards for the comparison. A size does not
-/// depend on the scale, so the boards are drawn at 1. A screen with no frame
-/// on the canvas, or a component scene with no board, has no entry, which the
-/// comparison reports as a missing board. A component's preview comes from
-/// <boards>: the drawing program's folders, or a drawing of its own. No
-/// browser starts when `names` holds no component scene, or the drawing
-/// program drew them.
+/// its frame on the canvas, and a component's is its preview cell in the
+/// drawing the comparison uses, at the scale of its platform's shots. Chrome
+/// rounds boxes to device pixels, so the size of a cell can differ between
+/// scales. A screen with no frame on the canvas, or a component scene with no
+/// board, has no entry, which the comparison reports as a missing board. A
+/// component's preview comes from <boards>: the drawing program's folders, or
+/// a drawing of its own. No browser starts when `names` holds no component
+/// scene, or the drawing program drew them.
 pub(crate) fn measure(
     root: &Path,
     checker: &Checker,
@@ -88,7 +89,10 @@ fn components(
         design: &design,
         runtime: runtime.copy.text,
     };
-    let scales: Scales = components.iter().map(|n| (n.clone(), 1.0)).collect();
+    let scales: Scales = components
+        .iter()
+        .map(|n| (n.clone(), backend::of(n.platform()).shot_scale()))
+        .collect();
     let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
     let hashes = render::hashes(
         root,

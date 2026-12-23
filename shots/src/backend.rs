@@ -104,6 +104,9 @@ pub(crate) trait Backend {
     /// its shots and takes them inside the app's own tests, rather than a fixture file that declares each shot by its name and a
     /// `shots-stage` command that serves its page.
     fn holds_capture_code(&self) -> bool;
+    /// The pixels per point of the platform's shots, which its harness or
+    /// capture takes them at.
+    fn shot_scale(&self) -> f64;
     /// The shots of <app> that one harness file or fixture declares, read
     /// from its source with no build.
     fn declared_in(&self, file: &Path, app: &App) -> Result<Vec<Declared>, DeclaredError>;
@@ -148,6 +151,9 @@ struct Web;
 impl Backend for Mac {
     fn holds_capture_code(&self) -> bool {
         true
+    }
+    fn shot_scale(&self) -> f64 {
+        2.0
     }
     fn declaring_extension(&self) -> &'static str {
         "swift"
@@ -195,6 +201,9 @@ impl Backend for Mac {
 impl Backend for Ios {
     fn holds_capture_code(&self) -> bool {
         true
+    }
+    fn shot_scale(&self) -> f64 {
+        3.0
     }
     fn declaring_extension(&self) -> &'static str {
         "swift"
@@ -246,6 +255,9 @@ impl Backend for Android {
     fn holds_capture_code(&self) -> bool {
         true
     }
+    fn shot_scale(&self) -> f64 {
+        2.0
+    }
     fn declaring_extension(&self) -> &'static str {
         "kt"
     }
@@ -295,6 +307,9 @@ impl Backend for Gpui {
     fn holds_capture_code(&self) -> bool {
         true
     }
+    fn shot_scale(&self) -> f64 {
+        2.0
+    }
     fn declaring_extension(&self) -> &'static str {
         "rs"
     }
@@ -335,6 +350,9 @@ impl Backend for Gpui {
 impl Backend for Web {
     fn holds_capture_code(&self) -> bool {
         false
+    }
+    fn shot_scale(&self) -> f64 {
+        drawing::render::pages::SCALE
     }
     fn declaring_extension(&self) -> &'static str {
         "json"

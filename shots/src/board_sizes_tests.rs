@@ -6,6 +6,12 @@ use drawing::render::fixture::{copy_tree, folders};
 /// The one state of a preview with no named rows.
 const SCENE: &str = "mac.component.row.default";
 const PAGE: &str = "<html><head></head><body><p>a row</p></body></html>";
+/// A preview whose cell is 20.5 points high on a display of 2 pixels per
+/// point. A drawing at 1 pixel per point widens the half-point border to a
+/// whole point.
+const HAIRLINE_PAGE: &str = "<html><head></head><body><div id=\"root\"><div class=\"row\">\
+<span class=\"name\">default</span><div class=\"cell\">\
+<div style=\"height:20px\"></div><div style=\"border-top:0.5px solid white\"></div></div></div></div></body></html>";
 
 /// A copy of the repo's own design files, with a one-row preview of `MacRow`.
 fn repo() -> tempfile::TempDir {
@@ -100,7 +106,7 @@ fn write_drawing(out: &Path, settings: &Settings) {
 fn measured(
     root: &Path,
     scene: &str,
-    drawn: &[PathBuf],
+    boards: Boards,
     settings: &Settings,
 ) -> Result<BTreeMap<Name, Size>, String> {
     let folders = folders();
@@ -110,13 +116,7 @@ fn measured(
         folders: &folders,
     };
     let name = Name::parse(scene, &settings.apps).unwrap();
-    measure(
-        root,
-        &checker,
-        settings,
-        &[name],
-        crate::verify::Boards::Drawn(drawn),
-    )
+    measure(root, &checker, settings, &[name], boards)
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn a_component_scene_the_drawing_program_drew_is_measured_without_drawing() {
     write_drawing(drawn.path(), &settings);
     // The size is the drawn one, from the folder that holds it.
     let folders = [empty.path().to_path_buf(), drawn.path().to_path_buf()];
-    let sizes = measured(repo.path(), SCENE, &folders, &settings).unwrap();
+    let sizes = measured(repo.path(), SCENE, Boards::Drawn(&folders), &settings).unwrap();
     let entries = entries(&sizes);
     assert_eq!(entries, format!("{SCENE}@7x9"));
 }
@@ -141,8 +141,20 @@ fn a_component_scene_with_no_board_has_no_size() {
     let settings = Settings::default();
     let empty = tempfile::tempdir().unwrap();
     let folders = [empty.path().to_path_buf()];
-    let sizes = measured(repo.path(), "mac.component.row.gone", &folders, &settings).unwrap();
+    let gone = "mac.component.row.gone";
+    let sizes = measured(repo.path(), gone, Boards::Drawn(&folders), &settings).unwrap();
     assert!(sizes.is_empty(), "{sizes:?}");
+}
+
+#[test]
+fn a_component_scene_is_measured_at_the_scale_of_its_platforms_shots() {
+    let repo = repo();
+    write_preview(repo.path(), HAIRLINE_PAGE);
+    // Drawing a component needs the classes that mark its preview's rows.
+    let settings = Settings::parse("shots-preview .row .name .cell").unwrap();
+    let sizes = measured(repo.path(), SCENE, Boards::Draw, &settings).unwrap();
+    let name = Name::parse(SCENE, &settings.apps).unwrap();
+    assert_eq!(sizes[&name].height, 20.5);
 }
 
 #[test]
