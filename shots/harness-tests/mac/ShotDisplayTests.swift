@@ -509,7 +509,10 @@ struct ShotDisplayTests {
     @Test(MacTurn())
     func handingTheKeyFocusBackLeavesTheAppInactive() async throws {
         let earlier = try #require(
-            NSWorkspace.shared.frontmostApplication ?? ShotRenderer.finder
+            ShotRenderer.keyFocusReturnApp(
+                front: NSWorkspace.shared.frontmostApplication,
+                excluding: MacTurn.testHosts
+            )
         )
         NSApplication.shared.activate(ignoringOtherApps: true)
         try await Wait.until(
@@ -1975,7 +1978,7 @@ private final class LateWindowServer: MacWindowServer {
 /// The foreground that this Mac's test runs share: a scene's turn is a
 /// `MacTurn`.
 struct SharedForeground: ShotForeground {
-    let testHostBundleIdentifiers: Set<String> = []
+    let testHostBundleIdentifiers = MacTurn.testHosts
 
     func inTurn<Result>(
         _ body: @MainActor () async throws -> Result
@@ -1993,7 +1996,7 @@ private final class TurnCount {
 /// `SharedForeground`, counting its turns.
 private struct CountedForeground: ShotForeground {
     let turns: TurnCount
-    var testHostBundleIdentifiers: Set<String> = []
+    var testHostBundleIdentifiers = MacTurn.testHosts
 
     func inTurn<Result>(
         _ body: @MainActor () async throws -> Result

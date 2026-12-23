@@ -14,15 +14,24 @@ import Testing
 /// locking one file in the user's temporary folder, whose name is fixed
 /// between them.
 struct MacTurn: TestTrait, TestScoping {
+    /// macOS names no temporary folder for the user.
+    private struct NoTemporaryFolder: Error {}
+
     private static let lockName = "bae-foreground.lock"
+
+    /// The bundle identifiers of the apps that host the other runs' tests. A
+    /// host in front as a turn begins is left over from a turn that ended, so
+    /// it gets no key focus back.
+    static let testHosts: Set<String> = [
+        "fm.bae.desktop.xcode",
+        "fm.bae.desktop.uitests",
+        "fm.bae.bae",
+    ]
 
     /// Whether a test of this run holds the foreground now. The tests that
     /// take turns run one at a time (`ShotDisplayTests`).
     @MainActor
     private static var isHeld = false
-
-    @MainActor
-    private static var focusChanges: [NSObjectProtocol] = []
 
     func provideScope(
         for test: Test,
@@ -68,12 +77,11 @@ struct MacTurn: TestTrait, TestScoping {
     /// becomes key.
     @MainActor
     static func requireForKeyFocus() {
-        focusChanges = [
+        for change in [
             NSApplication.didBecomeActiveNotification,
             NSWindow.didBecomeKeyNotification,
-        ]
-        .map { change in
-            NotificationCenter.default.addObserver(
+        ] {
+            _ = NotificationCenter.default.addObserver(
                 forName: change,
                 object: nil,
                 queue: nil
@@ -106,7 +114,7 @@ struct MacTurn: TestTrait, TestScoping {
         guard file >= 0 else { throw lastError() }
         while flock(file, LOCK_EX) != 0 {
             let error = lastError()
-            guard error.code == .EINTR else {
+            guard error.code == Int(EINTR) else {
                 close(file)
                 throw error
             }
@@ -119,12 +127,12 @@ struct MacTurn: TestTrait, TestScoping {
     private static func userTemporaryFolder() throws -> URL {
         var path = [CChar](repeating: 0, count: Int(PATH_MAX))
         guard confstr(_CS_DARWIN_USER_TEMP_DIR, &path, path.count) > 0 else {
-            throw lastError()
+            throw NoTemporaryFolder()
         }
         return URL(filePath: String(cString: path), directoryHint: .isDirectory)
     }
 
-    private static func lastError() -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    private static func lastError() -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 }
