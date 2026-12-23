@@ -601,7 +601,7 @@ pub(crate) enum Warning {
     },
     /// The shot gives no weight for the text, and the board's glyphs, at
     /// weight <board>, carry <ratio> times the shot's ink, outside the band
-    /// of one weight ([`weight`]).
+    /// of one weight ([`backend::InkBand`]).
     InkWeight {
         entry: Entry,
         board: u32,
@@ -1131,11 +1131,7 @@ impl Warning {
             } => format!(
                 "{} draws {} in the shot than at weight {board} on the board: the board's glyphs carry {ratio:.2} times its ink",
                 quoted_words(entry),
-                if *ratio > weight::LIGHTER {
-                    "lighter"
-                } else {
-                    "heavier"
-                }
+                if *ratio > 1.0 { "lighter" } else { "heavier" }
             ),
             Self::LineBreaks {
                 entry,

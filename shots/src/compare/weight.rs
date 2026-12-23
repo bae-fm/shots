@@ -1,9 +1,8 @@
 //! Weight from ink: a text's weight measured from its glyphs, where the shot
-//! gives no weight (an iPhone shot gives no font for any text). Within a
-//! text's box, the board's glyphs carry 1.13 to 1.27 times the ink of the
-//! shot's at the same weight (the browser's font against the platform's), and
-//! about 1.62 times when the board sets semibold and the shot regular; the
-//! check warns when the ratio leaves the band of one weight.
+//! gives no weight (an iPhone shot gives no font for any text, and an Android
+//! shot no weight for a native view's text). The check warns when the ratio
+//! of the board's ink to the shot's, within a text's box, leaves the
+//! platform's band of one weight (`Allowances::one_weight_ink`).
 
 use super::Warning;
 use super::colour::Rgb;
@@ -11,18 +10,11 @@ use super::cover;
 use super::ink::{Inked, Unmeasured, inked};
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, Side};
+use crate::backend;
 use crate::names::Platform;
 use crate::shots::{Bounds, Role};
 use std::collections::HashMap;
 use std::fmt;
-
-/// The ratio of the board's ink to the shot's above which the shot draws the
-/// text lighter than the board's weight: above the 1.27 of the same weight,
-/// below the 1.62 of semibold against regular.
-pub(crate) const LIGHTER: f64 = 1.45;
-/// The ratio below which the shot draws the text heavier: below the 1.13 of
-/// the same weight, above the 0.84 that regular against semibold gives.
-pub(crate) const HEAVIER: f64 = 1.0;
 
 /// The share of an area's pixels that its most common colour must fill for
 /// the area to have one background: a text's glyphs and their antialiased
@@ -99,19 +91,21 @@ pub(crate) fn ink(side: &Inked, area: Bounds) -> Result<f64, Unweighed> {
 
 /// A warning for each matched text whose board gives a weight and whose shot
 /// gives none, where the ratio of the board's ink to the shot's in the text's
-/// box lies outside [`HEAVIER`] to [`LIGHTER`]. The ink measure leaves out the
-/// areas that either side hides ([`inked`]). A text whose two boxes differ in
-/// size by more than the edge tolerance holds other drawings on one side, or
-/// other words, and a text that something covers or cuts ([`cover::over`])
-/// holds pixels that are not its glyphs: neither is compared, and a note
-/// names each text not compared and why. <pairs> lie outside the shot's
-/// materials, whose colours come from what is behind them.
+/// box lies outside the platform's band (`Allowances::one_weight_ink`). The ink
+/// measure leaves out the areas that either side hides ([`inked`]). Three kinds
+/// of text are not compared, and a note names each one and why: a text of a
+/// platform with no band; a text whose two boxes differ in size by more than
+/// the edge tolerance, which holds other drawings on one side, or other words;
+/// and a text that something covers or cuts ([`cover::over`]), whose box holds
+/// pixels that are not its glyphs. <pairs> lie outside the shot's materials,
+/// whose colours come from what is behind them.
 pub(crate) fn warnings(
     platform: Platform,
     board: &Side,
     shot: &Side,
     pairs: &[(Entry, Entry)],
 ) -> Vec<Warning> {
+    let one_weight = backend::of(platform).allowances().one_weight_ink;
     let (board_ink, shot_ink) = inked(board, shot);
     let mut found = Vec::new();
     for (b, s) in pairs.iter().filter(|(b, _)| b.kind == Role::Text) {
@@ -135,6 +129,10 @@ pub(crate) fn warnings(
                 b.words
             ));
         };
+        let Some(band) = one_weight else {
+            skip(&"the shot gives no weight, and its platform has no band of one weight's ink");
+            continue;
+        };
         if let Some(over) = cover::over(platform, board, shot, b, s) {
             skip(&over);
             continue;
@@ -157,7 +155,7 @@ pub(crate) fn warnings(
                 continue;
             }
         };
-        if !(HEAVIER..=LIGHTER).contains(&ratio) {
+        if !(band.least..=band.most).contains(&ratio) {
             found.push(Warning::InkWeight {
                 entry: b.clone(),
                 board: weight,

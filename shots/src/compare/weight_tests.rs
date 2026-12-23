@@ -41,21 +41,32 @@ fn text(weight: Option<u32>) -> Element {
 }
 
 fn found(board_ink: f64, shot_ink: f64, shot_weight: Option<u32>) -> Vec<String> {
-    found_in(
+    found_on(Platform::Ios, board_ink, shot_ink, shot_weight)
+}
+
+fn found_on(
+    platform: Platform,
+    board_ink: f64,
+    shot_ink: f64,
+    shot_weight: Option<u32>,
+) -> Vec<String> {
+    found_with_unshot(
+        platform,
         (&drawn(board_ink), text(Some(600))),
-        (&drawn(shot_ink), text(shot_weight)),
+        (&drawn(shot_ink), text(shot_weight), &[]),
     )
 }
 
 /// The ink-weight sentences of a board text and a shot text, each with the
 /// picture that draws it.
 fn found_in(board: (&Picture, Element), shot: (&Picture, Element)) -> Vec<String> {
-    found_with_unshot(board, (shot.0, shot.1, &[]))
+    found_with_unshot(Platform::Ios, board, (shot.0, shot.1, &[]))
 }
 
 /// The ink-weight sentences as [`found_in`] gives them, where the shot's
 /// picture draws the areas <unshot> that the board's does not.
 fn found_with_unshot(
+    platform: Platform,
     (board_picture, board_text): (&Picture, Element),
     (shot_picture, shot_text, unshot): (&Picture, Element, &[Bounds]),
 ) -> Vec<String> {
@@ -65,7 +76,7 @@ fn found_with_unshot(
         entries(&shot_list)[0].clone(),
     )];
     warnings(
-        Platform::Ios,
+        platform,
         &Side {
             elements: &board_list,
             picture: board_picture,
@@ -126,6 +137,44 @@ fn a_shot_heavier_than_the_board_warns() {
             "“Could not reach the cloud.” draws heavier in the shot than at weight 600 on the board: the board's glyphs carry 0.83 times its ink"
         ]
     );
+}
+
+#[test]
+fn an_android_text_at_the_board_s_weight_does_not_warn() {
+    // The seek bar's clock, Roboto on both sides: "5:03" at 0.987 and "4:41"
+    // at 1.009.
+    assert_eq!(
+        found_on(Platform::Android, 987.0, 1000.0, None),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        found_on(Platform::Android, 1009.0, 1000.0, None),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_android_text_one_weight_heavier_than_the_board_warns() {
+    // Roboto's glyphs of "5:03": regular has 0.80 times the area of medium,
+    // and semibold 0.93 times the area of bold, its two closest weights.
+    assert_eq!(
+        found_on(Platform::Android, 800.0, 1000.0, None),
+        [
+            "“Could not reach the cloud.” draws heavier in the shot than at weight 600 on the board: the board's glyphs carry 0.80 times its ink"
+        ]
+    );
+    assert_eq!(found_on(Platform::Android, 931.0, 1000.0, None).len(), 1);
+}
+
+#[test]
+fn an_android_text_one_weight_lighter_than_the_board_warns() {
+    assert_eq!(
+        found_on(Platform::Android, 1000.0, 800.0, None),
+        [
+            "“Could not reach the cloud.” draws lighter in the shot than at weight 600 on the board: the board's glyphs carry 1.25 times its ink"
+        ]
+    );
+    assert_eq!(found_on(Platform::Android, 1000.0, 931.0, None).len(), 1);
 }
 
 #[test]
@@ -222,6 +271,7 @@ fn an_area_the_board_does_not_draw_counts_as_no_ink() {
     );
     assert!(
         found_with_unshot(
+            Platform::Ios,
             (&drawn(920.0), text(Some(600))),
             (&shot, text(None), &[bar])
         )

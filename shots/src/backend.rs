@@ -82,6 +82,15 @@ pub(crate) enum WindowFrame {
     CaptionButtons,
 }
 
+/// The ratios of the board's ink to the shot's at which the two draw a text at
+/// one weight. Each platform's band holds 1.0, so a ratio outside it above 1.0
+/// is a shot lighter than the board, and one below 1.0 a heavier shot.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InkBand {
+    pub(crate) least: f64,
+    pub(crate) most: f64,
+}
+
 /// What the comparison allows a platform's shots.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Allowances {
@@ -95,6 +104,11 @@ pub(crate) struct Allowances {
     /// moves a line's wrap point, so a text of several lines may have another
     /// number of lines. None when the shot's font is the board's.
     pub(crate) board_font_advance_points: Option<f64>,
+    /// The band in which the ink of a board's text and of its shot are of one
+    /// weight, for a text whose shot gives no weight. None on a platform whose
+    /// shots give their texts' weights: a text there whose shot gives none is
+    /// not compared from ink.
+    pub(crate) one_weight_ink: Option<InkBand>,
     /// Whether the system draws a confirmation dialog as a sheet with no
     /// Cancel button, which a tap outside the sheet replaces, so the shot
     /// lists none for the Cancel a board draws under it.
@@ -211,6 +225,7 @@ impl Backend for Mac {
         Allowances {
             glyph_advance_pixels: None,
             board_font_advance_points: None,
+            one_weight_ink: None,
             sheet_omits_cancel: false,
             spanning_title_box: true,
             picture_pixels: 1.0,
@@ -269,6 +284,15 @@ impl Backend for Ios {
             // The boards' text is measured in the browser's font and the
             // app's in SF: they differ by up to half a point for a glyph.
             board_font_advance_points: Some(0.5),
+            // The browser draws SF with more ink than iOS does, and the more
+            // so the smaller the text: at one weight 1.18 to 1.28 times at 12
+            // points, 1.15 to 1.26 at 17, 1.11 to 1.16 at 20 and 22 and 1.01
+            // at 34. A semibold board against a regular shot gives 1.62, and
+            // a regular board against a semibold shot 0.84.
+            one_weight_ink: Some(InkBand {
+                least: 1.0,
+                most: 1.45,
+            }),
             sheet_omits_cancel: true,
             glass: Some(Glass::Menu),
             text_joints: SWIFTUI_JOINTS,
@@ -317,6 +341,15 @@ impl Backend for Android {
             // a pixel.
             glyph_advance_pixels: Some(0.5),
             board_font_advance_points: None,
+            // Both sides draw Roboto: 2,573 texts of one weight, from 11 to
+            // 32 points, give 0.95 to 1.06. By the areas of Roboto's glyphs,
+            // the closest two weights that boards use, semibold and bold, give
+            // 0.92 to 0.93, or 1.07 to 1.09 with the bold on the board, and
+            // regular against medium 0.76 to 0.80, or 1.25 to 1.31.
+            one_weight_ink: Some(InkBand {
+                least: 0.94,
+                most: 1.07,
+            }),
             sheet_omits_cancel: false,
             spanning_title_box: false,
             picture_pixels: 1.0,
@@ -408,6 +441,7 @@ impl Backend for Web {
         Allowances {
             glyph_advance_pixels: None,
             board_font_advance_points: None,
+            one_weight_ink: None,
             sheet_omits_cancel: false,
             spanning_title_box: false,
             picture_pixels: 1.0,
