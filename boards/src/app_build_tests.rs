@@ -60,6 +60,14 @@ fn an_app_lookup_validates_only_its_declarations() {
 }
 
 #[test]
+fn a_shots_declared_line_with_a_second_folder_outside_the_repo_is_an_error() {
+    assert_eq!(
+        declared("shots-declared mac a ../b").unwrap_err().why,
+        "names a folder outside the repo"
+    );
+}
+
+#[test]
 fn a_shots_declared_line_that_the_shots_program_would_refuse_is_an_error() {
     for (line, why) in [
         ("shots-declared", "names no app"),
@@ -69,10 +77,6 @@ fn a_shots_declared_line_that_the_shots_program_would_refuse_is_an_error() {
         ),
         ("shots-declared mac", "names its app and nothing else"),
         ("shots-declared mac ../a", "names a folder outside the repo"),
-        (
-            "shots-declared mac a ../b",
-            "names a folder outside the repo",
-        ),
         ("shots-declared mac /a", "names a folder outside the repo"),
         (
             "shots-declared mac a\nshots-declared mac b",

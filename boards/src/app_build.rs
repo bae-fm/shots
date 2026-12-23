@@ -220,15 +220,7 @@ impl Harnesses {
                 }
                 continue;
             }
-            let mut folders = words
-                .map(|folder| {
-                    repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo"))
-                })
-                .collect::<Result<Vec<_>, _>>();
-            if folders.as_ref().is_ok_and(Vec::is_empty) {
-                folders = Err(bad("names its app and nothing else"));
-            }
-            harnesses.entries.push((app, folders));
+            harnesses.entries.push((app, line_paths(words, line)));
         }
         Ok(harnesses)
     }
@@ -274,6 +266,25 @@ fn line_app<'a>(
     };
     apps.get(word)
         .ok_or_else(|| bad("names no app (an app line or a platform's word gives one)"))
+}
+
+/// The paths that the rest of the `.shots` line <line> names, read from
+/// <words>: one or more, each inside the repo and without a trailing `/`.
+fn line_paths<'a>(
+    words: impl Iterator<Item = &'a str>,
+    line: &str,
+) -> Result<Vec<String>, LineError> {
+    let bad = |why| LineError {
+        line: line.to_string(),
+        why,
+    };
+    let paths: Vec<String> = words
+        .map(|path| repo_folder(path).ok_or_else(|| bad("names a folder outside the repo")))
+        .collect::<Result<_, _>>()?;
+    if paths.is_empty() {
+        return Err(bad("names its app and nothing else"));
+    }
+    Ok(paths)
 }
 
 /// <folder> without a trailing `/`; None when it is outside the repo.
@@ -325,12 +336,7 @@ fn paths_of(text: &str, apps: &Apps, keyword: &str) -> Result<Vec<(App, Vec<Stri
             why,
         };
         let app = line_app(&mut words, apps, line)?;
-        let paths: Vec<String> = words
-            .map(|path| repo_folder(path).ok_or_else(|| bad("names a folder outside the repo")))
-            .collect::<Result<_, _>>()?;
-        if paths.is_empty() {
-            return Err(bad("names its app and nothing else"));
-        }
+        let paths = line_paths(words, line)?;
         if found.iter().any(|(earlier, _)| *earlier == app) {
             return Err(bad("gives an app a second line of folders"));
         }
