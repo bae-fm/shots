@@ -1,15 +1,22 @@
 //! The design system's script, read by a JavaScript parser into units that a
-//! page can do without: each function and each variable set to a function, to
-//! data or to another name; each entry of a table; and each entry of an object
-//! that names a component. A page that never finds a unit draws alike
-//! without it.
+//! page can do without: each function; each variable set to a function, to
+//! data, to another name or to a call that only makes a value (shown.rs);
+//! each entry of a table; each entry of an object that names a component and
+//! is one of those; and each statement of the script's own code that sets one
+//! property of the namespace, or of a function or a literal of the script. A
+//! page that never finds a unit draws alike without it.
 //!
 //! `Script::reach` keeps the units a page can find, from the words the page
 //! writes down (words.rs):
 //!
 //! - the script's other code runs as the script loads, so it stays;
-//! - a function or a variable stays when code that stays uses its name;
-//! - an entry stays when the page or code that stays writes down its key;
+//! - a function or a variable stays when code that stays uses its name, and a
+//!   call that sets a variable or an entry that is left out does not run;
+//! - an entry or a property of the namespace stays when the page or code that
+//!   stays writes down its key;
+//! - a property of a function or a literal stays when its object does and the
+//!   page or code that stays writes down its key. A property that React or
+//!   JavaScript reads by itself is no unit;
 //! - an entry that only gives a component another name stays when the component
 //!   does, since the element list of a picture names the component that drew
 //!   each element (read.rs). Such an entry keeps no other unit.
@@ -18,8 +25,8 @@
 //! keys up in. Code that does anything else with the variable, such as pass it
 //! on or set a key, keeps each of its entries.
 //!
-//! Two things that code can do with an object would miss an entry that is left
-//! out:
+//! Two things that code can do with an object would miss an entry or a
+//! property that is left out:
 //!
 //! - Look up a key that it computes. `Kept::watched` prints the script so that
 //!   it records each such key and whether the object has it (part.rs), and a
@@ -33,6 +40,8 @@
 //! blank line, and no comments. Reading a printed script again and reaching
 //! from fewer words gives what reaching from them in the full script gives.
 
+mod shown;
+
 use super::words::{self, Words};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_sitter::Node;
@@ -45,6 +54,27 @@ const PROGRAM: UnitId = 0;
 /// The object of the page that records the keys a watched script computes.
 pub(crate) const RECORDER: &str = "__shotsPart";
 
+/// The properties that React or JavaScript reads of a function or an object
+/// with no code of the script that writes their names down.
+const READ_BY_ITSELF: [&str; 16] = [
+    "$$typeof",
+    "__proto__",
+    "childContextTypes",
+    "constructor",
+    "contextType",
+    "contextTypes",
+    "defaultProps",
+    "displayName",
+    "getDerivedStateFromError",
+    "getDerivedStateFromProps",
+    "propTypes",
+    "prototype",
+    "then",
+    "toJSON",
+    "toString",
+    "valueOf",
+];
+
 /// How code finds a unit.
 #[derive(Debug)]
 enum Found {
@@ -52,8 +82,11 @@ enum Found {
     Loading,
     /// By the name a function or a variable declares.
     Name(String),
-    /// By the key of an object's entry.
+    /// By the key of an object's entry, or of a property of the namespace.
     Key(String),
+    /// By the key of a property that a statement sets on what the variable
+    /// <object> names.
+    Property { object: String, key: String },
 }
 
 /// What a unit only gives another name: `MacRow` in `{ MacRow: MacRow }`, or
@@ -129,8 +162,12 @@ pub(crate) struct Script {
     program: Vec<Piece>,
     /// The units each name declares.
     declared: HashMap<String, Vec<UnitId>>,
-    /// The entries whose key has each word.
+    /// The entries and properties whose key has each word.
     keyed: HashMap<String, Vec<UnitId>>,
+    /// The properties that statements set on what each name is bound to.
+    set_on: HashMap<String, Vec<UnitId>>,
+    /// The keys that statements set as properties.
+    properties: BTreeSet<String>,
 }
 
 /// The header that the design system's format has on the script's first line.
@@ -155,13 +192,18 @@ impl Script {
         let tree = super::parse(&tree_sitter_javascript::LANGUAGE.into(), text)?;
         let mut reader = Reader {
             text,
+            namespace: &namespace,
+            shown: shown::of(tree.root_node(), text),
             units: Vec::new(),
             known: HashSet::new(),
+            loading: HashSet::new(),
+            properties: BTreeSet::new(),
         };
         reader.unit(Found::Loading, PROGRAM);
         let program = reader.pieces(tree.root_node(), PROGRAM);
         let mut declared: HashMap<String, Vec<UnitId>> = HashMap::new();
         let mut keyed: HashMap<String, Vec<UnitId>> = HashMap::new();
+        let mut set_on: HashMap<String, Vec<UnitId>> = HashMap::new();
         for (id, unit) in reader.units.iter().enumerate() {
             match &unit.found {
                 Found::Loading => {}
@@ -171,14 +213,25 @@ impl Script {
                         keyed.entry(word.to_string()).or_default().push(id);
                     }
                 }
+                Found::Property { object, key } => {
+                    set_on.entry(object.clone()).or_default().push(id);
+                    for word in words::of(key) {
+                        keyed.entry(word.to_string()).or_default().push(id);
+                    }
+                }
             }
         }
+        let Reader {
+            units, properties, ..
+        } = reader;
         Ok(Self {
             namespace,
-            units: reader.units,
+            units,
             program,
             declared,
             keyed,
+            set_on,
+            properties,
         })
     }
 
@@ -211,6 +264,7 @@ impl Script {
             for name in &unit.uses {
                 if kept.uses.insert(name) {
                     candidates.extend(self.declared.get(name).into_iter().flatten());
+                    candidates.extend(self.set_on.get(name).into_iter().flatten());
                 }
             }
             for name in &unit.holds {
@@ -218,6 +272,7 @@ impl Script {
                     for &table in self.declared.get(name).into_iter().flatten() {
                         candidates.extend(&self.units[table].children);
                     }
+                    candidates.extend(self.set_on.get(name).into_iter().flatten());
                 }
             }
             for word in &unit.words {
@@ -228,7 +283,7 @@ impl Script {
             for id in candidates {
                 if !kept.units[id] && kept.units[self.units[id].parent] && kept.finds(id) {
                     kept.units[id] = true;
-                    if let Found::Key(key) = &self.units[id].found {
+                    if let Found::Key(key) | Found::Property { key, .. } = &self.units[id].found {
                         kept.keys.insert(key);
                     }
                     pending.push(id);
@@ -337,6 +392,11 @@ impl<'a> Kept<'a> {
                 let parent = &self.script.units[unit.parent];
                 self.words.names(key) || (parent.table && self.held(&parent.found))
             }
+            Found::Property { object, key } => {
+                self.uses.contains(object.as_str())
+                    && (self.words.names(key)
+                        || (self.script.has_table(object) && self.holds(object)))
+            }
         }
     }
 
@@ -350,7 +410,18 @@ impl<'a> Kept<'a> {
         self.holds.contains(name)
     }
 
-    /// Whether an object that stays has an entry <key> that is left out.
+    /// Whether a statement of the script sets a property <key>.
+    pub(crate) fn sets_property(&self, key: &str) -> bool {
+        self.script.properties.contains(key)
+    }
+
+    /// The keys that statements of the script set as properties.
+    pub(crate) fn properties(&self) -> &BTreeSet<String> {
+        &self.script.properties
+    }
+
+    /// Whether an object that stays has an entry or a property <key> that is
+    /// left out.
     pub(crate) fn lacks(&self, key: &str) -> bool {
         words::of(key)
             .take(1)
@@ -359,7 +430,10 @@ impl<'a> Kept<'a> {
                 let unit = &self.script.units[id];
                 !self.stays(id)
                     && self.units[unit.parent]
-                    && matches!(&unit.found, Found::Key(known) if known == key)
+                    && matches!(
+                        &unit.found,
+                        Found::Key(known) | Found::Property { key: known, .. } if known == key
+                    )
             })
     }
 
@@ -497,8 +571,10 @@ fn is_data(node: Node) -> bool {
             | "identifier"
             | "shorthand_property_identifier" => true,
             "member_expression" => field(node, "object").is_some_and(is_data),
-            "object" | "array" | "unary_expression" | "parenthesized_expression" => {
-                parts(node).into_iter().all(is_data)
+            "object" | "array" | "parenthesized_expression" => parts(node).into_iter().all(is_data),
+            "unary_expression" => {
+                field(node, "operator").is_some_and(|sign| sign.kind() != "delete")
+                    && parts(node).into_iter().all(is_data)
             }
             "pair" => {
                 field(node, "key").is_some_and(|key| key.kind() != "computed_property_name")
@@ -536,11 +612,19 @@ pub(crate) fn is_component(name: &str) -> bool {
 
 struct Reader<'t> {
     text: &'t str,
+    /// The global that has the components.
+    namespace: &'t str,
+    shown: shown::Shown,
     units: Vec<Unit>,
     /// The ids of the nodes that find no entry that is left out: the
     /// `Object.keys` of a loop that copies entries, its lookups of the entry it
     /// copies, and the `Object.hasOwn` of a call whose key is recorded.
     known: HashSet<usize>,
+    /// The ids of the blocks that are the script's own code: the bodies of the
+    /// functions that it calls as it loads.
+    loading: HashSet<usize>,
+    /// The keys that statements set as properties.
+    properties: BTreeSet<String>,
 }
 
 impl<'t> Reader<'t> {
@@ -706,8 +790,69 @@ impl<'t> Reader<'t> {
         }
     }
 
+    /// Whether evaluating <node> only makes a value, or calls a function that
+    /// only makes one with arguments that are data.
+    fn makes(&self, node: Node) -> bool {
+        is_data(node) || self.shown.makes.contains(&node.id())
+    }
+
+    /// The body of the function that <statement> calls, as in
+    /// `(function () { ... })();`.
+    fn called_body(statement: Node<'t>) -> Option<Node<'t>> {
+        let call = parts(statement)
+            .into_iter()
+            .find(|part| part.kind() == "call_expression")?;
+        let function = field(call, "function")?;
+        let function = match function.kind() {
+            "parenthesized_expression" => parts(function).into_iter().next()?,
+            _ => function,
+        };
+        field(function, "body").filter(|_| is_function(function))
+    }
+
+    /// The unit that <statement> of the script's own code is, when it sets one
+    /// property of the namespace, or of a function or a literal of the script,
+    /// to data, a function or a name.
+    fn property(&mut self, statement: Node<'t>, unit: UnitId) -> Option<UnitId> {
+        let &[assignment] = parts(statement).as_slice() else {
+            return None;
+        };
+        if assignment.kind() != "assignment_expression" {
+            return None;
+        }
+        let target = field(assignment, "left").filter(|t| t.kind() == "member_expression")?;
+        let value = field(assignment, "right").filter(|value| is_data(*value))?;
+        let object = field(target, "object")?;
+        let key = self.slice(field(target, "property")?).to_string();
+        if READ_BY_ITSELF.contains(&key.as_str()) {
+            return None;
+        }
+        let of_namespace = object.kind() == "member_expression"
+            && field(object, "object").is_some_and(|o| self.slice(o) == "window")
+            && field(object, "property").is_some_and(|p| self.slice(p) == self.namespace);
+        let found = if of_namespace {
+            Found::Key(key.clone())
+        } else if self.shown.sets.contains(&assignment.id()) {
+            Found::Property {
+                object: self.slice(object).to_string(),
+                key: key.clone(),
+            }
+        } else {
+            return None;
+        };
+        let id = self.unit(found, unit);
+        // The element list of a picture names a component by a property of the
+        // namespace, as it does by an entry.
+        if of_namespace && is_component(&key) {
+            self.units[id].alias = self.alias(value);
+        }
+        self.properties.insert(key);
+        Some(id)
+    }
+
     /// The statements of <node> between <before> and <after>. Each function
-    /// among them, and each variable set to data or a name, is a unit.
+    /// among them, each variable that `declaration` makes one and each
+    /// statement that `property` makes one is a unit.
     fn statements(
         &mut self,
         node: Node<'t>,
@@ -715,6 +860,7 @@ impl<'t> Reader<'t> {
         before: &str,
         after: &'static str,
     ) -> Piece {
+        let own = node.kind() == "program" || self.loading.contains(&node.id());
         let items = parts(node)
             .into_iter()
             .map(|statement| match statement.kind() {
@@ -733,11 +879,20 @@ impl<'t> Reader<'t> {
                 kind => {
                     let copying = self.copy_loop(statement);
                     self.known.extend(copying.into_iter().flatten());
-                    let mut pieces = self.pieces(statement, unit);
+                    let mut property = None;
+                    if own && kind == "expression_statement" {
+                        self.loading
+                            .extend(Self::called_body(statement).map(|body| body.id()));
+                        property = self.property(statement, unit);
+                    }
+                    let mut pieces = self.pieces(statement, property.unwrap_or(unit));
                     if ENDED.contains(&kind) && !self.slice(statement).ends_with(';') {
                         push(&mut pieces, ";");
                     }
-                    Item { unit: None, pieces }
+                    Item {
+                        unit: property,
+                        pieces,
+                    }
                 }
             })
             .collect();
@@ -751,7 +906,7 @@ impl<'t> Reader<'t> {
     }
 
     /// The variables that <node> declares. With <units>, each that is set to a
-    /// function, to data or to a name is a unit.
+    /// function, to data, to a name or to a call that `makes` is a unit.
     fn declaration(&mut self, node: Node<'t>, unit: UnitId, units: bool) -> Piece {
         let keyword = children(node)[0];
         let items = parts(node)
@@ -761,7 +916,7 @@ impl<'t> Reader<'t> {
                 let value = field(declared, "value");
                 let named = (name.kind() == "identifier").then(|| self.slice(name).to_string());
                 let id = match (named, value) {
-                    (Some(name), Some(value)) if units && is_data(value) => {
+                    (Some(name), Some(value)) if units && self.makes(value) => {
                         Some(self.unit(Found::Name(name), unit))
                     }
                     _ => None,
@@ -794,8 +949,8 @@ impl<'t> Reader<'t> {
     }
 
     /// The object <node>. Each entry of a <table> is a unit, and so is an entry
-    /// of another object that has a component's name and is a function or a
-    /// name.
+    /// of another object that has a component's name and is a function, a name
+    /// or a call that `makes`.
     fn object(&mut self, node: Node<'t>, unit: UnitId, table: bool) -> Piece {
         let items = parts(node)
             .into_iter()
@@ -814,6 +969,7 @@ impl<'t> Reader<'t> {
                         is_function(value)
                             || matches!(value.kind(), "identifier" | "member_expression")
                                 && is_data(value)
+                            || self.shown.makes.contains(&value.id())
                     }
                     None => true,
                 };

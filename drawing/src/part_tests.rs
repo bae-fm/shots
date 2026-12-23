@@ -9,6 +9,7 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
   var SIZES = { small: 1 };
   function Sizes() { return React.createElement('p', null, JSON.stringify(SIZES)); }
   function Listing(props) { return React.createElement('p', null, Object.keys(props).join()); }
+  Card.over = true;
   window.Demo = Object.assign({}, { Row: Row, Card: Card, Sizes: Sizes, Listing: Listing });
 })();"#;
 
@@ -138,6 +139,23 @@ fn a_page_that_finds_no_entry_in_a_table_its_part_has_whole_passes() {
         recorded("absent", lookup(Some("SIZES"), "gear")),
     )
     .unwrap();
+}
+
+#[test]
+fn a_page_that_finds_no_property_by_a_computed_name_no_file_has_fails_with_the_name() {
+    check_that_the_page_fails_with("over", recorded("absent", lookup(None, "over")));
+}
+
+#[test]
+fn a_watched_part_records_the_keys_that_statements_set_as_properties() {
+    let design = system("tokens", STYLES, SCRIPT);
+    let texts = ["Demo.Row".to_string()];
+    let watched = Sources::of(&design).reached(&texts).watched();
+    let script = watched.bundle_js;
+    assert!(
+        script.contains(r#"properties: new Set(["over"]),"#),
+        "{script}"
+    );
 }
 
 #[test]

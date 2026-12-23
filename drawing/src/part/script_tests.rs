@@ -335,8 +335,174 @@ fn a_page_s_script_is_the_same_from_a_group_s_with_another_table() {
 }
 
 #[test]
+fn a_page_s_script_is_the_same_from_a_group_s_with_what_calls_and_statements_set() {
+    check_a_page_of_a_group(
+        KEEPING,
+        "Demo.Row Demo.Card Demo.SheetCode Demo.preview over",
+        "Demo.Row",
+    );
+}
+
+#[test]
 fn a_page_s_script_is_the_same_from_a_group_s_with_an_entry_the_page_does_not_name() {
     check_a_page_of_a_group(TABLES, "Demo.Icon gear", "Demo.Icon");
+}
+
+/// A row, and a card that only statements and calls name: a property set on
+/// it, an entry and a variable set to calls with it, and a property of the
+/// namespace.
+const KEEPING: &str = "(function () {
+  var h = React.createElement;
+  function Row(props) { return h('div', { over: props.type.over }); }
+  function Card() { return h('p', null, 'card'); }
+  function Sheet() { return h('p', null, 'sheet'); }
+  function Tile() { return h('p', null, 'tile'); }
+  function Pane() { return h('p', null, 'pane'); }
+  function Coded(Face) { return function () { return h(Face); }; }
+  Card.over = true;
+  var TileSpinner = Coded(Tile);
+  window.Demo = Object.assign({}, { Row: Row, Card: Card, SheetCode: Coded(Sheet), TileSpinner: TileSpinner });
+  window.Demo.preview = Pane;
+})();";
+
+fn check_that_an_edit_leaves_a_row_as_it_was(from: &str) {
+    let edited = KEEPING.replace(from, "'other'");
+    assert_ne!(edited, KEEPING);
+    assert_eq!(kept(&edited, "Demo.Row"), kept(KEEPING, "Demo.Row"));
+}
+
+#[test]
+fn an_edit_of_a_component_that_a_set_property_names_leaves_a_page_s_script() {
+    check_that_an_edit_leaves_a_row_as_it_was("'card'");
+}
+
+#[test]
+fn an_edit_of_a_component_that_an_entry_set_to_a_call_names_leaves_a_page_s_script() {
+    check_that_an_edit_leaves_a_row_as_it_was("'sheet'");
+}
+
+#[test]
+fn an_edit_of_a_component_that_a_variable_set_to_a_call_names_leaves_a_page_s_script() {
+    check_that_an_edit_leaves_a_row_as_it_was("'tile'");
+}
+
+#[test]
+fn an_edit_of_a_component_that_a_property_of_the_namespace_names_leaves_a_page_s_script() {
+    check_that_an_edit_leaves_a_row_as_it_was("'pane'");
+}
+
+#[test]
+fn a_property_stays_when_its_object_stays_and_the_page_writes_its_key() {
+    let row = kept(KEEPING, "Demo.Row");
+    let card = kept(KEEPING, "Demo.Card over");
+    assert!(card.contains("Card.over = true;"), "{card}");
+    assert!(!row.contains("Card.over"), "{row}");
+}
+
+#[test]
+fn an_entry_set_to_a_call_stays_when_the_page_writes_its_key() {
+    let code = kept(KEEPING, "Demo.SheetCode");
+    assert!(code.contains("SheetCode: Coded(Sheet)"), "{code}");
+    assert!(code.contains("'sheet'"), "{code}");
+}
+
+#[test]
+fn a_variable_set_to_a_call_stays_when_code_that_stays_uses_its_name() {
+    let spinner = kept(KEEPING, "Demo.TileSpinner");
+    assert!(
+        spinner.contains("var TileSpinner = Coded(Tile);"),
+        "{spinner}"
+    );
+}
+
+#[test]
+fn a_property_of_the_namespace_stays_when_the_page_writes_its_key() {
+    let preview = kept(KEEPING, "Demo.preview");
+    assert!(preview.contains("window.Demo.preview = Pane;"), "{preview}");
+}
+
+/// Checks that a variable set to a call of `Make`, whose body is <body>,
+/// stays in a page that reaches neither it nor what it names.
+fn check_that_the_call_stays(body: &str) {
+    let code = format!(
+        "(function () {{
+  var made = [];
+  function Card() {{ return 'card'; }}
+  function Make(x) {{ {body} }}
+  var CardMade = Make(Card);
+}})();"
+    );
+    let kept = kept(&code, "");
+    assert!(kept.contains("Make(Card)"), "{kept}");
+}
+
+#[test]
+fn a_call_of_a_function_that_sets_a_variable_outside_it_stays() {
+    check_that_the_call_stays("made = x; return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_sets_a_property_stays() {
+    check_that_the_call_stays("x.made = true; return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_calls_a_method_that_changes_its_object_stays() {
+    check_that_the_call_stays("made.push(x); return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_calls_a_function_of_the_browser_stays() {
+    check_that_the_call_stays("setTimeout(x); return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_calls_a_hook_stays() {
+    check_that_the_call_stays("React.useEffect(x); return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_calls_one_that_changes_something_stays() {
+    check_that_the_call_stays("function add() { made = x; } add(); return x;");
+}
+
+#[test]
+fn a_call_of_a_function_that_only_makes_a_value_is_left_out() {
+    let code = "(function () {
+  var h = React.createElement;
+  function Card() { return 'card'; }
+  function name(x) { var long = String(x).toUpperCase(); long = long.slice(1); return long; }
+  function Make(x) { return h(x, { name: name('card'), size: Math.max(1, 2) }); }
+  var CardMade = Make(Card);
+})();";
+    let kept = kept(code, "");
+    assert!(!kept.contains("card"), "{kept}");
+}
+
+#[test]
+fn a_property_that_react_reads_by_itself_stays_with_its_object() {
+    let code = KEEPING.replace("Card.over = true;", "Card.defaultProps = { over: 1 };");
+    let card = kept(&code, "Demo.Card");
+    assert!(card.contains("Card.defaultProps"), "{card}");
+}
+
+#[test]
+fn a_property_of_an_object_that_a_call_gives_stays() {
+    let code = "(function () {
+  function shared() { return window; }
+  var page = shared();
+  page.title = 'card';
+})();";
+    let kept = kept(code, "");
+    assert!(kept.contains("page.title = 'card';"), "{kept}");
+}
+
+#[test]
+fn a_page_s_part_lacks_a_property_that_is_left_out() {
+    let lacks = |page: &str, key: &str| script(KEEPING).reach(words::of(page)).lacks(key);
+    assert!(lacks("Demo.Card", "over"));
+    assert!(!lacks("Demo.Card over", "over"));
+    assert!(lacks("Demo.Row", "preview"));
 }
 
 #[test]

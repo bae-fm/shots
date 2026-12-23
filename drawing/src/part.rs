@@ -168,6 +168,8 @@ impl<'a> Reached<'a> {
   isComponent(name) {{
     return typeof name === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(name);
   }},
+  // The keys that statements of the script set as properties.
+  properties: new Set({properties}),
   // Whether <object> has <name>, with what it inherits. The recorder of the
   // components skips this question.
   has(object, name) {{
@@ -183,7 +185,7 @@ impl<'a> Reached<'a> {
   // null for another object.
   record(table, name, found) {{
     if (this.paused || typeof name !== 'string') return;
-    if (table === null && !this.isComponent(name)) return;
+    if (table === null && !this.isComponent(name) && !this.properties.has(name)) return;
     (found ? this.found : this.absent).set(`${{table}} ${{name}}`, {{ table, name }});
   }},
   asks(table, name) {{
@@ -220,7 +222,9 @@ impl<'a> Reached<'a> {
   }},
 }});
 "#,
-            code = kept.watched()
+            code = kept.watched(),
+            properties =
+                serde_json::to_string(kept.properties()).expect("a set of strings serializes"),
         );
         DesignSystem { bundle_js, ..part }
     }
@@ -282,10 +286,13 @@ fn check_part(kept: &Kept, names: &Names, classes: &[String], runtime: &str) -> 
     }
     let of_runtime = |class: &str| class.starts_with(RUNTIME_CLASS) && runtime.contains(class);
     // A part leaves out the entries of a table that its code does no more with
-    // than look keys up in, and the entries that name a component.
+    // than look keys up in, the entries that name a component and the
+    // properties that statements set.
     let may_be_left_out = |lookup: &&Lookup| {
         let table = lookup.table.as_ref();
-        is_component(&lookup.name) || table.is_some_and(|table| !kept.holds(table))
+        is_component(&lookup.name)
+            || kept.sets_property(&lookup.name)
+            || table.is_some_and(|table| !kept.holds(table))
     };
     // The whole design system may have an entry where the page found none, and
     // a page finds an entry that its own part lacks when another page of its
