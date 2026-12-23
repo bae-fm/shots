@@ -1,7 +1,8 @@
 use super::*;
 use crate::compare::ink::tests::painted;
 use crate::compare::normalize::{entries, tests::element};
-use crate::shots::{Cover, Element, Picture, TextStyle};
+use crate::shots::Picture;
+use drawing::element_list::{Cover, Element, TextStyle};
 
 /// A text 200 by 20 pt at (10, 10) whose glyphs are a bar <ink> pt² in area,
 /// in a 220 by 40 pt picture at 3 pixels a point.

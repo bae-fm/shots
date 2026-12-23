@@ -1,7 +1,8 @@
 use super::*;
 use crate::compare::ink::tests::{WHITE, at, painted};
 use crate::compare::normalize::tests::element;
-use crate::shots::{Element, Picture};
+use crate::shots::Picture;
+use drawing::element_list::Element;
 
 /// The accent pink that bae's fields draw their caret, focus outline and
 /// focused label in.

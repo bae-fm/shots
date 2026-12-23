@@ -8,17 +8,18 @@ use crate::capture::Failed;
 use crate::compare::{self, Finding, Side, SinceBase, Slots, Warning};
 use crate::component_files::{self, Listing};
 use crate::declared::Declared;
-use crate::design::{self, DesignSystem};
-use crate::failing::{Failing, WarningKind};
 use crate::findings_file::{Seen, What};
 use crate::lint::{self, Problem};
 use crate::lists::{self, Lists};
-use crate::names::{App, Name, Previews};
-use crate::render::serve::Tree;
-use crate::render::{self, runtime};
 use crate::report;
-use crate::settings::Settings;
-use crate::shots::{ElementList, Picture, Shot};
+use crate::shots::{Picture, Shot};
+use drawing::design::{self, DesignSystem};
+use drawing::element_list::ElementList;
+use drawing::failing::{Failing, WarningKind};
+use drawing::names::{App, Name, Previews};
+use drawing::render::serve::Tree;
+use drawing::render::{self, runtime};
+use drawing::settings::Settings;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -263,7 +264,7 @@ pub(crate) struct Drawn {
 
 /// The areas of the board <list> that the picture check leaves out: its unshot
 /// parts, and its slots, which are areas its picture draws a stand-in for.
-fn left_out_of(list: &ElementList) -> Vec<crate::shots::Bounds> {
+fn left_out_of(list: &ElementList) -> Vec<drawing::element_list::Bounds> {
     list.unshot
         .iter()
         .copied()
@@ -441,7 +442,7 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &result,
     );
     for note in &warnings.unread_glass {
-        crate::log::note(format_args!("{name} — {}", note.sentence()));
+        drawing::log::note(format_args!("{name} — {}", note.sentence()));
     }
     Analysis {
         pairs: result
@@ -793,7 +794,7 @@ pub(crate) fn new_warning_lines(checked: &[Checked], base: &str, commit: &str) -
 /// <base> is the commit of the before run, when the run has one.
 pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
     for problem in &outcome.problems {
-        crate::log::outcome(&problem.sentence);
+        drawing::log::outcome(&problem.sentence);
     }
     crate::capture::print_failed(&outcome.failed);
     for (label, fail) in [("FAIL ", true), ("listed, does not fail the run: ", false)] {
@@ -804,7 +805,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
                 .as_ref()
                 .filter(|_| fail || !Outcome::gated(pair));
             for sentence in pair.finding_sentences() {
-                crate::log::outcome(format_args!(
+                drawing::log::outcome(format_args!(
                     "{label}{}{}: {sentence}",
                     pair.name,
                     mark(against),
@@ -814,7 +815,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
     }
     if let Some(base) = base {
         for line in new_warning_lines(&outcome.checked, base, commit) {
-            crate::log::outcome(line);
+            drawing::log::outcome(line);
         }
     }
     for pair in &outcome.checked {
@@ -822,7 +823,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
         // the base has.
         let against = pair.against.as_ref().filter(|_| !Outcome::gated(pair));
         for warning in pair.plain_warnings() {
-            crate::log::outcome(format_args!(
+            drawing::log::outcome(format_args!(
                 "{}{}: warning: {}",
                 pair.name,
                 mark(against),
@@ -836,19 +837,19 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
         .filter_map(unrendered_line)
         .chain(outcome.checked.iter().filter_map(old_board_line))
     {
-        crate::log::outcome(line);
+        drawing::log::outcome(line);
     }
     for name in &outcome.not_taken {
-        crate::log::outcome(format_args!("{name}: {}", crate::capture::TAKES_FOCUS));
+        drawing::log::outcome(format_args!("{name}: {}", crate::capture::TAKES_FOCUS));
     }
     for (title, list) in [
         ("Boards with no shot (to build)", &outcome.lists.to_build),
         ("Shots with no board (to delete)", &outcome.lists.to_delete),
     ] {
         if !list.is_empty() {
-            crate::log::outcome(format_args!("{title}:"));
+            drawing::log::outcome(format_args!("{title}:"));
             for name in list {
-                crate::log::outcome(format_args!("  {name}"));
+                drawing::log::outcome(format_args!("  {name}"));
             }
         }
     }
@@ -878,27 +879,27 @@ fn summarize(outcome: &Outcome) {
         .map(|c| &c.name)
         .collect();
     if !failing.is_empty() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} pair(s) fail the run: {}",
             failing.len(),
             names_of(failing.iter().copied())
         ));
     }
     if !outcome.problems.is_empty() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} shot(s) with no board fail the run",
             outcome.problems.len()
         ));
     }
     if !listed.is_empty() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} pair(s) have findings that are only listed (the base has each of them too): {}",
             listed.len(),
             names_of(listed.iter().copied())
         ));
     }
     if !base_own.is_empty() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} pair(s) have findings that fail nothing, since this is the run of the merge base, which the branch's run compares with: {}",
             base_own.len(),
             names_of(base_own.iter().copied())
@@ -906,7 +907,7 @@ fn summarize(outcome: &Outcome) {
     }
     let unrendered: Vec<&Checked> = outcome.unrendered().collect();
     if !unrendered.is_empty() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} pair(s) the base never rendered, with {} finding(s) that fail nothing: {}",
             unrendered.len(),
             unrendered
@@ -917,13 +918,13 @@ fn summarize(outcome: &Outcome) {
         ));
     }
     if outcome.components.has_gaps() {
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{} `builds shots components` lists them; they fail nothing",
             outcome.components.counts()
         ));
     }
     if outcome.passed() {
-        crate::log::note(format_args!("no pair fails the run"));
+        drawing::log::note(format_args!("no pair fails the run"));
     }
 }
 

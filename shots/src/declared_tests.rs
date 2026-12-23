@@ -1,5 +1,5 @@
 use super::*;
-use crate::names::Platform;
+use drawing::names::Platform;
 
 const KOTLIN_DIRECTORY: &str = "android/shots";
 const SWIFT_DIRECTORY: &str = "mac/Shots";

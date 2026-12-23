@@ -11,8 +11,8 @@ use super::ink::{Inked, Unmeasured, inked};
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, Side};
 use crate::backend;
-use crate::names::Platform;
-use crate::shots::{Bounds, Role};
+use drawing::element_list::{Bounds, Role};
+use drawing::names::Platform;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -124,7 +124,7 @@ pub(crate) fn warnings(
             continue;
         }
         let skip = |why: &dyn fmt::Display| {
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "weight of “{}” not compared from ink: {why}",
                 b.words
             ));

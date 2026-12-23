@@ -4,8 +4,9 @@ use crate::compare::caret::tests::{PINK, PLACEHOLDER};
 use crate::compare::compare;
 use crate::compare::ink::tests::{FILL, WHITE, at, painted};
 use crate::compare::normalize::tests::element;
-use crate::names::Platform;
-use crate::shots::{Cover, Picture, TextStyle};
+use crate::shots::Picture;
+use drawing::element_list::{Cover, TextStyle};
+use drawing::names::Platform;
 
 fn boxed(role: Role, words: &str, x: f64, y: f64, width: f64, height: f64) -> Element {
     let mut e = element(role, Some(words), None);

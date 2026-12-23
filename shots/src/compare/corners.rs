@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use super::{PictureSide, Side, rgba};
 use crate::backend::WindowFrame;
-use crate::shots::WindowShape;
+use drawing::element_list::WindowShape;
 
 /// The corner search reaches past macOS's 23.5 pt curve.
 const CORNER_POINTS: f64 = 32.0;

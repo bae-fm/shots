@@ -4,8 +4,8 @@ use super::cover;
 use super::ink::{Background, Inked};
 use super::lines::{self, Breaks};
 use super::{Entry, PictureSide, Warning};
-use crate::names::Platform;
-use crate::shots::{Bounds, LabelText, Role};
+use drawing::element_list::{Bounds, LabelText, Role};
+use drawing::names::Platform;
 
 /// Maps a board label's control-relative boxes into one picture.
 struct LabelOn<'a, 'b> {
@@ -115,7 +115,7 @@ pub(super) fn warn(
                 breaks,
             }),
             Ok(None) => {}
-            Err(why) => crate::log::note(format_args!(
+            Err(why) => drawing::log::note(format_args!(
                 "line breaks of “{}” not compared: {why}",
                 label.words
             )),

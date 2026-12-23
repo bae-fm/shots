@@ -6,7 +6,7 @@
 
 use super::Warning;
 use super::normalize::Entry;
-use crate::shots::{Element, Role};
+use drawing::element_list::{Element, Role};
 use unicode_normalization::UnicodeNormalization;
 
 /// Where a text's runs of spaces differ: the word before the first run that

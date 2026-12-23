@@ -1,6 +1,6 @@
 use super::*;
-use crate::render::fixture::copy_tree;
 use crate::shots::tests::png_of;
+use drawing::render::fixture::copy_tree;
 use std::process::Command;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -24,9 +24,9 @@ fn test_git() -> boards::Git {
 /// a Mac.
 fn folders() -> boards::Folders {
     boards::Folders {
-        cache: crate::render::fixture::cache(),
+        cache: drawing::render::fixture::cache(),
         fonts: None,
-        volume: crate::render::fixture::volume(),
+        volume: drawing::render::fixture::volume(),
     }
 }
 

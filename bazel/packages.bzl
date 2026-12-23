@@ -9,5 +9,6 @@ PACKAGES = [
     "bazel/patches",
     "bazel/platforms",
     "boards",
+    "drawing",
     "shots",
 ]

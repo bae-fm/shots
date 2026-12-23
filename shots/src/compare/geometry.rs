@@ -11,8 +11,8 @@ use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, Side, Warning, past_tolerance};
 use super::{labels, lines};
 use crate::backend;
-use crate::names::Platform;
-use crate::shots::{Bounds, Element, Role};
+use drawing::element_list::{Bounds, Element, Role};
+use drawing::names::Platform;
 
 /// Where the shot draws a matched element, against the board: its box on
 /// each side, and how far right and down of what the board draws there the
@@ -416,7 +416,7 @@ pub(crate) fn drawn_places(
         if let Some(over) =
             cover::over(platform, board, shot, b, s).filter(|over| over.is_drawn_over())
         {
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "place and size of {:?} “{}” not compared: {over}",
                 b.kind, b.words
             ));
@@ -465,7 +465,7 @@ pub(crate) fn drawn_places(
                     .into_iter()
                     .flatten()
                     .collect();
-                crate::log::note(format_args!(
+                drawing::log::note(format_args!(
                     "place and size of {:?} “{}” not compared: {}",
                     b.kind,
                     b.words,
@@ -492,7 +492,7 @@ pub(crate) fn drawn_places(
                     breaks,
                 }),
                 Ok(None) => {}
-                Err(why) => crate::log::note(format_args!(
+                Err(why) => drawing::log::note(format_args!(
                     "line breaks of “{}” not compared: an area {why}",
                     b.words
                 )),
@@ -592,7 +592,7 @@ pub(crate) fn fonts(
         {
             warnings.push(Warning::FontUnavailable { entry: b.clone() });
         } else if from.family.is_some() && family.is_none() && size.is_some() {
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "font family of “{}” not compared: the shot gives its size but no family",
                 b.words
             ));

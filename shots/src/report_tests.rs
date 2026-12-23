@@ -3,10 +3,10 @@ use crate::compare::normalize::{Entry, enabled_state};
 use crate::component_files::{self, Listing, Place};
 use crate::lint::Problem;
 use crate::lists::Lists;
-use crate::names::Apps;
-use crate::names::Name;
 use crate::shots::tests::{LIST, png};
-use crate::shots::{ElementList, Role};
+use drawing::element_list::{ElementList, Role};
+use drawing::names::Apps;
+use drawing::names::Name;
 
 fn entry(index: usize, words: &str, kind: Role) -> Entry {
     Entry {
@@ -39,7 +39,7 @@ fn component_gaps() -> Listing {
     Listing {
         components: vec![component_files::Component {
             name: "MacRow".to_string(),
-            app: crate::names::App::named_for(crate::names::Platform::Mac),
+            app: drawing::names::App::named_for(drawing::names::Platform::Mac),
             file: None,
             folders: vec!["app/Shots".to_string()],
             rows: vec![component_files::Row {
@@ -49,7 +49,7 @@ fn component_gaps() -> Listing {
         }],
         strays: vec![component_files::Stray {
             file: "app/Shots/Components/MacGone.swift".into(),
-            platform: crate::names::Platform::Mac,
+            platform: drawing::names::Platform::Mac,
             why: "no folder design/system/components/MacGone holds a preview.html".to_string(),
         }],
         unnamed: Vec::new(),

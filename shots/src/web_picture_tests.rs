@@ -1,5 +1,5 @@
 use super::*;
-use crate::render::fixture;
+use drawing::render::fixture;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 

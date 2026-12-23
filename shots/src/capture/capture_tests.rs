@@ -1,7 +1,7 @@
 use super::*;
 use crate::declared::Marks;
-use crate::names::Apps;
-use crate::names::Platform;
+use drawing::names::Apps;
+use drawing::names::Platform;
 
 fn names(texts: &[&str]) -> Vec<Name> {
     texts
@@ -364,7 +364,7 @@ fn listing_captures_keeps_valid_scales_and_reports_scene_and_app_failures_togeth
     write_shot(from.path(), "mac.welcome.a");
     let listing = crate::scenes(
         from.path(),
-        &crate::render::fixture::folders(),
+        &drawing::render::fixture::folders(),
         &crate::Settings::default(),
         &declared(&[
             ("mac.welcome.a", false),

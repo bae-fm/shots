@@ -1,30 +1,7 @@
 use super::*;
-use crate::shots::{Bounds, Cover, Element, Role};
+use drawing::element_list::{Element, Role};
 
-pub(crate) fn element(role: Role, label: Option<&str>, parent: Option<usize>) -> Element {
-    Element {
-        role,
-        native: String::new(),
-        label: label.map(str::to_string),
-        value: None,
-        placeholder: None,
-        bounds: Bounds {
-            x: 0.0,
-            y: 0.0,
-            width: 10.0,
-            height: 10.0,
-        },
-        enabled: true,
-        selected: None,
-        focused: None,
-        selection: None,
-        text: None,
-        label_texts: None,
-        parent,
-        component: None,
-        cover: Cover::Clear,
-    }
-}
+pub(crate) use drawing::element_list::fixture::element;
 
 #[test]
 fn words_are_composed_collapsed_and_trimmed_and_nothing_else() {

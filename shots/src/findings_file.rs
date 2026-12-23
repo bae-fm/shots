@@ -8,7 +8,7 @@
 //! that wrote it, and `capture_version`, the capture version of the checker
 //! that made the pictures it compares (`builds shots version`); `commit`, the commit the run checked;
 //! `scenes`, every pair the run checked; `boards`, the hash of each pair's board
-//! (design.rs's hash of everything its picture depends on), by scene; `seen`, the elements of each pair's
+//! (drawing/src/design.rs's hash of everything its picture depends on), by scene; `seen`, the elements of each pair's
 //! board and shot that the comparison read; `failed`, each selected scene the
 //! capture wrote no usable shot of, with its `error`; `sizes`, each pair's board and shot
 //! sizes in points, by scene, at which a reader shows the report's pictures
@@ -40,12 +40,12 @@ use crate::compare::regions::Region;
 use crate::compare::spaces::Gap;
 use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
-use crate::failing::WarningKind;
-use crate::shots::{Role, Size};
 use crate::verify::{Checked, Outcome};
 use boards::app_build::Harnesses;
 use boards::component_key::ComponentKey;
 use boards::segment::is_segment;
+use drawing::element_list::{Role, Size};
+use drawing::failing::WarningKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -80,10 +80,10 @@ pub(crate) struct FailedScene {
     /// The file word of the platform of the scene's app, which a recheck
     /// reads because a failed scene has no element list to give it.
     #[serde(
-        serialize_with = "crate::shots::platform_word",
-        deserialize_with = "crate::shots::platform"
+        serialize_with = "drawing::element_list::platform_word",
+        deserialize_with = "drawing::element_list::platform"
     )]
-    pub(crate) platform: crate::names::Platform,
+    pub(crate) platform: drawing::names::Platform,
     pub(crate) error: String,
 }
 

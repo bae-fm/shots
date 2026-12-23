@@ -1,7 +1,7 @@
 use super::*;
 use crate::compare::Aspect;
 use crate::findings_file::Element;
-use crate::shots::Role;
+use drawing::element_list::Role;
 
 const MISSING: &str = "Shot is missing the button “Set up”";
 const EXTRA: &str = "Shot has the text “Beta”, which the board does not";

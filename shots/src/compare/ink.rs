@@ -6,9 +6,9 @@ use super::colour::{Contrast, Lab, Rgb, background_of, pixel, rgb_delta};
 use super::cover;
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, Side};
-use crate::backend;
-use crate::names::Platform;
-use crate::shots::{Bounds, Element, Picture, Role};
+use crate::shots::Picture;
+use drawing::element_list::{Bounds, Element, Role};
+use drawing::names::Platform;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -398,9 +398,8 @@ impl<'a> Inked<'a> {
         let list = self.side.elements;
         let scale = self.side.scale;
         let own = entry.elements(list);
-        let reading = backend::of(platform).reading();
         let dialog = cover::dialog_layer(list, entry.index).map(|i| {
-            let order = cover::draw_order(&reading, list, i);
+            let order = cover::draw_order(platform, list, i);
             (order, Rect::of(picture, scale, list[i].bounds))
         });
         let text_boxes: Vec<_> = list
@@ -421,7 +420,7 @@ impl<'a> Inked<'a> {
             })
             .map(|(i, text)| {
                 let cover = dialog
-                    .filter(|(order, _)| cover::draw_order(&reading, list, i) < *order)
+                    .filter(|(order, _)| cover::draw_order(platform, list, i) < *order)
                     .map(|(_, bounds)| bounds);
                 (text, cover)
             })

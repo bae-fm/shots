@@ -1,5 +1,5 @@
 {
-  "checksum": "ade08f246c489349a8286ae385b5d0b75ae36dd1936c2e88d74616149fe00a1d",
+  "checksum": "d0085939cee695438983f89957c7fd9fba39fb1a484863c2bd3ecad27b3ead4c",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1627,6 +1627,102 @@
         }
       ],
       "version": "0.2.7"
+    },
+    "drawing 0.1.0": {
+      "common_attrs": {
+        "crate_features": [
+          "fixtures"
+        ],
+        "deps": [
+          {
+            "id": "base64 0.22.1",
+            "target": "base64"
+          },
+          {
+            "id": "chromiumoxide 0.9.1",
+            "target": "chromiumoxide"
+          },
+          {
+            "id": "clap 4.6.7",
+            "target": "clap"
+          },
+          {
+            "id": "futures 0.3.32",
+            "target": "futures"
+          },
+          {
+            "id": "regex 1.13.1",
+            "target": "regex"
+          },
+          {
+            "id": "rustix 1.1.7",
+            "target": "rustix"
+          },
+          {
+            "id": "serde 1.0.229",
+            "target": "serde"
+          },
+          {
+            "id": "serde_json 1.0.154",
+            "target": "serde_json"
+          },
+          {
+            "id": "sha2 0.10.9",
+            "target": "sha2"
+          },
+          {
+            "id": "tempfile 3.27.0",
+            "target": "tempfile"
+          },
+          {
+            "id": "thiserror 2.0.21",
+            "target": "thiserror"
+          },
+          {
+            "id": "tokio 1.54.1",
+            "target": "tokio"
+          },
+          {
+            "id": "toml 1.1.8+spec-1.1.0",
+            "target": "toml"
+          },
+          {
+            "id": "tree-sitter 0.27.3",
+            "target": "tree_sitter"
+          },
+          {
+            "id": "tree-sitter-css 0.25.0",
+            "target": "tree_sitter_css"
+          },
+          {
+            "id": "tree-sitter-javascript 0.25.0",
+            "target": "tree_sitter_javascript"
+          },
+          {
+            "id": "unicode-normalization 0.1.26",
+            "target": "unicode_normalization"
+          }
+        ],
+        "deps_dev": [
+          {
+            "id": "image 0.25.10",
+            "target": "image"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "drawing",
+      "name": "drawing",
+      "repository": null,
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "drawing",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.1.0"
     },
     "dunce 1.0.5": {
       "common_attrs": {
@@ -5682,10 +5778,6 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "base64 0.22.1",
-            "target": "base64"
-          },
-          {
             "id": "chromiumoxide 0.9.1",
             "target": "chromiumoxide"
           },
@@ -5706,20 +5798,12 @@
             "target": "regex"
           },
           {
-            "id": "rustix 1.1.7",
-            "target": "rustix"
-          },
-          {
             "id": "serde 1.0.229",
             "target": "serde"
           },
           {
             "id": "serde_json 1.0.154",
             "target": "serde_json"
-          },
-          {
-            "id": "sha2 0.10.9",
-            "target": "sha2"
           },
           {
             "id": "syn 3.0.10",
@@ -5736,22 +5820,6 @@
           {
             "id": "tokio 1.54.1",
             "target": "tokio"
-          },
-          {
-            "id": "toml 1.1.8+spec-1.1.0",
-            "target": "toml"
-          },
-          {
-            "id": "tree-sitter 0.27.3",
-            "target": "tree_sitter"
-          },
-          {
-            "id": "tree-sitter-css 0.25.0",
-            "target": "tree_sitter_css"
-          },
-          {
-            "id": "tree-sitter-javascript 0.25.0",
-            "target": "tree_sitter_javascript"
           },
           {
             "id": "unicode-normalization 0.1.26",
@@ -8935,6 +9003,7 @@
   "direct_dev_deps": [],
   "workspace_members": {
     "boards 0.1.0": "boards",
+    "drawing 0.1.0": "drawing",
     "shots 0.1.0": "shots"
   }
 }

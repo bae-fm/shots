@@ -2,7 +2,7 @@ use super::*;
 use crate::compare::caret::tests::{PINK, field as caret_field};
 use crate::compare::ink::tests::{FILL, at, painted};
 use crate::compare::normalize::tests::element;
-use crate::shots::{Element, Role};
+use drawing::element_list::{Element, Role};
 
 fn regions(board: &Side, shot: &Side, placement: &Measured, mask: Option<&Mask>) -> Vec<Region> {
     use crate::compare::normalize::{entries_in, text_indices};

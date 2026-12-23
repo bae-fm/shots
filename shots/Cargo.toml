@@ -11,12 +11,8 @@ description = "Checks an app's screenshots against its design boards; builds run
 name = "shots-checker"
 path = "src/bin/shots-checker.rs"
 
-# The drawing and comparing programs that an app repo's Bazel runs as actions
-# (rules.bzl).
-[[bin]]
-name = "shots-draw"
-path = "src/bin/shots-draw.rs"
-
+# The comparing program that an app repo's Bazel runs as an action (rules.bzl,
+# beside the drawing program of the crate `drawing`).
 [[bin]]
 name = "shots-compare"
 path = "src/bin/shots-compare.rs"
@@ -28,27 +24,23 @@ name = "shots-harness"
 path = "src/bin/shots-harness.rs"
 
 [dependencies]
-base64 = "0.22"
 boards = { path = "../boards" }
 chromiumoxide = "0.9"
 clap = { version = "4", features = ["derive"] }
+drawing = { path = "../drawing" }
 futures = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1.11"
-# A process's end: its pidfd on Linux, kqueue on macOS (render/chrome/process_end.rs).
-rustix = { version = "1.1.7", features = ["event", "process"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
-sha2 = "0.10"
 syn = { version = "3.0.10", features = ["full", "visit"] }
 tempfile = "3.8"
 thiserror = "2"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs"] }
-toml = "1.1.8"
-tree-sitter = "0.27.3"
-tree-sitter-css = "0.25.0"
-tree-sitter-javascript = "0.25.0"
 unicode-normalization = "0.1"
+
+[dev-dependencies]
+drawing = { path = "../drawing", features = ["fixtures"] }
 
 [lints.rust]
 # A `pub` item silences dead_code, so every item is `pub(crate)` or narrower.

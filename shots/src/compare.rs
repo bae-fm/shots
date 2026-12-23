@@ -22,10 +22,11 @@ mod weight;
 mod window;
 
 use crate::backend;
-use crate::names::Platform;
-use crate::shots::{Bounds, Element, Picture, Role, Size, WindowShape};
+use crate::shots::Picture;
 use align::Step;
 use colour::{Rgb, hex};
+use drawing::element_list::{Bounds, Element, Role, Size, WindowShape};
+use drawing::names::Platform;
 pub(crate) use glass::UnreadGlass;
 use normalize::{Entry, entries_in, fold_merged};
 use serde::{Deserialize, Serialize};
@@ -362,7 +363,7 @@ fn compare_kept(
         let Some(window) = cover::under_window(platform, boards, side, list, &pairs, entry) else {
             return true;
         };
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "{:?} “{}” of the {side:?} side is not reported: the window at element \
              {window} hides it",
             entry.kind, entry.words
@@ -1297,6 +1298,9 @@ fn quoted_words(entry: &Entry) -> String {
         format!("“{}”", entry.words)
     }
 }
+
+#[cfg(test)]
+mod label_wrap_tests;
 
 #[cfg(test)]
 #[path = "compare_tests.rs"]

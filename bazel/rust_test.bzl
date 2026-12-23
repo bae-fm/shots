@@ -12,7 +12,10 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", _rust_test = "rust_test")
 load("//bazel:chrome_test.bzl", "chrome_test")
 
-_DRAWING_IN_CHROME = ["//shots:unit_tests"]
+_DRAWING_IN_CHROME = [
+    "//drawing:unit_tests",
+    "//shots:unit_tests",
+]
 
 def rust_test(name, size = "medium", tags = [], data = [], env = None, exec_properties = None, target_compatible_with = None, **kwargs):
     package = native.package_name()

@@ -1,0 +1,205 @@
+# Written by coven's tools/bazel-build-gen/gen.py from the Cargo manifests; do not edit.
+
+load("//bazel:check_srcs.bzl", "check_srcs")
+load("//bazel:rust_test.bzl", "rust_test")
+load("@rules_rust//cargo:defs.bzl", "extract_cargo_lints")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+check_srcs()
+
+extract_cargo_lints(
+    name = "lints",
+    manifest = "Cargo.toml",
+    workspace = "//:Cargo.toml",
+)
+
+filegroup(
+    name = "files",
+    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+)
+
+rust_library(
+    name = "drawing",
+    crate_name = "drawing",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.1.0",
+    compile_data = [
+        "canvas/react-dom.production.min.js",
+        "canvas/react.production.min.js",
+        "canvas/web-fonts/inter.css",
+        "canvas/web-fonts/inter/cyrillic-ext.woff2",
+        "canvas/web-fonts/inter/cyrillic.woff2",
+        "canvas/web-fonts/inter/greek-ext.woff2",
+        "canvas/web-fonts/inter/greek.woff2",
+        "canvas/web-fonts/inter/latin-ext.woff2",
+        "canvas/web-fonts/inter/latin.woff2",
+        "canvas/web-fonts/inter/vietnamese.woff2",
+        "canvas/web-fonts/jetbrains-mono.css",
+        "canvas/web-fonts/jetbrains-mono/cyrillic-ext.woff2",
+        "canvas/web-fonts/jetbrains-mono/cyrillic.woff2",
+        "canvas/web-fonts/jetbrains-mono/greek.woff2",
+        "canvas/web-fonts/jetbrains-mono/latin-ext.woff2",
+        "canvas/web-fonts/jetbrains-mono/latin.woff2",
+        "canvas/web-fonts/jetbrains-mono/vietnamese.woff2",
+        "canvas/web-fonts/roboto.css",
+        "canvas/web-fonts/roboto/cyrillic-ext.woff2",
+        "canvas/web-fonts/roboto/cyrillic.woff2",
+        "canvas/web-fonts/roboto/greek-ext.woff2",
+        "canvas/web-fonts/roboto/greek.woff2",
+        "canvas/web-fonts/roboto/latin-ext.woff2",
+        "canvas/web-fonts/roboto/latin.woff2",
+        "canvas/web-fonts/roboto/math.woff2",
+        "canvas/web-fonts/roboto/symbols.woff2",
+        "canvas/web-fonts/roboto/vietnamese.woff2",
+        "src/render/chrome/fonts.conf",
+        "src/render/control_labels.js",
+    ],
+    rustc_env = {"CARGO_PKG_NAME": "drawing"},
+    rustc_flags = [],
+    crate_features = [
+        "fixtures",
+    ],
+    deps = [
+        "//boards:boards",
+        "@shots_crates//:base64-0.22.1",
+        "@shots_crates//:chromiumoxide-0.9.1",
+        "@shots_crates//:clap-4.6.7",
+        "@shots_crates//:futures-0.3.32",
+        "@shots_crates//:regex-1.13.1",
+        "@shots_crates//:rustix-1.1.7",
+        "@shots_crates//:serde-1.0.229",
+        "@shots_crates//:serde_json-1.0.154",
+        "@shots_crates//:sha2-0.10.9",
+        "@shots_crates//:tempfile-3.27.0",
+        "@shots_crates//:thiserror-2.0.21",
+        "@shots_crates//:tokio-1.54.1",
+        "@shots_crates//:toml-1.1.8+spec-1.1.0",
+        "@shots_crates//:tree-sitter-0.27.3",
+        "@shots_crates//:tree-sitter-css-0.25.0",
+        "@shots_crates//:tree-sitter-javascript-0.25.0",
+        "@shots_crates//:unicode-normalization-0.1.26",
+    ],
+    proc_macro_deps = [],
+    aliases = {},
+    lint_config = ":lints",
+)
+
+rust_binary(
+    name = "shots-draw",
+    crate_name = "shots_draw",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/bin/shots-draw.rs",
+    edition = "2024",
+    version = "0.1.0",
+    compile_data = [
+        "canvas/react-dom.production.min.js",
+        "canvas/react.production.min.js",
+        "canvas/web-fonts/inter.css",
+        "canvas/web-fonts/inter/cyrillic-ext.woff2",
+        "canvas/web-fonts/inter/cyrillic.woff2",
+        "canvas/web-fonts/inter/greek-ext.woff2",
+        "canvas/web-fonts/inter/greek.woff2",
+        "canvas/web-fonts/inter/latin-ext.woff2",
+        "canvas/web-fonts/inter/latin.woff2",
+        "canvas/web-fonts/inter/vietnamese.woff2",
+        "canvas/web-fonts/jetbrains-mono.css",
+        "canvas/web-fonts/jetbrains-mono/cyrillic-ext.woff2",
+        "canvas/web-fonts/jetbrains-mono/cyrillic.woff2",
+        "canvas/web-fonts/jetbrains-mono/greek.woff2",
+        "canvas/web-fonts/jetbrains-mono/latin-ext.woff2",
+        "canvas/web-fonts/jetbrains-mono/latin.woff2",
+        "canvas/web-fonts/jetbrains-mono/vietnamese.woff2",
+        "canvas/web-fonts/roboto.css",
+        "canvas/web-fonts/roboto/cyrillic-ext.woff2",
+        "canvas/web-fonts/roboto/cyrillic.woff2",
+        "canvas/web-fonts/roboto/greek-ext.woff2",
+        "canvas/web-fonts/roboto/greek.woff2",
+        "canvas/web-fonts/roboto/latin-ext.woff2",
+        "canvas/web-fonts/roboto/latin.woff2",
+        "canvas/web-fonts/roboto/math.woff2",
+        "canvas/web-fonts/roboto/symbols.woff2",
+        "canvas/web-fonts/roboto/vietnamese.woff2",
+        "src/render/chrome/fonts.conf",
+        "src/render/control_labels.js",
+    ],
+    rustc_env = {"CARGO_PKG_NAME": "drawing"},
+    rustc_flags = [],
+    crate_features = [
+        "fixtures",
+    ],
+    deps = [
+        "//boards:boards",
+        ":drawing",
+        "@shots_crates//:base64-0.22.1",
+        "@shots_crates//:chromiumoxide-0.9.1",
+        "@shots_crates//:clap-4.6.7",
+        "@shots_crates//:futures-0.3.32",
+        "@shots_crates//:regex-1.13.1",
+        "@shots_crates//:rustix-1.1.7",
+        "@shots_crates//:serde-1.0.229",
+        "@shots_crates//:serde_json-1.0.154",
+        "@shots_crates//:sha2-0.10.9",
+        "@shots_crates//:tempfile-3.27.0",
+        "@shots_crates//:thiserror-2.0.21",
+        "@shots_crates//:tokio-1.54.1",
+        "@shots_crates//:toml-1.1.8+spec-1.1.0",
+        "@shots_crates//:tree-sitter-0.27.3",
+        "@shots_crates//:tree-sitter-css-0.25.0",
+        "@shots_crates//:tree-sitter-javascript-0.25.0",
+        "@shots_crates//:unicode-normalization-0.1.26",
+    ],
+    proc_macro_deps = [],
+    aliases = {},
+    lint_config = ":lints",
+)
+
+rust_test(
+    name = "unit_tests",
+    crate = ":drawing",
+    crate_features = [
+        "fixtures",
+    ],
+    deps = [
+        "@shots_crates//:image-0.25.10",
+    ],
+    proc_macro_deps = [],
+    aliases = {},
+    data = [
+        "//boards:files",
+        ":files",
+        "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT",
+        "@chrome_mac_arm64//:files",
+    ],
+    env = {"SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
+    lint_config = ":lints",
+    size = "large",
+)
+
+rust_test(
+    name = "shots-draw_unit_tests",
+    crate = ":shots-draw",
+    crate_features = [
+        "fixtures",
+    ],
+    deps = [
+        "@shots_crates//:image-0.25.10",
+    ],
+    proc_macro_deps = [],
+    aliases = {},
+    data = [
+        "//boards:files",
+        ":files",
+        "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT",
+        "@chrome_mac_arm64//:files",
+    ],
+    env = {"SHOTS_TEST_CHROME": "$(rlocationpath @chrome_mac_arm64//:chrome-mac-arm64/ABOUT)"},
+    lint_config = ":lints",
+    size = "large",
+)
+
+# The tests' script fills it (//bazel:chrome_test.bzl).
+exports_files(["src/render/chrome/fonts.conf"])

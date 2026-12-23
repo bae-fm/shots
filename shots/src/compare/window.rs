@@ -5,7 +5,7 @@ use super::buttons::{Buttons, Fills};
 use super::corners::Corners;
 use super::{PictureSide, Side};
 use crate::backend::WindowFrame;
-use crate::shots::WindowShape;
+use drawing::element_list::WindowShape;
 
 pub(super) struct Window {
     corners: Corners,

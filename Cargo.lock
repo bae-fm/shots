@@ -342,6 +342,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "drawing"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "boards",
+ "chromiumoxide",
+ "clap",
+ "futures",
+ "image",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+ "tree-sitter",
+ "tree-sitter-css",
+ "tree-sitter-javascript",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,25 +1179,19 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "shots"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "boards",
  "chromiumoxide",
  "clap",
+ "drawing",
  "futures",
  "image",
  "regex",
- "rustix",
  "serde",
  "serde_json",
- "sha2",
  "syn 3.0.10",
  "tempfile",
  "thiserror",
  "tokio",
- "toml",
- "tree-sitter",
- "tree-sitter-css",
- "tree-sitter-javascript",
  "unicode-normalization",
 ]
 

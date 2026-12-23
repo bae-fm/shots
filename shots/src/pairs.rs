@@ -2,9 +2,10 @@
 //! depending on the report's commit or reference.
 
 use crate::capture;
-use crate::names::Name;
-use crate::shots::{ElementList, Picture};
+use crate::shots::Picture;
 use crate::verify::{self, Analysis};
+use drawing::element_list::ElementList;
+use drawing::names::Name;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

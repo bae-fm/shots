@@ -2,7 +2,7 @@
 //! harness shoots (to build), and the shots with no board (to delete).
 
 use crate::lint::Problem;
-use crate::names::Name;
+use drawing::names::Name;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Lists {

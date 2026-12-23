@@ -6,8 +6,9 @@ use super::geometry::Move;
 use super::ink::inked;
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
-use crate::names::Platform;
-use crate::shots::{Bounds, Element, Picture, Role};
+use crate::shots::Picture;
+use drawing::element_list::{Bounds, Element, Role};
+use drawing::names::Platform;
 use std::collections::HashMap;
 
 pub(crate) type Rgb = [u8; 3];
@@ -567,7 +568,7 @@ pub(crate) fn pairs(
         // A clipped element's box holds part of its glyphs, and a covered
         // one's the covering view's pixels.
         if let Some(over) = cover::over(platform, board, shot, b, s) {
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "colours of {:?} “{}” skipped: {over}",
                 b.kind, b.words
             ));
@@ -663,7 +664,7 @@ fn read_areas(
     // measured.
     let measured = || {
         shift.unwrap_or_else(|| {
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "colours of {:?} “{}” read in place: no shift was measured",
                 b.kind, b.words
             ));

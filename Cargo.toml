@@ -2,7 +2,7 @@
 # so that cargo and Bazel resolve every crate from one Cargo.lock.
 [workspace]
 resolver = "3"
-members = ["boards", "shots"]
+members = ["boards", "drawing", "shots"]
 
 [profile.release]
 debug = "line-tables-only"

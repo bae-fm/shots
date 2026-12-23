@@ -9,7 +9,7 @@
 //!    as the first line of its output, serves the page for that shot on
 //!    127.0.0.1, and exits once its input closes;
 //! 2. loads the URL in a page of the shot's frame from `canvas.json`
-//!    (render/live.rs), which waits for the `ready` selector of the shot's
+//!    (drawing/src/render/live.rs), which waits for the `ready` selector of the shot's
 //!    fixture and runs its `steps`;
 //! 3. writes `<name>@web.png` and `<name>@web.json`;
 //! 4. closes the stage's input and waits for it to exit.
@@ -31,13 +31,13 @@
 
 use super::{CaptureError, Failed, Taken, scene_problems, undeclared_problems};
 use crate::declared::Declared;
-use crate::design;
-use crate::names::{App, Apps, Name, Platform, Prefix};
-use crate::render::live::{self, Capture};
-use crate::render::pages::SCALE;
-use crate::render::{self, board, chrome};
-use crate::settings::Settings;
-use crate::shots::ElementList;
+use drawing::design;
+use drawing::element_list::ElementList;
+use drawing::names::{App, Apps, Name, Platform, Prefix};
+use drawing::render::live::{self, Capture};
+use drawing::render::pages::SCALE;
+use drawing::render::{self, board, chrome};
+use drawing::settings::Settings;
 use serde::Deserialize;
 use std::path::Path;
 use std::process::Stdio;
@@ -78,7 +78,7 @@ pub(crate) fn capture(job: &Job) -> Result<Taken, CaptureError> {
     let command = job
         .command
         .ok_or_else(|| CaptureError::NoCommand(job.app.name.clone()))?;
-    crate::log::note(command.join(" "));
+    drawing::log::note(command.join(" "));
     let results = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -221,7 +221,7 @@ async fn shot(chrome: &chrome::Chrome, job: &Job<'_>, ready: Staged<'_>) -> Resu
     let list = ElementList {
         board: name.to_string(),
         platform: Platform::Web,
-        size: crate::shots::Size {
+        size: drawing::element_list::Size {
             width: bounds.width,
             height: bounds.height,
         },

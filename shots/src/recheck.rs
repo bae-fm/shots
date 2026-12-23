@@ -7,12 +7,13 @@
 //! the run's failed captures or component listing, which it does not read.
 
 use crate::capture::Failed;
-use crate::failing::Failing;
 use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};
-use crate::names::{App, Name, NameError, Platform};
 use crate::report::{board_list, board_picture, load_shot, shot_picture};
-use crate::shots::{ElementList, Picture};
+use crate::shots::Picture;
 use crate::verify::{self, Board, Drawn, Outcome};
+use drawing::element_list::ElementList;
+use drawing::failing::Failing;
+use drawing::names::{App, Name, NameError, Platform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};

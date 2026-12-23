@@ -1,9 +1,9 @@
 use super::*;
 use crate::declared::Marks;
-use crate::design::Frame;
-use crate::render::fixture;
 use crate::shots::{Picture, Shot};
 use crate::verify::{self, Drawn};
+use drawing::design::Frame;
+use drawing::render::fixture;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -259,7 +259,7 @@ fn a_staged_page_waits_for_its_ready_selector_runs_a_click_and_compares_with_its
     let list = ElementList {
         board: SHOT.to_string(),
         platform: Platform::Web,
-        size: crate::shots::Size {
+        size: drawing::element_list::Size {
             width: 300.0,
             height: 200.0,
         },

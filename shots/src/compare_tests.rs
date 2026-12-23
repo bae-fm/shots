@@ -1,6 +1,7 @@
 use super::*;
 use crate::compare::normalize::tests::element;
-use crate::shots::{Picture, Role, Size};
+use crate::shots::Picture;
+use drawing::element_list::{Role, Size};
 use std::sync::LazyLock;
 
 const FRAME: Size = Size {
@@ -367,7 +368,7 @@ fn moved_buttons(moves: impl Fn(usize) -> (f64, f64)) -> Vec<String> {
     let board: Vec<Element> = (0..4)
         .map(|i| {
             let mut e = button(&format!("Button {i}"));
-            e.bounds = crate::shots::Bounds {
+            e.bounds = drawing::element_list::Bounds {
                 x: 10.0,
                 y: 10.0 + 40.0 * f64::from(i),
                 width: 80.0,
@@ -417,7 +418,7 @@ fn elements_that_all_moved_are_each_named_with_their_move() {
 #[test]
 fn a_move_within_the_tolerance_is_not_reported() {
     let mut board = button("Go");
-    board.bounds = crate::shots::Bounds {
+    board.bounds = drawing::element_list::Bounds {
         x: 10.0,
         y: 10.0,
         width: 80.0,
@@ -619,7 +620,7 @@ fn cut(words: &[(&str, f64, f64)]) -> Vec<Element> {
         .map(|(w, x, width)| boxed(text(w), *x, 0.0, *width, 16.0))
         .collect();
     if let Some(last) = texts.last_mut() {
-        last.cover = crate::shots::Cover::Clipped;
+        last.cover = drawing::element_list::Cover::Clipped;
     }
     texts
 }
@@ -690,7 +691,7 @@ fn a_text_the_board_does_not_cut_is_not_the_start_of_a_longer_text() {
 }
 
 fn boxed(mut element: Element, x: f64, y: f64, width: f64, height: f64) -> Element {
-    element.bounds = crate::shots::Bounds {
+    element.bounds = drawing::element_list::Bounds {
         x,
         y,
         width,
@@ -701,7 +702,7 @@ fn boxed(mut element: Element, x: f64, y: f64, width: f64, height: f64) -> Eleme
 
 #[test]
 fn what_either_side_draws_inside_a_preview_slot_is_left_out() {
-    let slot = crate::shots::Bounds {
+    let slot = drawing::element_list::Bounds {
         x: 10.0,
         y: 100.0,
         width: 200.0,
@@ -738,7 +739,7 @@ fn what_either_side_draws_inside_a_preview_slot_is_left_out() {
 
 #[test]
 fn a_difference_outside_a_preview_slot_is_still_found() {
-    let slot = crate::shots::Bounds {
+    let slot = drawing::element_list::Bounds {
         x: 10.0,
         y: 100.0,
         width: 200.0,
@@ -763,7 +764,7 @@ fn a_difference_outside_a_preview_slot_is_still_found() {
 fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
     // The slot reaches the frame's bottom edge; the real pane scrolls on
     // below it, and a button straddles the slot's top edge.
-    let slot = crate::shots::Bounds {
+    let slot = drawing::element_list::Bounds {
         x: 100.0,
         y: 50.0,
         width: 300.0,
@@ -927,7 +928,7 @@ fn placed(
 ) -> Element {
     let mut e = element(role, words, parent);
     e.native = native.to_string();
-    e.bounds = crate::shots::Bounds {
+    e.bounds = drawing::element_list::Bounds {
         x,
         y,
         width,

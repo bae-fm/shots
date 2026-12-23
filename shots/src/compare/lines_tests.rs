@@ -3,8 +3,9 @@ use crate::compare::Side;
 use crate::compare::ink::tests::{WHITE, at, painted};
 use crate::compare::ink::{Background, inked};
 use crate::compare::normalize::{entries, tests::element};
-use crate::names::Platform;
-use crate::shots::{Picture, Role};
+use crate::shots::Picture;
+use drawing::element_list::Role;
+use drawing::names::Platform;
 
 /// A picture 600 by 120 points that draws each of <lines>, a left edge and a
 /// right edge in points, as a white bar 16 pt high, the first at y 24 and

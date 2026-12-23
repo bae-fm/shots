@@ -3,7 +3,7 @@
 //! Swift uses board name literals and web uses fixture filenames.
 
 use crate::backend;
-use crate::names::{App, Name, NameError, Platform};
+use drawing::names::{App, Name, NameError, Platform};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
@@ -33,7 +33,7 @@ pub(crate) enum DeclaredError {
     },
     #[error(
         "{} has no shots-declared line, so there is no harness to read",
-        crate::settings::FILE
+        drawing::settings::FILE
     )]
     NoHarness,
 }

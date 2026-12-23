@@ -1,11 +1,11 @@
 use super::*;
 use crate::lists::Lists;
-use crate::names::Apps;
 use crate::report::{Header, write};
 use crate::shots::tests::{LIST, png};
 use crate::shots::{Picture, Shot};
 use crate::verify::Outcome;
 use boards::app_build::Harnesses;
+use drawing::names::Apps;
 use std::sync::LazyLock;
 
 const SCENE: &str = "mac.component.welcome.a";

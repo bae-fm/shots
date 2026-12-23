@@ -2,15 +2,15 @@
 //! so the harness can draw each scene at its board's size.
 
 use crate::Checker;
-use crate::design::{self, DesignSystem};
 use crate::lint;
-use crate::names::{Name, Previews};
-use crate::render::chrome::{ChromeBuild, Pages};
-use crate::render::serve::Tree;
-use crate::render::{self, Drawer, Scales, runtime};
-use crate::settings::Settings;
-use crate::shots::{ElementList, Size};
 use crate::verify::{self, Boards};
+use drawing::design::{self, DesignSystem};
+use drawing::element_list::{ElementList, Size};
+use drawing::names::{Name, Previews};
+use drawing::render::chrome::{ChromeBuild, Pages};
+use drawing::render::serve::Tree;
+use drawing::render::{self, Drawer, Scales, runtime};
+use drawing::settings::Settings;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

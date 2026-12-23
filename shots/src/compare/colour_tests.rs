@@ -1,6 +1,6 @@
 use super::*;
-use crate::names::Platform;
-use crate::shots::Cover;
+use drawing::element_list::Cover;
+use drawing::names::Platform;
 
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -235,7 +235,7 @@ fn hex_formats_colours() {
     assert_eq!(hex([10, 20, 30]), "#0A141E");
 }
 
-fn side<'a>(elements: &'a [crate::shots::Element], picture: &'a Picture) -> Side<'a> {
+fn side<'a>(elements: &'a [drawing::element_list::Element], picture: &'a Picture) -> Side<'a> {
     Side {
         elements,
         picture,
@@ -246,7 +246,7 @@ fn side<'a>(elements: &'a [crate::shots::Element], picture: &'a Picture) -> Side
     }
 }
 
-fn labelled(role: Role, words: &str, colour: Option<&str>) -> crate::shots::Element {
+fn labelled(role: Role, words: &str, colour: Option<&str>) -> drawing::element_list::Element {
     let mut e = crate::compare::normalize::tests::element(role, Some(words), None);
     e.bounds = Bounds {
         x: 0.0,
@@ -254,7 +254,7 @@ fn labelled(role: Role, words: &str, colour: Option<&str>) -> crate::shots::Elem
         width: 8.0,
         height: 8.0,
     };
-    e.text = colour.map(|c| crate::shots::TextStyle {
+    e.text = colour.map(|c| drawing::element_list::TextStyle {
         size: None,
         weight: None,
         color: Some(c.to_string()),
@@ -603,7 +603,7 @@ fn text_warns_when_only_one_picture_has_measurable_glyph_colour() {
 /// A picture of an 8 x 8 element box that a covering element hides: the
 /// pictures differ, as they do when the covering view draws different pixels.
 fn warn_with_cover(
-    cover: impl Fn(&mut Vec<crate::shots::Element>),
+    cover: impl Fn(&mut Vec<drawing::element_list::Element>),
     board: &Picture,
     shot: &Picture,
 ) -> Vec<String> {
@@ -629,7 +629,7 @@ fn warn_with_cover(
     .collect()
 }
 
-fn sheet(parent: Option<usize>, bounds: Bounds) -> crate::shots::Element {
+fn sheet(parent: Option<usize>, bounds: Bounds) -> drawing::element_list::Element {
     let mut sheet = crate::compare::normalize::tests::element(Role::Other, None, parent);
     sheet.bounds = bounds;
     sheet
@@ -757,7 +757,7 @@ fn a_dimmer_glyph_that_fills_its_strokes_still_warns() {
 }
 
 /// An Android window: a tree of its own whose root's native role says so.
-fn window(native: &str, bounds: Bounds) -> crate::shots::Element {
+fn window(native: &str, bounds: Bounds) -> drawing::element_list::Element {
     let mut window = sheet(None, bounds);
     window.native = native.to_string();
     window
@@ -765,7 +765,7 @@ fn window(native: &str, bounds: Bounds) -> crate::shots::Element {
 
 /// How many colour warnings the `list` of <platform> gives, as the board's
 /// and the shot's list, when the pictures differ only in the glyph colour.
-fn warnings_in(platform: Platform, list: Vec<crate::shots::Element>) -> usize {
+fn warnings_in(platform: Platform, list: Vec<drawing::element_list::Element>) -> usize {
     let draw = |ink: Rgb| glyphs(ink, [40, 40, 48]);
     let (board, shot) = (draw([255, 255, 255]), draw([224, 224, 224]));
     let found = crate::compare::compare(
@@ -793,7 +793,7 @@ const OVER: Bounds = Bounds {
 };
 
 /// A page root that holds the text, and the text, which sits inside OVER.
-fn page_with_text() -> Vec<crate::shots::Element> {
+fn page_with_text() -> Vec<drawing::element_list::Element> {
     let page = Bounds {
         x: -50.0,
         y: -50.0,
@@ -941,7 +941,7 @@ fn boxed(
     role: Role,
     words: &str,
     (x, y, width, height): (f64, f64, f64, f64),
-) -> crate::shots::Element {
+) -> drawing::element_list::Element {
     let mut e = labelled(role, words, None);
     e.bounds = Bounds {
         x,
@@ -955,8 +955,8 @@ fn boxed(
 /// The colour warnings of <platform>'s pair of lists, with no measured move.
 fn colour_warnings(
     platform: Platform,
-    (b, board): (&[crate::shots::Element], &Picture),
-    (s, shot): (&[crate::shots::Element], &Picture),
+    (b, board): (&[drawing::element_list::Element], &Picture),
+    (s, shot): (&[drawing::element_list::Element], &Picture),
 ) -> Vec<String> {
     let found = crate::compare::compare(platform, b, s, crate::compare::Slots::NONE, false);
     pairs(platform, &side(b, board), &side(s, shot), &found.pairs, &[])

@@ -1,27 +1,19 @@
-//! What differs between platforms in the shots checker. Each platform has one
-//! `Backend` that holds its facts: the words and extensions of its files, how
-//! its harness source declares shots, the harness it gives apps, how a board
-//! is read to compare with its shots, and what the comparison allows. No other
-//! module matches on `Platform`; each asks the platform's backend (`of`).
+//! What differs between platforms in the shots checker beyond drawing
+//! (`drawing::backend`). Each platform has one `Backend` that holds its facts:
+//! the extensions of its files, how its harness source declares shots, the
+//! harness it gives apps, how the comparison reads its shots and what it
+//! allows. No other module of the checker matches on `Platform`; each asks the
+//! platform's backend (`of`).
 
 use crate::declared::{DeclarationFolders, Declared, DeclaredError};
 use crate::harness::Harness;
-use crate::names::{App, Platform};
+use drawing::names::{App, Platform};
 use std::path::Path;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WindowOrder {
-    BeforePage,
-    AfterPage,
-    WithParent,
-}
-
-/// How the board reader reads a board for a platform.
+/// How the comparison reads a shot and its board on a platform, beside what
+/// reading the board takes (`drawing::backend::Facts`).
 #[derive(Clone, Copy)]
 pub(crate) struct Reading {
-    /// Whether a Chrome role of a node is a window over the page, which the
-    /// board reader reads as a tree of its own.
-    pub(crate) window_role: fn(&str) -> bool,
     /// Whether a Chrome role of the root of a board's tree is a window whose
     /// picture hides the page under its box, so that an element of the page
     /// there is neither missing nor extra (`cover::under_window`). A Mac
@@ -32,21 +24,9 @@ pub(crate) struct Reading {
     /// tree lists after the table's rows and which holds the rows' own cells:
     /// it draws nothing over them.
     pub(crate) column_role: fn(&str) -> bool,
-    pub(crate) window_order: WindowOrder,
-    /// Whether a button that opens a menu or list reads as a pop-up. Compose
-    /// cannot say that of a button.
-    pub(crate) menu_button_is_popup: bool,
     /// Whether the platform's shots list the windows over the screen. When
     /// not, only the board's list says what covers what.
     pub(crate) shot_lists_windows: bool,
-    /// The value a board writes for a secure field holding <typed>.
-    pub(crate) secure_value: fn(&str) -> String,
-    /// What the board of a component's preview row takes in.
-    pub(crate) row_board: RowBoard,
-    /// Whether the platform's shot gives a slider the text a screen reader
-    /// speaks (VoiceOver's accessibility value), rather than its number. A
-    /// progress bar's shot value is a number on every platform.
-    pub(crate) range_value_is_spoken: bool,
     /// Whether the platform's shots give each text's font size and weight,
     /// so that a text whose shot gives no font is one the checker could not
     /// compare. iOS gives no text's font, and Compose leaves some weights out.
@@ -54,18 +34,6 @@ pub(crate) struct Reading {
     /// Whether the platform's shots give each field's text selection, so that
     /// a field whose shot gives none selects none.
     pub(crate) shot_reads_text_selection: bool,
-}
-
-/// What the board of a component's preview row takes in, which is the frame
-/// the platform's harness draws the component in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowBoard {
-    /// The row's whole cell. The harness's window grows to any cell.
-    Cell,
-    /// The box of the part of what the cell holds that shows. The harness
-    /// draws on a screen of a fixed size, narrower than the cell of a preview
-    /// row.
-    Contents,
 }
 
 /// The kind of glass face the checker measures on this platform.
@@ -113,9 +81,6 @@ pub(crate) struct Allowances {
     /// Cancel button, which a tap outside the sheet replaces, so the shot
     /// lists none for the Cancel a board draws under it.
     pub(crate) sheet_omits_cancel: bool,
-    /// Whether a title text's box spans the title bar, so that a board's text
-    /// box is the line it sits on.
-    pub(crate) spanning_title_box: bool,
     /// Maximum rounding difference between the logical size at scale and the PNG.
     pub(crate) picture_pixels: f64,
     pub(crate) window_frame: Option<WindowFrame>,
@@ -135,8 +100,6 @@ const SWIFTUI_JOINTS: &[&str] = &[" ", ", "];
 /// One platform's way of declaring shots, and of reading a board to compare
 /// with them.
 pub(crate) trait Backend {
-    /// The word in a shot's file name: `<name>@<file word>.png`.
-    fn file_word(&self) -> &'static str;
     /// Whether the platform's harness source holds capture code that declares
     /// its shots and takes them inside the app's own tests, rather than a fixture file that declares each shot by its name and a
     /// `shots-stage` command that serves its page.
@@ -183,9 +146,6 @@ struct Gpui;
 struct Web;
 
 impl Backend for Mac {
-    fn file_word(&self) -> &'static str {
-        "macos"
-    }
     fn holds_capture_code(&self) -> bool {
         true
     }
@@ -200,23 +160,9 @@ impl Backend for Mac {
     }
     fn reading(&self) -> Reading {
         Reading {
-            window_role: |role| role == "menu",
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |role| role == "AXColumn",
-            window_order: WindowOrder::WithParent,
-            menu_button_is_popup: true,
             shot_lists_windows: true,
-            // Mac comparisons keep whether the field is filled, because
-            // native secure controls report different numbers of bullets.
-            secure_value: |typed| {
-                if typed.is_empty() {
-                    String::new()
-                } else {
-                    "\u{F79A}".to_string()
-                }
-            },
-            row_board: RowBoard::Cell,
-            range_value_is_spoken: false,
             shot_reads_fonts: true,
             shot_reads_text_selection: true,
         }
@@ -227,7 +173,6 @@ impl Backend for Mac {
             board_font_advance_points: None,
             one_weight_ink: None,
             sheet_omits_cancel: false,
-            spanning_title_box: true,
             picture_pixels: 1.0,
             window_frame: Some(WindowFrame::TrafficLights),
             glass: Some(Glass::Alert),
@@ -237,9 +182,6 @@ impl Backend for Mac {
 }
 
 impl Backend for Ios {
-    fn file_word(&self) -> &'static str {
-        "ios"
-    }
     fn holds_capture_code(&self) -> bool {
         true
     }
@@ -256,23 +198,11 @@ impl Backend for Ios {
     }
     fn reading(&self) -> Reading {
         Reading {
-            // XCUITest lists an alert or an open menu alone: it hides the
-            // screen under it from the tree, as it does from VoiceOver. A
-            // board reads such a window before the screen, as on Android,
-            // so its list starts with what the shot lists.
-            window_role: |role| matches!(role, "menu" | "dialog"),
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
-            window_order: WindowOrder::BeforePage,
-            // SwiftUI's `Menu` reads as a button on iOS.
-            menu_button_is_popup: false,
             // The iOS harness lists none of the screen under a window, so
             // only the board's list says what covers what.
             shot_lists_windows: false,
-            secure_value: plain_bullets,
-            // A preview row's cell can be wider than the simulator's screen.
-            row_board: RowBoard::Contents,
-            range_value_is_spoken: true,
             shot_reads_fonts: false,
             shot_reads_text_selection: false,
         }
@@ -302,9 +232,6 @@ impl Backend for Ios {
 }
 
 impl Backend for Android {
-    fn file_word(&self) -> &'static str {
-        "android"
-    }
     fn holds_capture_code(&self) -> bool {
         true
     }
@@ -319,17 +246,11 @@ impl Backend for Android {
     }
     fn reading(&self) -> Reading {
         Reading {
-            window_role: |role| matches!(role, "menu" | "dialog"),
             hiding_role: |role| matches!(role, "menu" | "dialog"),
             column_role: |_| false,
-            window_order: WindowOrder::BeforePage,
-            menu_button_is_popup: false,
             // The Android harness records no window in its list (it writes
             // Compose roles, never menu or dialog).
             shot_lists_windows: false,
-            secure_value: plain_bullets,
-            row_board: RowBoard::Cell,
-            range_value_is_spoken: false,
             shot_reads_fonts: false,
             shot_reads_text_selection: false,
         }
@@ -351,7 +272,6 @@ impl Backend for Android {
                 most: 1.07,
             }),
             sheet_omits_cancel: false,
-            spanning_title_box: false,
             picture_pixels: 1.0,
             window_frame: None,
             glass: None,
@@ -361,9 +281,6 @@ impl Backend for Android {
 }
 
 impl Backend for Gpui {
-    fn file_word(&self) -> &'static str {
-        "gpui"
-    }
     fn holds_capture_code(&self) -> bool {
         true
     }
@@ -386,12 +303,10 @@ impl Backend for Gpui {
         None
     }
     fn reading(&self) -> Reading {
-        let overlay = |role: &str| matches!(role, "menu" | "dialog" | "alertdialog");
         Reading {
-            window_order: WindowOrder::AfterPage,
-            window_role: overlay,
-            hiding_role: overlay,
-            menu_button_is_popup: true,
+            // An overlay, which the board reader reads as a window, hides
+            // what is under it.
+            hiding_role: drawing::backend::of(Platform::Gpui).window_role,
             shot_reads_fonts: true,
             shot_reads_text_selection: true,
             ..Web.reading()
@@ -407,9 +322,6 @@ impl Backend for Gpui {
 }
 
 impl Backend for Web {
-    fn file_word(&self) -> &'static str {
-        "web"
-    }
     fn holds_capture_code(&self) -> bool {
         false
     }
@@ -424,15 +336,9 @@ impl Backend for Web {
     }
     fn reading(&self) -> Reading {
         Reading {
-            window_role: |_| false,
             hiding_role: |_| false,
             column_role: |_| false,
-            window_order: WindowOrder::WithParent,
-            menu_button_is_popup: false,
             shot_lists_windows: true,
-            secure_value: plain_bullets,
-            row_board: RowBoard::Cell,
-            range_value_is_spoken: false,
             shot_reads_fonts: false,
             shot_reads_text_selection: false,
         }
@@ -443,23 +349,10 @@ impl Backend for Web {
             board_font_advance_points: None,
             one_weight_ink: None,
             sheet_omits_cancel: false,
-            spanning_title_box: false,
             picture_pixels: 1.0,
             window_frame: None,
             glass: None,
             text_joints: &[" "],
         }
     }
-}
-
-/// One bullet for each typed character, as Compose and Chrome write one.
-fn plain_bullets(typed: &str) -> String {
-    typed.chars().map(|_| '\u{2022}').collect()
-}
-
-/// The platform whose word in a shot's file name is <word>.
-pub(crate) fn from_file_word(word: &str) -> Option<Platform> {
-    Platform::ALL
-        .into_iter()
-        .find(|platform| of(*platform).file_word() == word)
 }

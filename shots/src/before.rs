@@ -55,7 +55,7 @@ mod warnings;
 
 use crate::compare::{Aspect, SinceBase};
 use crate::findings_file::{Element, Seen, What};
-use crate::shots::Role;
+use drawing::element_list::Role;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

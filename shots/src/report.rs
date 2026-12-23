@@ -4,9 +4,10 @@
 
 use crate::compare::{self, Finding, Warning};
 use crate::component_files::{self, Listing};
-use crate::shots::{ElementList, Picture, Shot};
+use crate::shots::{Picture, Shot};
 use crate::verify::{Checked, Outcome};
 use boards::escape_html as esc;
+use drawing::element_list::ElementList;
 use std::path::Path;
 
 /// Appends formatted text to a string.
@@ -69,7 +70,7 @@ pub(crate) fn load_shot(report: &Path, scene: &str) -> Result<Shot, String> {
 /// A box drawn over a picture: where, what kind of finding, and its sentence.
 struct Mark {
     class: &'static str,
-    bounds: crate::shots::Bounds,
+    bounds: drawing::element_list::Bounds,
     sentence: String,
 }
 
@@ -139,7 +140,7 @@ fn marks(pair: &Checked) -> (Vec<Mark>, Vec<Mark>) {
     (board, shot)
 }
 
-fn frame(src: &str, size: &crate::shots::Size, marks: &[Mark]) -> String {
+fn frame(src: &str, size: &drawing::element_list::Size, marks: &[Mark]) -> String {
     let mut html = format!(
         "<div class=\"frame\" style=\"width:{w}px;height:{h}px\"><img src=\"{src}\" width=\"{w}\" height=\"{h}\" alt=\"\">",
         src = esc(src),

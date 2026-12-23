@@ -6,8 +6,8 @@
 //! functions the app's `shots-preview-calls` line names.
 
 use crate::declared::Declared;
-use crate::design::board_is_file;
-use crate::names::{Name, Previews, state_id};
+use drawing::design::board_is_file;
+use drawing::names::{Name, Previews, state_id};
 use regex::Regex;
 use std::path::Path;
 

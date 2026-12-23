@@ -35,18 +35,25 @@ MEMBER_COMPILE_DATA = {
     "shots": [":android_harness", ":mac_harness", ":ios_host", ":ios_shared", ":ios_tests"],
 }
 
-# The whole test run of the shots checker takes minutes.
-TEST_SIZES = {"shots": "large"}
+# The whole test run of the drawing code, and of the shots checker, takes
+# minutes.
+TEST_SIZES = {"drawing": "large", "shots": "large"}
 # The pinned Chrome the tests draw with, so that none downloads it, and the file
 # of its archive whose path tells a test where the archive is (MODULE.bazel,
-# shots/src/render/fixture.rs).
+# drawing/src/render/fixture.rs).
 CHROME_FILE = "@chrome_mac_arm64//:chrome-mac-arm64/ABOUT"
-TEST_DATA = {"shots": ["@chrome_mac_arm64//:files", CHROME_FILE]}
-TEST_ENV = {"shots": {"SHOTS_TEST_CHROME": f'"$(rlocationpath {CHROME_FILE})"'}}
+_CHROME_DATA = ["@chrome_mac_arm64//:files", CHROME_FILE]
+_CHROME_ENV = {"SHOTS_TEST_CHROME": f'"$(rlocationpath {CHROME_FILE})"'}
+TEST_DATA = {"drawing": _CHROME_DATA, "shots": _CHROME_DATA}
+TEST_ENV = {"drawing": _CHROME_ENV, "shots": _CHROME_ENV}
 
 # Apps compile the harness sources from the same module as the shots
 # programs. The hosted iPhone tests use the Mac display without its renderer.
 EXTRA = {
+    "drawing": """
+# The tests' script fills it (//bazel:chrome_test.bzl).
+exports_files(["src/render/chrome/fonts.conf"])
+""",
     "shots": """
 filegroup(
     name = "style_files",
@@ -79,11 +86,7 @@ filegroup(
     ] + glob(["harness-tests/mac/*.swift"]),
 )
 
-exports_files([
-    "harness-tests/mac/test.sh",
-    # The tests' script fills it (//bazel:chrome_test.bzl).
-    "src/render/chrome/fonts.conf",
-])
+exports_files(["harness-tests/mac/test.sh"])
 
 filegroup(
     name = "mac_display",

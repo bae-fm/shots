@@ -24,7 +24,7 @@ _to_linux = transition(
 )
 
 # The tests' fixture links into their cache, as the unpacked pinned archive, the
-# folder two above the file SHOTS_TEST_CHROME names (shots/src/render/fixture.rs).
+# folder two above the file SHOTS_TEST_CHROME names (drawing/src/render/fixture.rs).
 # The script makes that folder, with a launcher of the given Chrome with its
 # libraries and its one font, so that the tests start that Chrome.
 #
@@ -86,7 +86,7 @@ _chrome_test = rule(
         "_chrome_files": attr.label(default = Label("@chrome_linux_x86_64//:files")),
         "_libraries": attr.label(default = Label("@chrome_libraries_linux_x86_64//:libraries")),
         "_last_resort_font": attr.label(default = Label("@last_resort_font//file"), allow_single_file = True),
-        "_fontconfig": attr.label(default = Label("//shots:src/render/chrome/fonts.conf"), allow_single_file = True),
+        "_fontconfig": attr.label(default = Label("//drawing:src/render/chrome/fonts.conf"), allow_single_file = True),
     },
 )
 

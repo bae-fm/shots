@@ -3,7 +3,7 @@
 
 use super::INK_TOLERANCE;
 use super::ink::{Background, Inked, Unmeasured};
-use crate::shots::Bounds;
+use drawing::element_list::Bounds;
 
 /// A run of ink rows lower than this share of the font size is part of a
 /// line, not a line: an accent or a dot over a letter, which some renderers

@@ -13,8 +13,8 @@
 pub(crate) mod web;
 
 use crate::declared::Declared;
-use crate::names::{App, Apps, Name, Prefix};
 use crate::shots::Shot;
+use drawing::names::{App, Apps, EXTENSIONS, FAILED, Name, Prefix};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -51,7 +51,7 @@ pub(crate) fn selected(
             if !base {
                 return Err(CaptureError::UnknownPrefix(prefix.as_str().to_string()));
             }
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "the prefix '{}' starts no declared shot at the merge base, so the run takes none for it",
                 prefix.as_str()
             ));
@@ -67,7 +67,7 @@ pub(crate) fn selected(
         if !base {
             return Err(CaptureError::NothingSelected(app.name.clone()));
         }
-        crate::log::note(format_args!(
+        drawing::log::note(format_args!(
             "no declared {} shot is selected at the merge base, so the run has no pairs",
             app.name
         ));
@@ -94,7 +94,7 @@ pub(crate) struct Taken {
 /// Prints a line for each of the shots <failed>.
 pub(crate) fn print_failed(failed: &[Failed]) {
     for failed in failed {
-        crate::log::outcome(format_args!("FAIL {}: {}", failed.name, failed.why));
+        drawing::log::outcome(format_args!("FAIL {}: {}", failed.name, failed.why));
     }
 }
 
@@ -130,16 +130,6 @@ pub(crate) fn taken(
         failed: Vec::new(),
     })
 }
-
-const EXTENSIONS: [&str; 2] = ["png", "json"];
-
-/// The extension of the file in which a harness writes why it could not take
-/// a scene.
-const FAILED: &str = "failed";
-
-/// The extensions of the files a harness writes for a scene: its picture and
-/// its element list, or why it could not take the scene.
-pub const WRITTEN: [&str; 3] = [EXTENSIONS[0], EXTENSIONS[1], FAILED];
 
 /// The file in which the ios harness's UI test names the scene it shoots
 /// (ShotRunner.swift `progressFile`), and which it finds at its start when
@@ -216,7 +206,7 @@ pub(crate) fn inspect(
     mut problems: impl FnMut(&Name) -> Vec<String>,
 ) -> Result<Taken, CaptureError> {
     for name in &taken.not_taken {
-        crate::log::note(format_args!("{name}: {TAKES_FOCUS}"));
+        drawing::log::note(format_args!("{name}: {TAKES_FOCUS}"));
     }
     let declared_here: Vec<Name> = declared
         .iter()

@@ -102,7 +102,7 @@ def main():
             changes += formatted(root, suffix, picked, check)
 
     whole = any(workspace_input(f) for f in files)
-    crates = [f for f in files if f.startswith(("boards/", "shots/")) and crate_input(root, f)]
+    crates = [f for f in files if f.startswith(("boards/", "drawing/", "shots/")) and crate_input(root, f)]
     if whole or crates:
         before = changed_files(root)
         generate = [sys.executable, os.environ["BUILD_GEN"], "--root", str(root)]

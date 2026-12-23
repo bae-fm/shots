@@ -2,7 +2,7 @@
 //!
 //! The checker draws every board of canvas.json and every component's
 //! preview page, and reads each design-system component drawn there with
-//! the props it was drawn with (render/instances.rs). A prop is part of a
+//! the props it was drawn with (drawing/src/render/instances.rs). A prop is part of a
 //! component's state when its value is
 //!
 //! - `true`: a boolean prop that is `false` or unset is one value, unset; or
@@ -35,10 +35,10 @@
 
 use crate::Checker;
 use crate::cli::StatesArgs;
-use crate::design;
-use crate::render;
-use crate::render::instances::Instance;
-use crate::render::pages::{self, Context, Page};
+use drawing::design;
+use drawing::render;
+use drawing::render::instances::Instance;
+use drawing::render::pages::{self, Context, Page};
 use futures::StreamExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -303,7 +303,7 @@ pub(crate) fn command(
         None => now,
     };
     for line in lines(&listed, args.against.as_deref()) {
-        crate::log::outcome(line);
+        drawing::log::outcome(line);
     }
     Ok(args.against.is_none() || listed.is_empty())
 }

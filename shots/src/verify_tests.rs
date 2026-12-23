@@ -1,7 +1,7 @@
 use super::*;
 use crate::compare::regions::Region;
-use crate::failing::WarningKind;
-use crate::names::Apps;
+use drawing::failing::WarningKind;
+use drawing::names::Apps;
 
 fn name(text: &str) -> Name {
     Name::parse(text, &Apps::default()).unwrap()
@@ -276,13 +276,13 @@ fn paint_disc(picture: &mut Picture, scale: u32, middle: (f64, f64), radius: f64
 #[test]
 fn a_run_records_the_elements_as_the_comparison_read_them() {
     use crate::compare::normalize::tests::element;
-    use crate::shots::Role;
+    use drawing::element_list::Role;
 
     let scene = name("android.welcome.a");
     let list = |elements| ElementList {
         board: scene.to_string(),
         platform: scene.platform(),
-        size: crate::shots::Size {
+        size: drawing::element_list::Size {
             width: 64.0,
             height: 64.0,
         },
@@ -341,7 +341,7 @@ fn compare_window_cut(scene: &str, cut: f64, board: Picture, shot: Picture) -> A
 /// when no one read the window) with a shot.
 fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Picture) -> Analysis {
     let scene = name(scene);
-    let size = crate::shots::Size {
+    let size = drawing::element_list::Size {
         width: 64.0,
         height: 64.0,
     };
@@ -360,8 +360,8 @@ fn compare_with_window(scene: &str, cut: Option<f64>, board: Picture, shot: Pict
         clips: Vec::new(),
         materials: Vec::new(),
     };
-    let window = cut.map(|radius| crate::shots::WindowShape {
-        frame: crate::shots::Bounds {
+    let window = cut.map(|radius| drawing::element_list::WindowShape {
+        frame: drawing::element_list::Bounds {
             x: 0.0,
             y: 0.0,
             width: size.width,
@@ -454,7 +454,7 @@ fn a_run_passes_without_findings_or_problems() {
         components: Vec::new(),
         strays: vec![crate::component_files::Stray {
             file: "app/Shots/Components/MacGone.swift".into(),
-            platform: crate::names::Platform::Mac,
+            platform: drawing::names::Platform::Mac,
             why: "no preview".to_string(),
         }],
         unnamed: Vec::new(),
@@ -477,7 +477,7 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
     let finding = Finding::Missing(crate::compare::normalize::Entry {
         index: 0,
         folded: Vec::new(),
-        kind: crate::shots::Role::Text,
+        kind: drawing::element_list::Role::Text,
         words: "x".into(),
         value: String::new(),
         enabled: None,
@@ -485,7 +485,7 @@ fn pair_with_finding(against: Option<Against>) -> Checked {
         focused: None,
         selection: None,
     });
-    let list = crate::shots::ElementList::parse(crate::shots::tests::LIST).unwrap();
+    let list = drawing::element_list::ElementList::parse(crate::shots::tests::LIST).unwrap();
     Checked {
         name: name("mac.welcome.a"),
         board: Board {
@@ -716,7 +716,7 @@ fn a_pair_that_is_worse_by_a_warning_alone_fails_the_run() {
 
 #[test]
 fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_it() {
-    const CELL: crate::shots::Bounds = crate::shots::Bounds {
+    const CELL: drawing::element_list::Bounds = drawing::element_list::Bounds {
         x: 0.0,
         y: 0.0,
         width: 16.0,
@@ -815,7 +815,7 @@ fn cells_list(texts: &[(u32, u32)]) -> ElementList {
         })
         .collect();
     let mut list = ElementList::parse(crate::shots::tests::LIST).unwrap();
-    list.size = crate::shots::Size {
+    list.size = drawing::element_list::Size {
         width: 64.0,
         height: 64.0,
     };
@@ -830,7 +830,7 @@ fn cells_list(texts: &[(u32, u32)]) -> ElementList {
 #[test]
 fn the_comparison_keeps_elements_with_area_inside_their_picture() {
     use crate::compare::normalize::tests::element;
-    use crate::shots::Role;
+    use drawing::element_list::Role;
 
     let mut play = element(Role::Button, Some("Play"), None);
     play.bounds.width = 0.0;
@@ -1158,7 +1158,7 @@ fn an_element_whose_box_moved_off_its_unchanged_drawing_has_no_new_move() {
 /// The warnings of a screen with three texts, whose shot draws in grey on
 /// white what the board draws in white on grey and has the third text a cell
 /// lower, with the system's material in <materials>.
-fn warnings_with_material(materials: Vec<crate::shots::Bounds>) -> Vec<Warning> {
+fn warnings_with_material(materials: Vec<drawing::element_list::Bounds>) -> Vec<Warning> {
     let (board, shot) = ([(0, 0), (0, 1), (2, 1)], [(0, 0), (0, 1), (2, 2)]);
     let mut list = cells_list(&shot);
     list.materials = materials;
@@ -1194,7 +1194,7 @@ fn no_colour_or_area_inside_the_system_s_material_warns_and_a_moved_row_still_do
     };
     let without = warnings_with_material(Vec::new());
     assert!(colours_or_areas(&without) > 0);
-    let within = warnings_with_material(vec![crate::shots::Bounds {
+    let within = warnings_with_material(vec![drawing::element_list::Bounds {
         x: 0.0,
         y: 0.0,
         width: 64.0,
@@ -1235,8 +1235,8 @@ fn gpui_capture_compares_an_inset_window_on_an_opaque_background() {
         list: list.clone(),
         picture,
     };
-    list.window = Some(crate::shots::WindowShape {
-        frame: crate::shots::Bounds {
+    list.window = Some(drawing::element_list::WindowShape {
+        frame: drawing::element_list::Bounds {
             x: 4.0,
             y: 4.0,
             width: 56.0,

@@ -17,12 +17,12 @@
 
 use crate::Checker;
 use crate::cli::DrawsArgs;
-use crate::design;
-use crate::names::Name;
-use crate::render;
-use crate::render::Drawer;
-use crate::render::chrome::{ChromeBuild, Pages};
-use crate::render::pages::{self, Context, Page, SCALE};
+use drawing::design;
+use drawing::names::Name;
+use drawing::render;
+use drawing::render::Drawer;
+use drawing::render::chrome::{ChromeBuild, Pages};
+use drawing::render::pages::{self, Context, Page, SCALE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -42,7 +42,7 @@ pub(crate) struct Picture {
 }
 
 impl Picture {
-    fn of(png: &[u8], elements: &[crate::shots::Element]) -> Result<Self, String> {
+    fn of(png: &[u8], elements: &[drawing::element_list::Element]) -> Result<Self, String> {
         Ok(Self {
             png: png.to_vec(),
             elements: serde_json::to_string(elements).map_err(|e| e.to_string())?,
@@ -296,8 +296,9 @@ fn draw_screens(
     .boards_into(&hashes, &scales, out.path())?;
     let mut drawn = Drawings::new();
     for name in &names {
-        let list = crate::shots::ElementList::load(&out.path().join(format!("{name}.json")))
-            .map_err(|e| e.to_string())?;
+        let list =
+            drawing::element_list::ElementList::load(&out.path().join(format!("{name}.json")))
+                .map_err(|e| e.to_string())?;
         let file = out.path().join(format!("{name}.png"));
         let png =
             std::fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;

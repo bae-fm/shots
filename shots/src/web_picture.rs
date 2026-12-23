@@ -3,10 +3,10 @@
 //! pixels per point, and once the page has loaded and its fonts are in,
 //! pictures it when it has settled (`once_settled`).
 
-use crate::render::chrome::{self, ChromeError, DrawPage, Pages};
 use chromiumoxide::cdp::browser_protocol::emulation::SetDeviceMetricsOverrideParams;
 use chromiumoxide::cdp::browser_protocol::page::{CaptureScreenshotFormat, Viewport};
 use chromiumoxide::page::ScreenshotParams;
+use drawing::render::chrome::{self, ChromeError, DrawPage, Pages};
 use std::time::Duration;
 use tokio::time::Instant;
 

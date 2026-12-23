@@ -1,7 +1,7 @@
 //! Sequence alignment of the two reading orders: the longest common
 //! subsequence of their (kind, words) keys.
 
-use crate::shots::Role;
+use drawing::element_list::Role;
 
 pub(crate) type Key = (Role, String);
 

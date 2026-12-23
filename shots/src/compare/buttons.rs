@@ -10,7 +10,7 @@ use super::colour::{Lab, Rgb, background_of, delta_e, is_foreground, pixel};
 use super::components::components;
 use super::corners::Corners;
 use super::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, PictureSide, Side};
-use crate::shots::Bounds;
+use drawing::element_list::Bounds;
 
 /// The window's top left, in points, where the buttons sit.
 const STRIP: (f64, f64) = (96.0, 48.0);

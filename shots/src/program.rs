@@ -31,7 +31,7 @@ pub fn main(args: &[String]) -> bool {
     let setup = volume().and_then(|volume| {
         Ok((
             own_versions()?,
-            crate::draw_program::folders(&volume),
+            drawing::draw_program::folders(&volume),
             boards::Git::find().map_err(|e| e.to_string())?,
         ))
     });
@@ -46,7 +46,7 @@ pub fn main(args: &[String]) -> bool {
             args,
         ),
         Err(message) => {
-            crate::log::note(message);
+            drawing::log::note(message);
             false
         }
     }

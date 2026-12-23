@@ -4,8 +4,8 @@
 //! (builds' build_source.rs lists this file as unversioned): the pictures and
 //! runs builds stores stay valid.
 
-use crate::names::Prefix;
 use clap::{Args, Parser, Subcommand};
+use drawing::names::Prefix;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -99,7 +99,7 @@ pub(crate) enum Action {
         /// as android:moved, which a repo's .shots gives with a
         /// `shots-failing` line. Repeat for each.
         #[arg(long, value_parser = crate::failing::choice)]
-        failing: Vec<(String, crate::failing::WarningKind)>,
+        failing: Vec<(String, drawing::failing::WarningKind)>,
     },
     /// Write a platform's harness, the code that takes an app's shots inside
     /// the app's own tests, into a folder that those tests compile. The command writes the folder whole, with a .gitignore that

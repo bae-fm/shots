@@ -59,7 +59,7 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 # The Chrome that draws Android, GPUI and web boards on Linux, and the Debian
 # libraries it loads, which the drawing action takes as inputs (shots/rules.bzl).
 # The version is the one every board hash names (PINNED in
-# shots/src/render/chrome.rs): the drawing fails when the two differ.
+# drawing/src/render/chrome.rs): the drawing fails when the two differ.
 http_archive(
     name = "chrome_linux_x86_64",
     build_file_content = """exports_files(["chrome"], visibility = ["//visibility:public"])
@@ -75,8 +75,8 @@ filegroup(
     url = "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/linux64/chrome-linux64.zip",
 )
 
-# The same Chrome for the Mac, which shots' tests take as data, so that no test
-# downloads it (shots/src/render/fixture.rs). The tests fail when this version
+# The same Chrome for the Mac, which the tests of drawing and shots take as
+# data, so that no test downloads it (drawing/src/render/fixture.rs). The tests fail when this version
 # differs from PINNED. A test built for Linux takes none of its files.
 http_archive(
     name = "chrome_mac_arm64",
@@ -101,7 +101,7 @@ filegroup(
 # Chrome draws its own window's text with it, which with no font at all stops
 # the browser from answering, and a character that no font of a page has draws
 # from it, which the drawing tells apart and fails on
-# (shots/src/render/own_fonts.rs).
+# (drawing/src/render/own_fonts.rs).
 http_file(
     name = "last_resort_font",
     downloaded_file_path = "LastResortHE-Regular.ttf",

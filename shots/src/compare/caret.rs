@@ -6,7 +6,7 @@ use super::Side;
 use super::colour::{Rgb, background_of, is_foreground, pixel};
 use super::components::joined_components;
 use super::ink::Rect;
-use crate::shots::{Bounds, Role};
+use drawing::element_list::{Bounds, Role};
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 

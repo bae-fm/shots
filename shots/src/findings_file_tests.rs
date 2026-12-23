@@ -3,11 +3,11 @@ use crate::compare::normalize::{Entry, enabled_state};
 use crate::compare::regions::Region;
 use crate::compare::{Aspect, Finding, Part, Warning};
 use crate::component_files::{Component, Listing, Place, Row};
-use crate::names::Apps;
-use crate::names::{App, Name, Platform};
 use crate::shots::tests::LIST;
-use crate::shots::{Bounds, ElementList, Role};
 use crate::verify::Checked;
+use drawing::element_list::{Bounds, ElementList, Role};
+use drawing::names::Apps;
+use drawing::names::{App, Name, Platform};
 
 /// The checker version the tests write and read files of.
 const VERSION: &str = "v1";
@@ -456,7 +456,7 @@ fn moved_fails() -> Checked {
             },
         ],
     );
-    pair.failing = [crate::failing::WarningKind::Moved].into();
+    pair.failing = [drawing::failing::WarningKind::Moved].into();
     pair
 }
 

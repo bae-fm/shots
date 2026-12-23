@@ -4,7 +4,8 @@ board picture and each comparison by what it is made from.
 
 `builds shots take` writes, for each take, a BUILD file that declares these
 targets for the scenes it takes (take.bzl gives the file to the app's repo).
-Where each action runs (src/draw_program.rs, src/compare_program.rs):
+Where each action runs (drawing/src/draw_program.rs,
+src/compare_program.rs):
 
 - ShotsDesignSystem and ShotsPrepare run on Linux on x86-64: they read and
   write design files. The design system's bundler runs on the build's Python.
@@ -41,12 +42,12 @@ _DRAWING = "drawing"
 
 # The cores a drawing action asks its worker for, as the worker's `cpu_count`.
 # The action draws its boards one at a time, each on one page of a Chrome of
-# its own (src/render.rs, `draw_with`), and a drawing page keeps up to two
+# its own (drawing/src/render.rs, `draw_with`), and a drawing page keeps up to two
 # cores busy: Chrome's renderer, its one raster thread, its compositor and its
 # browser process. In the action logs of two Macs, 37,000 drawing actions used
 # 1.6 cores on average while their Mac had cores free, 1.9 at the 90th
 # percentile and 2.3 at most. The worker counts these cores, so the page takes
-# none of the host's page slots (src/render/chrome.rs, `Pages`).
+# none of the host's page slots (drawing/src/render/chrome.rs, `Pages`).
 _DRAWING_CORES = "2"
 
 _ON_A_MAC = exec_group(exec_compatible_with = [str(Label("@platforms//os:macos"))])
@@ -61,12 +62,12 @@ _PREPARING_EXEC_GROUPS = {_PREPARING: _ON_LINUX}
 _COMPARING_EXEC_GROUPS = {_COMPARING: _ON_LINUX}
 
 # A drawing on Linux runs `sh`, `pkill` and `pgrep`, which end what Chrome
-# leaves behind (src/render/chrome.rs, `Watchdog`).
+# leaves behind (drawing/src/render/chrome.rs, `Watchdog`).
 _LINUX_PATH = {"PATH": "/usr/bin:/bin"}
 
-def _program(name, group):
+def _program(target, group):
     return attr.label(
-        default = Label("//shots:" + name),
+        default = Label(target),
         executable = True,
         cfg = config.exec(group),
     )
@@ -90,7 +91,7 @@ shots_design_system = rule(
     doc = "The design system the boards load, built from the repo's files.",
     attrs = {
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
-        "_draw": _program("shots-draw", _PREPARING),
+        "_draw": _program("//drawing:shots-draw", _PREPARING),
         "_python": attr.label(
             default = Label("@rules_python//python:current_py_toolchain"),
             cfg = config.exec(_PREPARING),
@@ -147,7 +148,7 @@ shots_prepare = rule(
         "design_system": attr.label(allow_single_file = True, mandatory = True),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files and .shots."),
         "groups": attr.string_list_dict(mandatory = True, doc = "The scenes of each group, by the name of the group's shots_draw target."),
-        "_draw": _program("shots-draw", _PREPARING),
+        "_draw": _program("//drawing:shots-draw", _PREPARING),
     },
     exec_groups = _PREPARING_EXEC_GROUPS,
 )
@@ -203,7 +204,7 @@ _DRAW_ATTRS = {
     "prepared": attr.label(providers = [_Prepared], doc = "The shots_prepare target whose folder for this target's group the drawing reads. Without it, the target gathers its own folder."),
     "names": attr.string_list(mandatory = True, doc = "The scenes whose boards to draw."),
     "scale": attr.string(mandatory = True, doc = "The pixels per point to draw at."),
-    "_prepare": _program("shots-draw", _PREPARING),
+    "_prepare": _program("//drawing:shots-draw", _PREPARING),
 }
 
 _shots_draw_on_mac = rule(
@@ -211,7 +212,7 @@ _shots_draw_on_mac = rule(
     doc = "The rule of `shots_draw` for Mac and iPhone boards.",
     attrs = _DRAW_ATTRS | {
         "volume": attr.string(mandatory = True, doc = "The build volume, whose caches hold the pinned Chrome."),
-        "_draw": _program("shots-draw", _DRAWING),
+        "_draw": _program("//drawing:shots-draw", _DRAWING),
     },
     exec_groups = {_DRAWING: _ON_A_MAC, _PREPARING: _ON_LINUX},
 )
@@ -224,7 +225,7 @@ _shots_draw_on_linux = rule(
         "_chrome_files": attr.label(default = Label("@chrome_linux_x86_64//:files")),
         "_libraries": attr.label(default = Label("@chrome_libraries_linux_x86_64//:libraries")),
         "_last_resort_font": attr.label(default = Label("@last_resort_font//file"), allow_single_file = True),
-        "_draw": _program("shots-draw", _DRAWING),
+        "_draw": _program("//drawing:shots-draw", _DRAWING),
     },
     exec_groups = {_DRAWING: _ON_LINUX, _PREPARING: _ON_LINUX},
 )
@@ -274,7 +275,7 @@ shots_recheck = rule(
     attrs = {
         "findings": attr.label(allow_single_file = True, mandatory = True, doc = "The report's findings.json."),
         "pictures": attr.label_list(allow_files = True, doc = "The report's pictures and element lists."),
-        "_compare": _program("shots-compare", _COMPARING),
+        "_compare": _program("//shots:shots-compare", _COMPARING),
     },
     exec_groups = _COMPARING_EXEC_GROUPS,
 )
@@ -381,7 +382,7 @@ comparison printed.""",
         "taken": attr.label_list(allow_files = True, doc = "The shots the app's shots test took."),
         "taken_folder": attr.string(mandatory = True, doc = "The folder of the taken shots, in the repo of this target."),
         "windows": attr.bool(doc = "The take took the shots that take the keyboard focus."),
-        "_compare": _program("shots-compare", _COMPARING),
+        "_compare": _program("//shots:shots-compare", _COMPARING),
     },
     exec_groups = _COMPARING_EXEC_GROUPS,
 )

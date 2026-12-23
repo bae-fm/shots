@@ -1,7 +1,7 @@
 //! The shots checker: checks an app's shots against its design boards.
 //! builds runs it as `builds shots …` (`main`), in the builds program; it
 //! reads the repo it runs in, its design files and the `shots-` lines of its
-//! `.shots` (settings.rs), and names no app.
+//! `.shots` (drawing/src/settings.rs), and names no app.
 
 mod backend;
 mod before;
@@ -12,44 +12,40 @@ mod compare;
 pub mod compare_program;
 mod component_files;
 mod declared;
-mod design;
-pub mod draw_program;
 mod draws;
 mod failing;
 mod findings_file;
 mod harness;
-mod hex;
 mod lint;
 mod lists;
-mod log;
-mod names;
 mod pairs;
-mod part;
 pub mod program;
 mod recheck;
-mod render;
 mod report;
-mod settings;
 mod shots;
 mod states;
 mod verify;
 mod web_picture;
 
 pub use crate::board_sizes::entries as size_entries;
-pub use crate::capture::{WRITTEN as CAPTURE_EXTENSIONS, takes_scene};
+pub use crate::capture::takes_scene;
 use crate::cli::{Action, Cli, Selection};
 pub use crate::declared::{DeclarationFolders, Declared, declaration_folders, declared_scenes};
-use crate::names::{App, Platform};
-pub use crate::names::{ComponentName, Name, NameError, Prefix, ScreenName, selects};
 pub use crate::recheck::{ReportInputs, stage_reference};
 pub use crate::report::{board_picture, shot_picture};
-use crate::settings::Settings;
-pub use crate::settings::preview_name_selector;
-pub use crate::shots::Size;
 pub use crate::web_picture::{
     SETTLE_LIMIT as WEB_SETTLE_LIMIT, WebPage, WebPicture, WebPictureError, picture as web_picture,
 };
 use clap::Parser;
+pub use drawing::element_list::Size;
+use drawing::names::{self, App, Platform};
+pub use drawing::names::{
+    ComponentName, Name, NameError, Prefix, ScreenName, WRITTEN as CAPTURE_EXTENSIONS, selects,
+};
+pub use drawing::render::slots::CHROME_SLOTS_FOLDER;
+pub use drawing::settings::preview_name_selector;
+use drawing::settings::{self, Settings, SettingsError};
+use drawing::{log, render};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -70,7 +66,7 @@ pub struct Versions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckerVersions {
     /// A hash of the files that draw a board, which each board's hash names
-    /// (design.rs).
+    /// (drawing/src/design.rs).
     pub boards: String,
     /// Each platform's capture version.
     pub mac: String,
@@ -112,15 +108,10 @@ impl CheckerVersions {
 }
 
 /// The versions of a program that runs a step of the checker on its own
-/// (draw_program.rs, compare_program.rs): each is the first 8 bytes, in hex,
-/// of a sha256 of the program's executable, so the versions name the code the
-/// program was built from.
+/// (compare_program.rs, program.rs): each is the program's version
+/// (`drawing::program_version`).
 fn own_versions() -> Result<CheckerVersions, String> {
-    use sha2::{Digest, Sha256};
-    let program = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
-    let bytes =
-        std::fs::read(&program).map_err(|e| format!("cannot read {}: {e}", program.display()))?;
-    let version = crate::hex::hex(&Sha256::digest(&bytes)[..8]);
+    let version = drawing::program_version()?;
     Ok(CheckerVersions {
         boards: version.clone(),
         mac: version.clone(),
@@ -132,10 +123,28 @@ fn own_versions() -> Result<CheckerVersions, String> {
     })
 }
 
-/// The folder of the host's Chrome slot files, in the build volume's root. A
-/// name that starts with a dot is one of the volume's own, which `builds
-/// status` leaves out.
-pub const CHROME_SLOTS_FOLDER: &str = ".chrome-slots";
+/// The settings of the repo at <root> (`Settings::load`), refused when a
+/// `shots-stage` line names an app whose own tests take its shots, which no
+/// stage command serves.
+fn load_settings(root: &Path) -> Result<Settings, String> {
+    let settings = Settings::load(root).map_err(|e| e.to_string())?;
+    refuse_stage_of_capturing_apps(&settings).map_err(|e| e.to_string())?;
+    Ok(settings)
+}
+
+fn refuse_stage_of_capturing_apps(settings: &Settings) -> Result<(), SettingsError> {
+    match settings
+        .stage
+        .iter()
+        .find(|(app, _)| backend::of(app.platform).holds_capture_code())
+    {
+        Some((_, stage)) => Err(SettingsError::Line(
+            stage.line.clone(),
+            "names an app whose own tests take its shots",
+        )),
+        None => Ok(()),
+    }
+}
 
 /// What builds runs the checker with.
 pub struct Checker<'a> {
@@ -186,7 +195,7 @@ fn capture_web(
     app: &App,
     out: &Path,
 ) -> Result<capture::Taken, capture::CaptureError> {
-    let command = settings::of_app(&settings.stage, app).map(Vec::as_slice);
+    let command = settings::of_app(&settings.stage, app).map(|stage| stage.command.as_slice());
     capture::web::capture(&capture::web::Job {
         root,
         command,
@@ -282,7 +291,7 @@ impl NativeTake {
         prefixes: Vec<Prefix>,
         windows: bool,
     ) -> Result<Self, String> {
-        let settings = Settings::load(root).map_err(|e| e.to_string())?;
+        let settings = load_settings(root)?;
         let selection = Selection {
             apps: vec![app.name.clone()],
             prefixes,
@@ -494,7 +503,7 @@ fn finish(
     report_dir: &Path,
 ) -> Result<bool, String> {
     let passed = write_report(outcome, header, report_dir)?;
-    crate::log::note(format_args!(
+    drawing::log::note(format_args!(
         "report at {}",
         report_dir.join("index.html").display()
     ));
@@ -525,7 +534,7 @@ fn write_report(
 
 fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, String> {
     let root = repository_root(git)?;
-    let settings = Settings::load(&root).map_err(|e| e.to_string())?;
+    let settings = load_settings(&root)?;
     let read_declared = || declared::read(&root, &settings.declared).map_err(|e| e.to_string());
     match action {
         Action::Run {
@@ -541,7 +550,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                     let mut runs = Vec::new();
                     for path in std::iter::once(first).chain(rest) {
                         let run = before::Before::load(path, &checker.versions.comparison)?;
-                        crate::log::note(format_args!(
+                        drawing::log::note(format_args!(
                             "comparing with the run of {} ({})",
                             run.commit(),
                             path.display()
@@ -663,11 +672,11 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
             let previews = names::Previews::of(&root)?;
             let problems = lint::problems(&root, &settings.preview_calls, &previews, &declared);
             for problem in &problems {
-                crate::log::note(&problem.sentence);
+                drawing::log::note(&problem.sentence);
             }
             let design_only = component_files::design_only_problems(&root, &previews, &settings)?;
             for problem in &design_only {
-                crate::log::note(problem);
+                drawing::log::note(problem);
             }
             Ok(problems.is_empty() && design_only.is_empty())
         }
@@ -677,7 +686,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
             let listing = component_files::list(&root, &previews, &settings, &declared)?;
             component_files::check_names(&listing, &components)?;
             for line in component_files::lines(&listing, &components) {
-                crate::log::outcome(line);
+                drawing::log::outcome(line);
             }
             Ok(true)
         }
@@ -688,7 +697,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
         }
         Action::Runtime => {
             let checked = render::runtime::check(&root).map_err(|e| e.to_string())?;
-            crate::log::note(format_args!(
+            drawing::log::note(format_args!(
                 "runtime {}: {}",
                 checked.copy.sha256, checked.said
             ));
@@ -747,7 +756,7 @@ fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String])
         action => run(checker, git, action),
     };
     outcome.unwrap_or_else(|message| {
-        crate::log::note(message);
+        drawing::log::note(message);
         false
     })
 }
@@ -755,10 +764,24 @@ fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String])
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::Apps;
+    use drawing::names::Apps;
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("builds shots").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn a_stage_serves_the_pages_of_a_web_app_alone() {
+        let settings = Settings::parse("shots-stage web ./serve.sh {shot}\n").unwrap();
+        assert_eq!(refuse_stage_of_capturing_apps(&settings), Ok(()));
+        let settings = Settings::parse("shots-stage mac ./x.sh\n").unwrap();
+        assert_eq!(
+            refuse_stage_of_capturing_apps(&settings),
+            Err(SettingsError::Line(
+                "shots-stage mac ./x.sh".to_string(),
+                "names an app whose own tests take its shots"
+            ))
+        );
     }
 
     #[test]

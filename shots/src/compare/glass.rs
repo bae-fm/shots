@@ -6,7 +6,7 @@ use super::colour::{Lab, Rgb, delta_e, is_foreground};
 use super::ink::{Inked, Unmeasured, inked};
 use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side};
 use crate::backend::Glass;
-use crate::shots::{Bounds, Cover};
+use drawing::element_list::{Bounds, Cover};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UnreadGlass {

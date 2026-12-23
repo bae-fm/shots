@@ -228,55 +228,27 @@ fn text_columns_with_a_hidden_sample_use_the_ring_colour() {
 #[test]
 fn an_android_dialog_samples_its_surface_over_page_text() {
     use crate::compare::normalize::entries;
-    use crate::render::read::{Name, Origin, Raw, build};
-    use crate::shots::Cover;
 
-    let node = |id: &str, role: &str, words: &str, bounds, children: Vec<String>| Raw {
-        id: id.into(),
-        chrome_role: role.into(),
-        name: Some(Name {
-            text: words.into(),
-            origin: Origin::Given,
-        }),
-        children,
-        geometry: Some(
-            serde_json::from_value(serde_json::json!({
-                "bounds": bounds,
-                "node": if role == "dialog" { "element" } else { "text" },
-                "current": false,
-                "secret": false,
-                "in_selected": false,
-                "cover": Cover::Clear,
-            }))
-            .unwrap(),
-        ),
-        ..Raw::default()
-    };
     let area = at(5.0, 5.0, 20.0, 10.0);
-    let raw = [
-        Raw {
-            id: "page".into(),
-            chrome_role: "RootWebArea".into(),
-            children: vec!["under".into(), "dialog".into()],
-            ..Raw::default()
+    // The elements the board reader gives such a board, the dialog and its
+    // text before the page behind it.
+    let elements = [
+        Element {
+            native: "dialog".into(),
+            bounds: at(1.0, 1.0, 28.0, 18.0),
+            ..element(Role::Other, Some("Alert"), None)
         },
-        node(
-            "under",
-            "StaticText",
-            "Page text",
-            at(19.0, 3.0, 4.0, 3.0),
-            vec![],
-        ),
-        node(
-            "dialog",
-            "dialog",
-            "Alert",
-            at(1.0, 1.0, 28.0, 18.0),
-            vec!["message".into()],
-        ),
-        node("message", "StaticText", "Dialog text", area, vec![]),
+        Element {
+            native: "StaticText".into(),
+            bounds: area,
+            ..element(Role::Text, Some("Dialog text"), Some(0))
+        },
+        Element {
+            native: "StaticText".into(),
+            bounds: at(19.0, 3.0, 4.0, 3.0),
+            ..element(Role::Text, Some("Page text"), None)
+        },
     ];
-    let elements = build(&raw, Platform::Android).unwrap();
     let entries = entries(&elements);
     let entry = entries.iter().find(|e| e.words == "Dialog text").unwrap();
     let glyph = at(9.0, 8.0, 6.0, 4.0);

@@ -1,6 +1,6 @@
 use super::*;
 use crate::declared::Marks;
-use crate::names::Apps;
+use drawing::names::Apps;
 use std::path::PathBuf;
 
 fn declared(name: &str) -> Declared {
@@ -139,7 +139,7 @@ fn a_scene_the_harness_declares_with_no_board_is_a_problem() {
         "<x-dc></x-dc>",
     );
     let folders = [(
-        crate::names::App::named_for(crate::names::Platform::Mac),
+        drawing::names::App::named_for(drawing::names::Platform::Mac),
         vec!["app/Shots".to_string()],
     )];
     let declared = crate::declared::read(root.path(), &folders).unwrap();

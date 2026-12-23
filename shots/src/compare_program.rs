@@ -18,10 +18,9 @@
 //! itself (`own_versions`).
 
 use crate::before::Before;
-use crate::names::Prefix;
-use crate::settings::Settings;
 use crate::{CheckerVersions, capture, pairs, verify};
 use clap::{Parser, Subcommand};
+use drawing::names::Prefix;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -104,7 +103,7 @@ pub fn main(args: &[String]) -> bool {
         run(&root, &crate::own_versions()?, args)
     })();
     done.map(|()| true).unwrap_or_else(|message| {
-        crate::log::note(message);
+        drawing::log::note(message);
         false
     })
 }
@@ -122,7 +121,7 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
             names,
             into,
         } => {
-            let (_, names) = crate::draw_program::parse_names(root, &names)?;
+            let (_, names) = drawing::draw_program::parse_names(root, &names)?;
             pairs::check(&names, &taken, &boards, &into)
         }
         Step::Compare {
@@ -185,7 +184,7 @@ struct Comparing<'a> {
 }
 
 fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(), String> {
-    let settings = Settings::load(root).map_err(|e| e.to_string())?;
+    let settings = crate::load_settings(root)?;
     let declared = crate::declared::read(root, &settings.declared).map_err(|e| e.to_string())?;
     let before = match &job.before {
         Base::Run { findings, report } => Some(Before::load_with_pictures(

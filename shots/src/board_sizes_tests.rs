@@ -1,7 +1,7 @@
 use super::*;
 use crate::CheckerVersions;
-use crate::render::fixture::{copy_tree, folders};
-use crate::shots::{Bounds, ElementList};
+use drawing::element_list::{Bounds, ElementList};
+use drawing::render::fixture::{copy_tree, folders};
 
 /// The one state of a preview with no named rows.
 const SCENE: &str = "mac.component.row.default";

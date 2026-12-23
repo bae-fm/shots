@@ -15,8 +15,8 @@
 
 use crate::backend;
 use crate::declared::{self, DeclarationFolders, Declared};
-use crate::names::{App, Name, Platform, Previews};
-use crate::settings::{Settings, split_design_only};
+use drawing::names::{App, Name, Platform, Previews};
+use drawing::settings::{Settings, split_design_only};
 use std::path::{Path, PathBuf};
 
 /// Every component's capture file and every capture file with no preview.
@@ -228,7 +228,7 @@ pub(crate) fn list(
                     design_only_rows += 1;
                     continue;
                 }
-                let shot = crate::names::component_shot(key, app, state)
+                let shot = drawing::names::component_shot(key, app, state)
                     .map_err(|e| format!("{}: {e}", preview.display()))?;
                 let place = match declared.iter().find(|d| d.name == shot) {
                     Some(d) if Some(&d.file) == path.as_ref() => Place::File,

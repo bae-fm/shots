@@ -11,6 +11,7 @@ crate.from_cargo(
     manifests = [
         "//:Cargo.toml",
         "//boards:Cargo.toml",
+        "//drawing:Cargo.toml",
         "//shots:Cargo.toml",
     ],
     supported_platform_triples = [

@@ -3,9 +3,10 @@
 
 use super::normalize::Entry;
 use super::{EDGE_TOLERANCE, PictureSide, Side};
-use crate::backend::{self, Reading, WindowOrder};
-use crate::names::Platform;
-use crate::shots::{Bounds, Cover, Element};
+use crate::backend;
+use drawing::backend::WindowOrder;
+use drawing::element_list::{Bounds, Cover, Element};
+use drawing::names::Platform;
 use std::fmt;
 
 /// Why a matched pair's box holds pixels that are not the element's own.
@@ -118,7 +119,7 @@ pub(super) fn covering_area(
         .iter()
         .fold(entry.index, |last, i| last.max(*i));
     let part_of_entry = |index: usize| chain(list, Some(index)).into_iter().any(own);
-    let (window, _) = draw_order(&reading, list, entry.index);
+    let (window, _) = draw_order(platform, list, entry.index);
     (0..list.len()).find(|&index| {
         let over = list[index].bounds;
         over.x + over.width > at.x + tolerance
@@ -126,7 +127,7 @@ pub(super) fn covering_area(
             && over.y + over.height > at.y + tolerance
             && over.y < at.y + at.height - tolerance
             && !(reading.column_role)(&list[index].native)
-            && draw_order(&reading, list, index) > (window, last)
+            && draw_order(platform, list, index) > (window, last)
             && !part_of_entry(index)
     })
 }
@@ -157,7 +158,7 @@ pub(crate) fn under_window(
 ) -> Option<usize> {
     let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
-    if reading.window_order == WindowOrder::AfterPage {
+    if drawing::backend::of(platform).window_order == WindowOrder::AfterPage {
         return (entry.index + 1..list.len()).find(|&i| {
             list[i].parent.is_none()
                 && (reading.hiding_role)(&list[i].native)
@@ -217,9 +218,10 @@ fn root(list: &[Element], index: usize) -> usize {
 /// Elements draw in list order within the page and within the windows.
 /// When the reader lists window trees before the page, those trees still
 /// draw above it.
-pub(super) fn draw_order(reading: &Reading, list: &[Element], index: usize) -> (bool, usize) {
-    let window = reading.window_order == WindowOrder::BeforePage
-        && (reading.window_role)(&list[root(list, index)].native);
+pub(super) fn draw_order(platform: Platform, list: &[Element], index: usize) -> (bool, usize) {
+    let facts = drawing::backend::of(platform);
+    let window = facts.window_order == WindowOrder::BeforePage
+        && (facts.window_role)(&list[root(list, index)].native);
     (window, index)
 }
 

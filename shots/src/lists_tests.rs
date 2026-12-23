@@ -1,5 +1,5 @@
 use super::*;
-use crate::names::Apps;
+use drawing::names::Apps;
 
 fn name(text: &str) -> Name {
     Name::parse(text, &Apps::default()).unwrap()
