@@ -128,9 +128,9 @@ private struct FocusedSecureField: View {
     }
 }
 
-/// The person's key press at a test's field, then F19, which a field
-/// ignores, from a source of the test's own: once F19 arrives, the window
-/// server has handed the app the person's key before it.
+/// The person's key press at a test's field, then F19 from a source of the
+/// test's own: once F19 arrives, the window server has handed the app the
+/// person's key before it. The test keeps F19 from the field.
 @MainActor
 private final class Typing {
     static let marker: CGKeyCode = 80
@@ -1965,8 +1965,10 @@ struct ShotDisplayTests {
 
         let typing = Typing()
         let watch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-            if $0.keyCode == Typing.marker { typing.markerArrived = true }
-            return $0
+            guard $0.keyCode == Typing.marker else { return $0 }
+            typing.markerArrived = true
+            // AppKit plays the Mac's alert sound for a key that no view takes.
+            return nil
         }
         defer { watch.map(NSEvent.removeMonitor) }
         let words = FieldText()
