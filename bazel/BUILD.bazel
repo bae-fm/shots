@@ -29,6 +29,15 @@ sh_binary(
     ],
 )
 
+# The Mac's rustfmt, which //:format runs too (format.bzl), with the compiler's
+# libraries that it loads. rules_rust's own rustfmt program finds its toolchain
+# in a configuration of its own, for which the Mac's C toolchain builds again.
+filegroup(
+    name = "rustfmt",
+    srcs = ["@rust_macos_aarch64__aarch64-apple-darwin__stable_tools//:rustfmt_bin"],
+    data = ["@rust_macos_aarch64__aarch64-apple-darwin__stable_tools//:rustc_lib"],
+)
+
 native_binary(
     name = "shellcheck",
     src = select({
