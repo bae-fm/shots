@@ -224,9 +224,13 @@ fn prepared_with(script: &str) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
         r#"<x-dc><x-import component="Demo.Row"></x-import></x-dc>"#,
     );
     let design_system = root.path().join("built");
-    system("tokens", ".row { top: 0 }\n.card { top: 1px }\n", script)
-        .write(&design_system)
-        .unwrap();
+    system(
+        ":root { --gap: 1px }",
+        ".row { top: 0 }\n.card { top: 1px }\n",
+        script,
+    )
+    .write(&design_system)
+    .unwrap();
     let into = tempfile::tempdir().unwrap();
     prepare(
         root.path(),

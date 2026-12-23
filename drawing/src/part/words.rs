@@ -43,6 +43,26 @@ impl<'a> Words<'a> {
         of(name).all(|word| self.said(word))
     }
 
+    /// The words that are written down.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &'a str> {
+        self.0.iter().copied()
+    }
+
+    /// Whether code or a page can name the custom property <name>, which
+    /// starts with `--`: it is written down, with or without its dashes, as
+    /// `gap` is for `'var(--' + 'gap'`; or a written start or end can make
+    /// what follows the dashes, as `styles` decides for a class, or the start
+    /// with its dashes, as `--accent-` does. The dashes alone, which each
+    /// HTML comment writes, make none.
+    pub(crate) fn sets(&self, name: &str) -> bool {
+        let bare = &name[2..];
+        self.said(name)
+            || self.styles(bare)
+            || bare
+                .char_indices()
+                .any(|(at, c)| at > 0 && matches!(c, '-' | '_') && self.0.contains(&name[..at + 3]))
+    }
+
     /// Whether an element can have the class <class>: the class is written
     /// down, or it starts with a word that ends in `-` or `_`, as `button-`
     /// does in `'button-' + kind`, or it ends with a word that starts with one

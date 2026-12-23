@@ -64,3 +64,26 @@ fn a_class_whose_end_alone_code_writes_is_not_styled() {
 fn a_class_of_two_written_words_that_neither_starts_nor_ends_one_is_not_styled() {
     assert!(!styles("app-row"));
 }
+
+/// Whether a page whose words are <text> can name the custom property <name>.
+fn sets(text: &str, name: &str) -> bool {
+    words(text).sets(name)
+}
+
+#[test]
+fn a_custom_property_is_named_with_or_without_its_dashes() {
+    assert!(sets("var(--gap)", "--gap"));
+    assert!(sets("measure('size-row')", "--size-row"));
+    assert!(!sets("var(--gap)", "--ink"));
+}
+
+#[test]
+fn a_written_start_or_end_makes_a_custom_property() {
+    assert!(sets("'var(--accent-' + name", "--accent-pink-fill"));
+    assert!(sets("size + '-ios' 'icon'", "--icon-ios"));
+}
+
+#[test]
+fn dashes_alone_make_no_custom_property() {
+    assert!(!sets("<!-- - 'var(--' + name -->", "--ink"));
+}

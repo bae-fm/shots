@@ -1,25 +1,55 @@
-//! The design system's style sheet, read by a CSS parser into rules. A rule
-//! whose selectors each need a class that no element of a page can have
-//! (words.rs, `styles`) changes nothing on the page, so `Style::reached` leaves
-//! it out, and `matching` leaves such a selector out of a list of them. The
-//! class of an element that a page draws is checked against the same words
-//! after the draw (part.rs, `Reached::check`).
+//! The design system's token sheet and style sheet, read by a CSS parser into
+//! rules, of which `Styles::reached` keeps what can change a page:
+//!
+//! - a rule that has a selector whose classes elements of the page can have
+//!   (words.rs, `styles`). `matching` cuts a list of selectors the same way;
+//! - of the custom properties that a rule declares, those that a page or its
+//!   code can name (words.rs, `sets`) or that what stays names, and those that
+//!   the values of these name in turn;
+//! - the `@font-face` rules of the families whose words the page, its code or
+//!   what stays writes down.
+//!
+//! What a page draws is checked against the same after the draw (part.rs,
+//! `Reached::check`): each class of an element, and each custom property that
+//! its styles use or its code reads.
 
-use super::words::Words;
-use std::collections::BTreeSet;
+use super::words::{self, Words};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_sitter::Node;
 
 #[derive(Debug)]
 enum Item {
-    Rule {
-        /// The classes each selector of the rule needs.
-        needs: Vec<BTreeSet<String>>,
+    Rule(Rule),
+    /// The rules inside a condition, such as `@media`.
+    Group {
+        condition: String,
+        items: Vec<Item>,
+    },
+    FontFace {
+        /// The words of the family's name, in lower case.
+        family: Vec<String>,
         text: String,
     },
-    /// The rules inside a condition, such as `@media`.
-    Group { condition: String, items: Vec<Item> },
-    /// What applies to a page whatever its classes, such as `@font-face`.
+    /// What applies to a page whatever its classes, such as `@keyframes`.
     Other(String),
+}
+
+#[derive(Debug)]
+struct Rule {
+    /// The classes each selector of the rule needs.
+    needs: Vec<BTreeSet<String>>,
+    text: String,
+    /// The selectors as written, and what the braces after them have.
+    head: String,
+    body: Vec<Declaration>,
+}
+
+/// A declaration of a rule, or a rule nested in one.
+#[derive(Debug)]
+struct Declaration {
+    /// The custom property that it declares.
+    custom: Option<String>,
+    text: String,
 }
 
 #[derive(Debug)]
@@ -31,35 +61,164 @@ impl Style {
         let tree = super::parse(&tree_sitter_css::LANGUAGE.into(), text)?;
         Ok(Self(items(tree.root_node(), text)))
     }
+}
 
+/// The token sheet and the style sheet of a design system.
+#[derive(Debug)]
+pub(crate) struct Styles {
+    pub(crate) tokens: Style,
+    pub(crate) bundle: Style,
+}
+
+/// What a page draws with of a design system's sheets.
+pub(crate) struct Sheets<'a> {
+    pub(crate) tokens_css: String,
+    pub(crate) bundle_css: String,
+    /// The custom properties that a rule which can apply to the page declares
+    /// and the sheets leave out.
+    pub(crate) lacked: HashSet<&'a str>,
+}
+
+impl Styles {
     /// The rules that can apply to a page with <words>, without comments.
-    pub(crate) fn reached(&self, words: &Words) -> String {
-        let mut out = String::new();
-        print(&self.0, words, &mut out);
-        out
+    pub(crate) fn reached<'a>(&'a self, words: &Words) -> Sheets<'a> {
+        let mut names = Names::default();
+        for sheet in [&self.tokens, &self.bundle] {
+            names.read(&sheet.0, words);
+        }
+        let (named, lacked) = names.named(words);
+        let mut families: HashSet<String> = words.iter().map(str::to_lowercase).collect();
+        for sheet in [&self.tokens, &self.bundle] {
+            let mut out = String::new();
+            print(&sheet.0, words, &named, None, &mut out);
+            families.extend(words::of(&out).map(str::to_lowercase));
+        }
+        let [tokens_css, bundle_css] = [&self.tokens, &self.bundle].map(|sheet| {
+            let mut out = String::new();
+            print(&sheet.0, words, &named, Some(&families), &mut out);
+            out
+        });
+        Sheets {
+            tokens_css,
+            bundle_css,
+            lacked,
+        }
     }
 }
 
-fn print(items: &[Item], words: &Words, out: &mut String) {
+/// The custom properties that <text> names.
+fn properties(text: &str) -> impl Iterator<Item = &str> {
+    words::of(text).filter(|word| word.len() > 2 && word.starts_with("--"))
+}
+
+/// The custom properties that the rules of the sheets which apply to a page
+/// declare and name.
+#[derive(Default)]
+struct Names<'a> {
+    /// Those that each declared property's values name.
+    declared: HashMap<&'a str, Vec<&'a str>>,
+    /// Those that anything else names.
+    used: Vec<&'a str>,
+}
+
+impl<'a> Names<'a> {
+    fn read(&mut self, items: &'a [Item], words: &Words) {
+        for item in items {
+            match item {
+                Item::Rule(rule) if rule.applies(words) => {
+                    self.used.extend(properties(&rule.head));
+                    for declaration in &rule.body {
+                        match &declaration.custom {
+                            Some(name) => {
+                                self.declared.entry(name).or_default().extend(
+                                    properties(&declaration.text).filter(|used| used != name),
+                                )
+                            }
+                            None => self.used.extend(properties(&declaration.text)),
+                        }
+                    }
+                }
+                Item::Rule(_) | Item::FontFace { .. } => {}
+                Item::Group { condition, items } => {
+                    self.used.extend(properties(condition));
+                    self.read(items, words);
+                }
+                Item::Other(text) => self.used.extend(properties(text)),
+            }
+        }
+    }
+
+    /// The properties that stay, those that <words> can name or that are used
+    /// and those that their values name in turn, and the declared ones that
+    /// do not.
+    fn named(mut self, words: &Words) -> (HashSet<&'a str>, HashSet<&'a str>) {
+        let mut pending: Vec<&str> = self
+            .declared
+            .keys()
+            .copied()
+            .filter(|name| words.sets(name))
+            .chain(self.used)
+            .collect();
+        let mut named = HashSet::new();
+        while let Some(name) = pending.pop() {
+            if named.insert(name) {
+                pending.extend(self.declared.remove(name).into_iter().flatten());
+            }
+        }
+        (named, self.declared.into_keys().collect())
+    }
+}
+
+impl Rule {
+    fn applies(&self, words: &Words) -> bool {
+        self.needs.iter().any(|classes| can_have(classes, words))
+    }
+}
+
+/// Writes what of <items> stays to <out>. The `@font-face` rules stay when
+/// <families> has each word of their family, and with no <families> none does.
+fn print(
+    items: &[Item],
+    words: &Words,
+    named: &HashSet<&str>,
+    families: Option<&HashSet<String>>,
+    out: &mut String,
+) {
+    let mut line = |text: &str| {
+        out.push_str(text);
+        out.push('\n');
+    };
     for item in items {
         match item {
-            Item::Rule { needs, text } => {
-                if needs.iter().any(|classes| can_have(classes, words)) {
-                    out.push_str(text);
-                    out.push('\n');
+            Item::Rule(rule) if rule.applies(words) => {
+                if rule.body.iter().all(|d| d.custom.is_none()) {
+                    line(&rule.text);
+                    continue;
+                }
+                let kept: Vec<&str> = rule
+                    .body
+                    .iter()
+                    .filter(|d| d.custom.as_deref().is_none_or(|name| named.contains(name)))
+                    .map(|d| d.text.as_str())
+                    .collect();
+                if !kept.is_empty() {
+                    line(&format!("{} {{ {} }}", rule.head, kept.join(" ")));
                 }
             }
+            Item::Rule(_) => {}
             Item::Group { condition, items } => {
                 let mut inside = String::new();
-                print(items, words, &mut inside);
+                print(items, words, named, families, &mut inside);
                 if !inside.is_empty() {
-                    out.push_str(&format!("{condition}{{\n{inside}}}\n"));
+                    line(&format!("{condition}{{\n{inside}}}"));
                 }
             }
-            Item::Other(text) => {
-                out.push_str(text);
-                out.push('\n');
+            Item::FontFace { family, text } => {
+                if families.is_some_and(|said| family.iter().all(|word| said.contains(word))) {
+                    line(text);
+                }
             }
+            Item::Other(text) => line(text),
         }
     }
 }
@@ -105,13 +264,7 @@ fn items(node: Node, text: &str) -> Vec<Item> {
     for child in node.named_children(&mut node.walk()) {
         match child.kind() {
             "comment" => {}
-            "rule_set" => found.push(Item::Rule {
-                needs: selector_nodes(child)
-                    .into_iter()
-                    .map(|selector| needs(selector, text))
-                    .collect(),
-                text: uncommented(child, child.end_byte(), text),
-            }),
+            "rule_set" => found.push(Item::Rule(rule(child, text))),
             "media_statement" | "supports_statement" => {
                 let block = child
                     .named_children(&mut child.walk())
@@ -122,10 +275,79 @@ fn items(node: Node, text: &str) -> Vec<Item> {
                     items: items(block, text),
                 });
             }
-            _ => found.push(Item::Other(uncommented(child, child.end_byte(), text))),
+            _ => {
+                let whole = uncommented(child, child.end_byte(), text);
+                found.push(match font_family(child, text) {
+                    Some(family) => Item::FontFace {
+                        family,
+                        text: whole,
+                    },
+                    None => Item::Other(whole),
+                });
+            }
         }
     }
     found
+}
+
+fn block(node: Node) -> Option<Node> {
+    node.named_children(&mut node.walk())
+        .find(|part| part.kind() == "block")
+}
+
+fn rule(node: Node, text: &str) -> Rule {
+    let block = block(node).expect("a rule has a block");
+    let body = block
+        .named_children(&mut block.walk())
+        .filter(|child| child.kind() != "comment")
+        .map(|child| {
+            let mut written = uncommented(child, child.end_byte(), text);
+            let declared = (child.kind() == "declaration")
+                .then(|| written.split_once(':'))
+                .flatten();
+            let custom = declared
+                .map(|(property, _)| property.trim())
+                .filter(|property| property.starts_with("--"))
+                .map(str::to_string);
+            if child.kind() == "declaration" && !written.ends_with(';') {
+                written.push(';');
+            }
+            Declaration {
+                custom,
+                text: written,
+            }
+        })
+        .collect();
+    Rule {
+        needs: selector_nodes(node)
+            .into_iter()
+            .map(|selector| needs(selector, text))
+            .collect(),
+        text: uncommented(node, node.end_byte(), text),
+        head: uncommented(node, block.start_byte(), text)
+            .trim_end()
+            .to_string(),
+        body,
+    }
+}
+
+/// The words of the family that <node> gives a face of, when it is a
+/// `@font-face` rule that names one.
+fn font_family(node: Node, text: &str) -> Option<Vec<String>> {
+    let keyword = node.child(0)?;
+    if &text[keyword.byte_range()] != "@font-face" {
+        return None;
+    }
+    let block = block(node)?;
+    block
+        .named_children(&mut block.walk())
+        .filter(|child| child.kind() == "declaration")
+        .find_map(|child| {
+            let written = uncommented(child, child.end_byte(), text);
+            let (property, value) = written.split_once(':')?;
+            (property.trim() == "font-family")
+                .then(|| words::of(value).map(str::to_lowercase).collect())
+        })
 }
 
 /// The text of <node> up to <end>, without its comments.

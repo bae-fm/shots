@@ -10,7 +10,11 @@ fn said(page: &str) -> Words<'_> {
 }
 
 fn reached(css: &str, page: &str) -> String {
-    Style::read(css).unwrap().reached(&said(page))
+    let styles = Styles {
+        tokens: Style::read("").unwrap(),
+        bundle: Style::read(css).unwrap(),
+    };
+    styles.reached(&said(page)).bundle_css
 }
 
 #[test]
@@ -26,7 +30,7 @@ fn a_rule_stays_when_a_page_can_have_the_classes_of_one_of_its_selectors() {
 #[test]
 fn a_rule_that_needs_no_class_stays() {
     let css =
-        ":root { top: 0 }\nbutton:not(.off):hover { top: 1px }\n@font-face { font-family: A }\n";
+        ":root { top: 0 }\nbutton:not(.off):hover { top: 1px }\n@keyframes a { to { top: 2px } }\n";
     assert_eq!(reached(css, ""), css);
 }
 

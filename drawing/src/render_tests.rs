@@ -17,6 +17,8 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
   }
   function Icons() { return React.createElement('i', null, JSON.stringify(ICONS)); }
   function Listing(props) { return React.createElement('i', null, Object.keys(props).join()); }
+  function Tinted() { return React.createElement('i', { style: { color: 'var(--' + 'TEXT-PRIMARY'.toLowerCase() + ')' } }, 'tinted'); }
+  function Reads() { return React.createElement('i', null, getComputedStyle(document.documentElement).getPropertyValue('--' + 'TEXT-PRIMARY'.toLowerCase())); }
   function made(drawn) { return function () { return drawn; }; }
   function parts() { return { Made: made('made'), Row: Row }; }
   var MAC = {};
@@ -24,7 +26,7 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
     Object.keys(from).forEach(function (name) { to[name] = from[name]; });
   }
   copy(MAC, parts());
-  window.Demo = Object.assign({}, { Row: Row, BigRow: BigRow, Pick: Pick, Icon: Icon, Icons: Icons, Listing: Listing, Label: Text, MacMade: MAC.Made });
+  window.Demo = Object.assign({}, { Row: Row, BigRow: BigRow, Pick: Pick, Icon: Icon, Icons: Icons, Listing: Listing, Tinted: Tinted, Reads: Reads, Label: Text, MacMade: MAC.Made });
 })();"#;
 
 const STYLES: &str = "body { margin: 0 }\n.row { padding: 8px; background: #123 }\n.text { color: #fff }\n.big { color: red }\n";
@@ -129,6 +131,27 @@ async fn a_board_that_computes_the_key_of_a_table_s_entry_fails_with_the_key() {
 async fn a_board_that_computes_a_key_fails_beside_one_that_draws_with_the_whole_table() {
     let failed = draw(&icon("Gear"), "Icons", SCRIPT).await.unwrap_err();
     assert!(failed.contains("the names gear,"), "{failed}");
+}
+
+/// Checks that a board that draws <component>, which computes the name of a
+/// token, fails with the name.
+async fn check_that_a_computed_token_fails(component: &str) {
+    let content = ROW.replace("Demo.Row", &format!("Demo.{component}"));
+    let failed = draw(&content, "BigRow", SCRIPT).await.unwrap_err();
+    assert!(
+        failed.contains("custom properties --text-primary,"),
+        "{failed}"
+    );
+}
+
+#[tokio::test]
+async fn a_board_that_styles_with_a_token_it_computes_fails_with_the_token() {
+    check_that_a_computed_token_fails("Tinted").await;
+}
+
+#[tokio::test]
+async fn a_board_that_reads_a_token_it_computes_fails_with_the_token() {
+    check_that_a_computed_token_fails("Reads").await;
 }
 
 #[tokio::test]

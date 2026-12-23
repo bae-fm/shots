@@ -15,8 +15,10 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
 
 const STYLES: &str = ".row { top: 0 }\n.card { top: 1px }\n";
 
+const TOKENS: &str = ":root { --gap: 1px; --ink: var(--black); --black: #000; --paper: #fff; }\n";
+
 fn check(page: &str, recorded: serde_json::Value) -> Result<(), String> {
-    let design = system("tokens", STYLES, SCRIPT);
+    let design = system(TOKENS, STYLES, SCRIPT);
     let texts = [page.to_string()];
     Sources::of(&design)
         .reached(&texts)
@@ -24,14 +26,97 @@ fn check(page: &str, recorded: serde_json::Value) -> Result<(), String> {
 }
 
 #[test]
-fn a_part_has_the_code_and_the_styles_its_page_reaches_and_each_token() {
-    let design = system("tokens", STYLES, SCRIPT);
+fn a_part_has_the_code_and_the_styles_its_page_reaches() {
+    let design = system(TOKENS, STYLES, SCRIPT);
     let texts = ["Demo.Row".to_string()];
     let part = Sources::of(&design).reached(&texts).design();
-    assert_eq!(part.tokens_css, "tokens");
     assert_eq!(part.bundle_css, ".row { top: 0 }\n");
     assert!(part.bundle_js.contains("props.label"), "{}", part.bundle_js);
     assert!(!part.bundle_js.contains("Card"), "{}", part.bundle_js);
+}
+
+/// The part of the design system with <tokens> and <styles> that a page that
+/// writes <page> draws with.
+fn part_of(tokens: &str, styles: &str, page: &str) -> DesignSystem {
+    let design = system(tokens, styles, SCRIPT);
+    let texts = [page.to_string()];
+    Sources::of(&design).reached(&texts).design()
+}
+
+#[test]
+fn a_part_has_the_tokens_its_page_and_styles_name_and_those_that_these_name() {
+    let styles = ".row { margin: var(--gap) }\n.card { color: var(--paper) }\n";
+    let part = part_of(TOKENS, styles, "Demo.Row var(--ink)");
+    assert_eq!(
+        part.tokens_css,
+        ":root { --gap: 1px; --ink: var(--black); --black: #000; }\n"
+    );
+}
+
+#[test]
+fn an_edit_of_a_token_that_a_page_does_not_reach_leaves_its_part() {
+    let before = part_of(TOKENS, STYLES, "Demo.Row var(--gap)");
+    let edited = TOKENS.replace("#fff; }", "#eee; --new: 2px; }");
+    assert_eq!(part_of(&edited, STYLES, "Demo.Row var(--gap)"), before);
+}
+
+#[test]
+fn a_part_has_no_custom_property_that_the_style_sheet_declares_and_nothing_names() {
+    let styles = ":root { --unused: 1px; top: 0 }\n.row { --inner: 2px; margin: var(--inner) }\n";
+    let part = part_of("", styles, "Demo.Row");
+    assert_eq!(
+        part.bundle_css,
+        ":root { top: 0; }\n.row { --inner: 2px; margin: var(--inner); }\n"
+    );
+}
+
+#[test]
+fn a_part_has_the_font_face_of_a_family_it_uses_and_not_of_another() {
+    let tokens = ":root { --font-row: \"Row Sans\", sans-serif; --font-card: \"Card Sans\" }\n";
+    let styles = "@font-face { font-family: 'Row Sans'; src: url(row.woff2) }\n\
+                  @font-face { font-family: 'Card Sans'; src: url(card.woff2) }\n\
+                  .row { font-family: var(--font-row) }\n";
+    let part = part_of(tokens, styles, "Demo.Row");
+    assert!(part.bundle_css.contains("row.woff2"), "{}", part.bundle_css);
+    assert!(
+        !part.bundle_css.contains("card.woff2"),
+        "{}",
+        part.bundle_css
+    );
+}
+
+#[test]
+fn a_part_has_the_font_face_of_a_family_that_its_page_names_in_another_case() {
+    let styles = "@font-face { font-family: 'Card Sans'; src: url(card.woff2) }\n";
+    let part = part_of("", styles, "Demo.Row style='font-family: card sans'");
+    assert!(
+        part.bundle_css.contains("card.woff2"),
+        "{}",
+        part.bundle_css
+    );
+}
+
+/// What a page gives that computed no name and uses the custom <property>.
+fn used(property: &str) -> serde_json::Value {
+    let mut drawn = recorded("listed", json!(false));
+    drawn["properties"] = json!([property]);
+    drawn
+}
+
+#[test]
+fn a_page_that_uses_a_token_its_part_lacks_fails_with_the_token() {
+    let error = check("Demo.Row", used("--paper")).unwrap_err();
+    assert!(error.contains("custom properties --paper,"), "{error}");
+}
+
+#[test]
+fn a_page_that_uses_a_token_its_part_has_passes() {
+    check("Demo.Row var(--paper)", used("--paper")).unwrap();
+}
+
+#[test]
+fn a_page_that_uses_a_custom_property_the_design_system_lacks_passes() {
+    check("Demo.Row", used("--of-the-page")).unwrap();
 }
 
 fn check_that_a_page_draws_with_the_whole_of(design: DesignSystem) {
@@ -43,12 +128,17 @@ fn check_that_a_page_draws_with_the_whole_of(design: DesignSystem) {
 
 #[test]
 fn a_script_that_does_not_parse_is_in_each_page_s_part_whole() {
-    check_that_a_page_draws_with_the_whole_of(system("tokens", STYLES, "window.Demo = {};"));
+    check_that_a_page_draws_with_the_whole_of(system(TOKENS, STYLES, "window.Demo = {};"));
 }
 
 #[test]
 fn a_style_sheet_that_does_not_parse_is_in_each_page_s_part_whole() {
-    check_that_a_page_draws_with_the_whole_of(system("tokens", ".row {", SCRIPT));
+    check_that_a_page_draws_with_the_whole_of(system(TOKENS, ".row {", SCRIPT));
+}
+
+#[test]
+fn a_token_sheet_that_does_not_parse_is_in_each_page_s_part_whole() {
+    check_that_a_page_draws_with_the_whole_of(system(":root {", STYLES, SCRIPT));
 }
 
 /// What a page gives that computed no name and draws no class, with <field> of
@@ -56,7 +146,7 @@ fn a_style_sheet_that_does_not_parse_is_in_each_page_s_part_whole() {
 fn recorded(field: &str, value: serde_json::Value) -> serde_json::Value {
     let mut names = json!({ "found": [], "absent": [], "missing": [], "listed": false });
     names[field] = value;
-    json!({ "names": names, "classes": [] })
+    json!({ "names": names, "classes": [], "properties": [] })
 }
 
 /// A look-up of <name> in the object <table>, or in one that is no table.
@@ -148,7 +238,7 @@ fn a_page_that_finds_no_property_by_a_computed_name_no_file_has_fails_with_the_n
 
 #[test]
 fn a_watched_part_records_the_keys_that_statements_set_as_properties() {
-    let design = system("tokens", STYLES, SCRIPT);
+    let design = system(TOKENS, STYLES, SCRIPT);
     let texts = ["Demo.Row".to_string()];
     let watched = Sources::of(&design).reached(&texts).watched();
     let script = watched.bundle_js;
@@ -160,7 +250,8 @@ fn a_watched_part_records_the_keys_that_statements_set_as_properties() {
 
 #[test]
 fn a_page_without_a_record_of_its_names_fails() {
-    let error = check("Demo.Row", json!({ "names": null, "classes": [] })).unwrap_err();
+    let recorded = json!({ "names": null, "classes": [], "properties": [] });
+    let error = check("Demo.Row", recorded).unwrap_err();
     assert!(error.contains("no record"), "{error}");
 }
 
@@ -185,4 +276,18 @@ fn a_page_that_lists_the_components_fails() {
 fn a_page_that_uses_a_component_the_design_system_lacks_fails() {
     let error = check("Demo.Gone", recorded("missing", json!(["Gone"]))).unwrap_err();
     assert!(error.contains("lacks: Gone"), "{error}");
+}
+
+/// No element of the page can have the class that declares the property, so
+/// the property is undefined for the page in the whole design system too.
+#[test]
+fn a_page_that_uses_a_property_of_a_class_it_cannot_have_passes() {
+    let styles = ".card { --of-card: 1px }\n";
+    let design = system(TOKENS, styles, SCRIPT);
+    let texts = ["Demo.Row var(--of-card, 2px)".to_string()];
+    let sources = Sources::of(&design);
+    sources
+        .reached(&texts)
+        .check(used("--of-card"), "")
+        .unwrap();
 }
