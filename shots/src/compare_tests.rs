@@ -1475,6 +1475,17 @@ fn menu_with_rows_warnings(
     board: &[(Bounds, Rgb)],
     shot: &[(Bounds, Rgb)],
 ) -> Vec<Warning> {
+    menu_with_a_moved_row_warnings(lower, 0.0, board, shot)
+}
+
+/// [`menu_with_rows_warnings`] with the shot's row "Remove" <row_lower> pt
+/// farther down than the menu.
+fn menu_with_a_moved_row_warnings(
+    lower: f64,
+    row_lower: f64,
+    board: &[(Bounds, Rgb)],
+    shot: &[(Bounds, Rgb)],
+) -> Vec<Warning> {
     use ink::tests::{at, painted};
     let pixel = 1.0 / 3.0;
     let picture = |top: f64, rims: [&[Rgb]; 2], changes: &[(Bounds, Rgb)]| {
@@ -1509,15 +1520,15 @@ fn menu_with_rows_warnings(
     );
     let board_picture = picture(8.0, [flat, flat], board);
     let shot_picture = picture(8.0 + lower, [top, bottom], shot);
-    let rows = |parent, top: f64| {
+    let rows = |parent, top: f64, row_lower: f64| {
         [
             menu_row("Play", parent, top + 8.0),
-            menu_row("Remove", parent, top + 96.0),
+            menu_row("Remove", parent, top + 96.0 + row_lower),
         ]
     };
     let menu = placed(Role::Other, None, None, "menu", (8.0, 8.0, 80.0, 128.0));
-    let board_elements = [vec![menu], rows(Some(0), 8.0).to_vec()].concat();
-    let shot_elements = rows(None, 8.0 + lower);
+    let board_elements = [vec![menu], rows(Some(0), 8.0, 0.0).to_vec()].concat();
+    let shot_elements = rows(None, 8.0 + lower, row_lower);
     let side = |elements, picture| Side {
         elements,
         picture,
@@ -1561,6 +1572,15 @@ fn blurred_through_the_lower_row(colour: Rgb) -> Vec<(Bounds, Rgb)> {
 fn ios_menu_glass_reads_the_rims_where_the_shot_draws_the_menu() {
     let behind = blurred_through_the_lower_row([60, 46, 60]);
     let found = menu_with_rows_warnings(1.0 / 3.0, &[], &behind);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// One of the menu's two rows moved inside it, so the rows alone do not say
+/// where the shot draws the menu.
+#[test]
+fn ios_menu_glass_reads_the_rims_where_the_menu_is_when_a_row_moved_inside_it() {
+    let behind = blurred_through_the_lower_row([60, 46, 60]);
+    let found = menu_with_a_moved_row_warnings(0.0, 5.0, &[], &behind);
     assert!(found.is_empty(), "{found:?}");
 }
 

@@ -1,5 +1,6 @@
-//! Glass menus and alerts. The board's role gives the face's bounds there,
-//! and the elements inside the face show how far from them the shot draws it.
+//! Glass menus and alerts. The board's role gives the face's bounds there. The
+//! elements inside the face give the places where the shot may draw it, and the
+//! face's rims show which of them it is.
 //! Where both pictures show the same tint and rim, compare the foreground
 //! without comparing the colours the glass picks up from behind it.
 
@@ -81,26 +82,32 @@ impl Menu {
                     .iter()
                     .filter(|(b, _)| cover::descends_from(board.elements, b.index, index))
                     .collect();
-                let shifts = inside
+                let moves: Vec<(f64, f64)> = inside
                     .iter()
                     .map(|(b, s)| {
                         geometry::shared_move(b.bounds(board.elements), s.bounds(shot.elements))
                     })
                     .collect();
-                let in_shot = moved(bounds, shifts);
-                let pair =
-                    Face::read(&pictures.0, bounds, PictureSide::Board, glass).and_then(|board| {
-                        Face::read(&pictures.1, in_shot, PictureSide::Shot, glass)
-                            .map(|shot| (board, shot))
-                    });
+                let read = |side: &Inked, picture, places: &[Bounds]| {
+                    let (place, rims) = Rims::find(side, places, picture, glass)?;
+                    Face::read(side, place, rims, picture, glass).map_err(|sample| vec![sample])
+                };
+                let pair = read(&pictures.0, PictureSide::Board, &[bounds]).and_then(|board| {
+                    read(
+                        &pictures.1,
+                        PictureSide::Shot,
+                        &places(bounds, &moves, shot.scale),
+                    )
+                    .map(|shot| (board, shot))
+                });
                 match pair {
                     Ok((board, shot)) => board.matches(&shot, glass).then(|| Self {
                         elements: inside.iter().map(|(b, _)| b.index).collect(),
                         board,
                         shot,
                     }),
-                    Err(sample) => {
-                        unread.push(sample);
+                    Err(samples) => {
+                        unread.extend(samples);
                         None
                     }
                 }
@@ -124,26 +131,53 @@ impl Menu {
     }
 }
 
-/// <bounds> moved, on each axis, by the median of <shifts>, or in place when
-/// there are none. The median leaves out an element that moved inside the
-/// face.
-fn moved(bounds: Bounds, shifts: Vec<(f64, f64)>) -> Bounds {
-    let (across, down): (Vec<f64>, Vec<f64>) = shifts.into_iter().unzip();
-    let median = |mut shifts: Vec<f64>| {
-        shifts.sort_by(f64::total_cmp);
-        shifts.get(shifts.len() / 2).copied().unwrap_or(0.0)
-    };
-    Bounds {
-        x: bounds.x + median(across),
-        y: bounds.y + median(down),
-        ..bounds
+/// Where the shot may draw the face that the board draws at <bounds>, given the
+/// <moves> of the elements inside it: at the board's bounds, or as far from
+/// them as one of the elements. The move that the most elements share, to the
+/// pixel at <scale> pixels to the point, comes last: the rims do not tell apart
+/// two places that differ across, and [`Rims::find`] takes the last of those.
+fn places(bounds: Bounds, moves: &[(f64, f64)], scale: f64) -> Vec<Bounds> {
+    if moves.is_empty() {
+        crate::log::note(format_args!(
+            "the glass at ({:.1}, {:.1}) read in place: no element inside it matched",
+            bounds.x, bounds.y
+        ));
     }
+    let pixels = |(dx, dy): (f64, f64)| ((dx * scale).round(), (dy * scale).round());
+    let mut by_shared = moves.to_vec();
+    by_shared.sort_by_key(|&by| {
+        moves
+            .iter()
+            .filter(|&&other| pixels(other) == pixels(by))
+            .count()
+    });
+    std::iter::once(bounds)
+        .chain(by_shared.into_iter().map(|(dx, dy)| Bounds {
+            x: bounds.x + dx,
+            y: bounds.y + dy,
+            ..bounds
+        }))
+        .collect()
+}
+
+/// The middle colour of the area <sample> of a glass face's picture.
+fn read_sample(
+    side: &Inked,
+    sample: Bounds,
+    picture: PictureSide,
+    glass: Glass,
+) -> Result<Rgb, UnreadGlass> {
+    median(side, sample).map_err(|reason| UnreadGlass {
+        picture,
+        sample,
+        reason,
+        glass,
+    })
 }
 
 pub(super) struct Face {
     tint: Rgb,
-    top: Rim,
-    bottom: Rim,
+    rims: Rims,
     bare: Bare,
 }
 
@@ -151,48 +185,19 @@ impl Face {
     fn read(
         side: &Inked,
         bounds: Bounds,
+        rims: Rims,
         picture: PictureSide,
         glass: Glass,
     ) -> Result<Self, UnreadGlass> {
-        // The straight middle of each edge carries the highlight. At
-        // the corners iOS fades it into the page. Compare the highlight
-        // against the local glass, a few points in from the edge.
-        let strip = |y| Bounds {
-            x: bounds.x + bounds.width / 4.0,
-            y,
-            width: bounds.width / 2.0,
-            height: 1.0,
-        };
-        let sample = |sample| {
-            median(side, sample).map_err(|reason| UnreadGlass {
-                picture,
-                sample,
-                reason,
-                glass,
-            })
-        };
-        let rim = |y, inset| -> Result<Rim, UnreadGlass> {
-            Ok(Rim {
-                edge: Lab::of(sample(strip(y))?),
-                inside: Lab::of(sample(strip(y + inset))?),
-            })
-        };
-        let tint = sample(bounds)?;
-        let top = rim(bounds.y, 3.0)?;
-        let bottom = rim(bounds.y + bounds.height - 1.0, -3.0)?;
-        let bare = Bare::read(side, bounds, tint, (&top, &bottom));
-        Ok(Self {
-            tint,
-            top,
-            bottom,
-            bare,
-        })
+        let tint = read_sample(side, bounds, picture, glass)?;
+        let bare = Bare::read(side, bounds, tint, &rims);
+        Ok(Self { tint, rims, bare })
     }
 
     fn matches(&self, other: &Self, glass: Glass) -> bool {
         rgb_delta(self.tint, other.tint) <= DELTA_E_TOLERANCE
-            && self.top.matches(&other.top, glass)
-            && self.bottom.matches(&other.bottom, glass)
+            && self.rims.top.matches(&other.rims.top, glass)
+            && self.rims.bottom.matches(&other.rims.bottom, glass)
     }
 
     /// The colour that the glass has with nothing behind it.
@@ -219,7 +224,7 @@ struct Bare {
 impl Bare {
     /// A pixel is bare where its colour is no foreground on the glass around
     /// it ([`glass_around`]), or on the rim at the face's straight edge.
-    fn read(side: &Inked, bounds: Bounds, tint: Rgb, (top, bottom): (&Rim, &Rim)) -> Self {
+    fn read(side: &Inked, bounds: Bounds, tint: Rgb, rims: &Rims) -> Self {
         let scale = side.side.scale;
         let rect = Rect::of(side.side.picture, scale, bounds);
         let shown: Vec<Option<Rgb>> = (rect.top..rect.bottom)
@@ -242,9 +247,9 @@ impl Bare {
                 let from_top = ((rect.top + (at / columns) as i64) as f64 + 0.5) / scale - bounds.y;
                 let from_bottom = bounds.height - from_top;
                 let (distance, rim) = if from_top < from_bottom {
-                    (from_top, top)
+                    (from_top, &rims.top)
                 } else {
-                    (from_bottom, bottom)
+                    (from_bottom, &rims.bottom)
                 };
                 around.is_some_and(|glass| !is_foreground(glass, colour))
                     || (distance <= 1.0 && !is_foreground(rim.edge, colour))
@@ -366,6 +371,85 @@ fn glass_around(shown: &[Option<Rgb>], columns: i64, point: i64, tint: Rgb) -> V
         }
     }
     around
+}
+
+/// The highlights along a face's top and bottom edges.
+struct Rims {
+    top: Rim,
+    bottom: Rim,
+}
+
+impl Rims {
+    /// The place among <places> where the picture shows a face's rims, and the
+    /// rims there. A face has a light rim at its top and at its bottom, so it is
+    /// where the fainter of the two stands out the most, and at the last such
+    /// place when several show them alike. When the picture can be read at none
+    /// of the places, gives why for each.
+    fn find(
+        side: &Inked,
+        places: &[Bounds],
+        picture: PictureSide,
+        glass: Glass,
+    ) -> Result<(Bounds, Self), Vec<UnreadGlass>> {
+        let mut found: Option<(Bounds, Self)> = None;
+        let mut unread = Vec::new();
+        for &place in places {
+            match Self::read(side, place, picture, glass) {
+                Ok(rims) => {
+                    if found
+                        .as_ref()
+                        .is_none_or(|(_, best)| rims.contrast() >= best.contrast())
+                    {
+                        found = Some((place, rims));
+                    }
+                }
+                Err(sample) => {
+                    crate::log::note(format_args!(
+                        "no glass looked for at ({:.1}, {:.1}): the rim sample {}",
+                        place.x, place.y, sample.reason
+                    ));
+                    unread.push(sample);
+                }
+            }
+        }
+        found.ok_or(unread)
+    }
+
+    fn read(
+        side: &Inked,
+        bounds: Bounds,
+        picture: PictureSide,
+        glass: Glass,
+    ) -> Result<Self, UnreadGlass> {
+        // The straight middle of each edge carries the highlight. At
+        // the corners iOS fades it into the page. Compare the highlight
+        // against the local glass, a few points in from the edge.
+        let colour = |y| {
+            let strip = Bounds {
+                x: bounds.x + bounds.width / 4.0,
+                y,
+                width: bounds.width / 2.0,
+                height: 1.0,
+            };
+            read_sample(side, strip, picture, glass).map(Lab::of)
+        };
+        let rim = |y, inset| -> Result<Rim, UnreadGlass> {
+            Ok(Rim {
+                edge: colour(y)?,
+                inside: colour(y + inset)?,
+            })
+        };
+        Ok(Self {
+            top: rim(bounds.y, 3.0)?,
+            bottom: rim(bounds.y + bounds.height - 1.0, -3.0)?,
+        })
+    }
+
+    /// How much lighter than the glass inside it the fainter rim is.
+    fn contrast(&self) -> f64 {
+        let lighter = |rim: &Rim| rim.edge.l - rim.inside.l;
+        lighter(&self.top).min(lighter(&self.bottom))
+    }
 }
 
 struct Rim {
