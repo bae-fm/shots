@@ -29,9 +29,10 @@ enum ShotRenderer {
     /// its size in `boardSizes`, whatever its own `size` says. A scene
     /// whose key window needs the Mac's key focus is captured during a turn
     /// of `foreground`. A scene that leaves a window up fails, whether or not
-    /// it was captured. `windowServer` has `windowsLeaveWithin` to drop the
-    /// windows the scene took down. `pointer` leaves `display` before the
-    /// scene is built, so a scene shows hover only when it stages it.
+    /// it was captured. `windowServer` gives the scene's pictures, and has
+    /// `windowsLeaveWithin` to drop the windows the scene took down. `pointer`
+    /// leaves `display` before the scene is built, so a scene shows hover only
+    /// when it stages it.
     static func render(
         _ scene: ShotScene,
         in look: some ShotLook,
@@ -57,6 +58,7 @@ enum ShotRenderer {
                     in: look,
                     on: display,
                     foreground: foreground,
+                    server: windowServer,
                     clock: clock,
                     takingDownInto: &takenDown
                 )
@@ -89,6 +91,7 @@ enum ShotRenderer {
         in look: some ShotLook,
         on display: ShotDisplay,
         foreground: some ShotForeground,
+        server: some MacWindowServer,
         clock: ContinuousClock,
         takingDownInto takenDown: inout [CGWindowID: NSWindow]
     ) async throws -> Capture {
@@ -149,6 +152,7 @@ enum ShotRenderer {
                 host: captured,
                 scene: scene,
                 on: display,
+                server: server,
                 dressing: dressing,
                 by: end
             )
@@ -312,6 +316,7 @@ enum ShotRenderer {
         host: NSView,
         scene: ShotScene,
         on display: ShotDisplay,
+        server: some MacWindowServer,
         dressing: any ShotDressing,
         by end: ContinuousClock.Instant
     ) async throws -> Capture {
@@ -339,6 +344,7 @@ enum ShotRenderer {
             dressing: dressing,
             active: !scene.frame.isInactive,
             on: display,
+            server: server,
             scene: scene,
             requiring: placement,
             by: end

@@ -65,8 +65,8 @@ final class ShotBackdrop {
     /// Where a picture of windows that lie in `frame` shows the backdrop
     /// beside them, on a display with these `bounds`: a strip one point wide
     /// along each edge of `frame`, one point away from it, where the rim that
-    /// the window server draws around a window has all but ended. An edge at the display's own
-    /// edge has no strip.
+    /// the window server draws around a window has all but ended. An edge at
+    /// the display's own edge has no strip.
     nonisolated static func strips(
         beside frame: CGRect,
         on bounds: CGRect

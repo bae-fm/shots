@@ -320,11 +320,9 @@ private struct PanelOverSheetDressing: ShotDressing {
 /// A look that puts one flat panel over a scene's window.
 private struct CoverLook: ShotLook {
     let cover: Cover
-    /// Whether the dressing tells the renderer of the cover.
-    var isListed = true
 
     func dress(_ view: AnyView, framedAs frame: ShotFrame) -> any ShotDressing {
-        CoverDressing(rootView: view, cover: cover, isListed: isListed)
+        CoverDressing(rootView: view, cover: cover)
     }
 }
 
@@ -367,11 +365,9 @@ private final class Cover {
 private struct CoverDressing: ShotDressing {
     let rootView: AnyView
     let cover: Cover
-    let isListed: Bool
 
     var overlays: [ShotOverlay] {
-        guard isListed else { return [] }
-        return [ShotOverlay(panel: cover.panel, reading: .unlisted)]
+        [ShotOverlay(panel: cover.panel, reading: .unlisted)]
     }
 
     func dress(_ window: NSWindow) { cover.raise(over: window) }
@@ -1218,37 +1214,13 @@ struct ShotDisplayTests {
         #expect(middle.alphaComponent == 1)
     }
 
-    /// The window server can still show the black backdrop at a scene's window
-    /// when it shows the white one elsewhere. A black frame over the window's
-    /// corners and the backdrop beside them, which the renderer knows nothing
-    /// of, stands for that here: the picture is taken again until the white
-    /// backdrop shows beside the window.
+    /// The window server can show the backdrop of the picture before at a
+    /// scene's window. Such a picture is taken again, so the window's corners
+    /// are clear although each picture the server gives is one picture late.
     @Test
-    func aBackdropThatShowsLateAtTheWindowIsWaitedFor() async throws {
-        let display = try ShotDisplay.leased()
-        let screen = try display.screen()
-        let late = Cover(.clear, inset: -4)
-        let border = try #require(late.panel.contentView)
-        border.wantsLayer = true
-        border.layer?.borderWidth = CGFloat(4 + ShotImage.cornerPoints)
-        border.layer?.borderColor = .black
-        let showing = Task {
-            try await Wait.until(
-                atFramesOf: screen,
-                by: ContinuousClock.now.advanced(by: HangGuard.duration)
-            ) {
-                NSApplication.shared.windows.contains {
-                    $0.styleMask == late.panel.styleMask
-                        && $0.backgroundColor == .white
-                }
-            }
-            // Pictures over the white backdrop are taken in these frames.
-            try await Wait.frames(20, of: border)
-            late.takeDown()
-        }
-        defer { showing.cancel() }
+    func aPictureThatShowsTheBackdropBeforeIsTakenAgain() async throws {
         let scene = ShotScene(
-            id: "a window whose backdrop shows late",
+            id: "a window whose pictures come late",
             size: CGSize(width: 400, height: 300),
             frame: .window(title: "Shot", titleBar: .hidden)
         ) {
@@ -1256,13 +1228,12 @@ struct ShotDisplayTests {
         }
         let capture = try await render(
             scene,
-            in: CoverLook(cover: late, isListed: false),
-            on: display
+            on: try ShotDisplay.leased(),
+            windowServer: LatePictures()
         )
         let image = try #require(NSBitmapImageRep(data: capture.png))
         let corner = try #require(image.colorAt(x: 0, y: 0))
-        try #require(corner.alphaComponent < 0.5, "\(corner)")
-        try await showing.value
+        #expect(corner.alphaComponent < 0.5, "\(corner)")
     }
 
     /// A window that lets its backdrop through its face shows another backdrop
@@ -2117,6 +2088,27 @@ private final class LateWindowServer: MacWindowServer {
         guard lateReads > 0 else { return false }
         lateReads -= 1
         return true
+    }
+
+    func picture(of area: CGRect, sceneId: String) async throws -> CGImage {
+        try await SystemWindowServer().picture(of: area, sceneId: sceneId)
+    }
+}
+
+/// The Mac's window server, but each picture it gives is the one taken for the
+/// request before, so the first picture over a new backdrop shows the backdrop
+/// before it.
+@MainActor
+private final class LatePictures: MacWindowServer {
+    private let system = SystemWindowServer()
+    private var last: CGImage?
+
+    func mayShow(_ id: CGWindowID) -> Bool { system.mayShow(id) }
+
+    func picture(of area: CGRect, sceneId: String) async throws -> CGImage {
+        let taken = try await system.picture(of: area, sceneId: sceneId)
+        defer { last = taken }
+        return last ?? taken
     }
 }
 
