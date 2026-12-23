@@ -28,10 +28,10 @@ fn the_shots_lines_are_read_and_the_others_skipped() {
     assert_eq!(
         settings.declared,
         [
-            (App::named_for(Platform::Mac), "mac/Shots".to_string()),
+            (App::named_for(Platform::Mac), vec!["mac/Shots".to_string()]),
             (
                 App::named_for(Platform::Android),
-                "android/shots".to_string()
+                vec!["android/shots".to_string()]
             )
         ]
     );
@@ -159,7 +159,6 @@ fn a_shots_line_it_cannot_read_is_refused() {
         ("shots-stage tv ./x.sh", "names no app"),
         ("shots-stage web", "nothing else"),
         ("shots-capture mac ./x.sh", "no line builds shots knows"),
-        ("shots-declared mac a b", "more than one declare folder"),
         ("shots-declared mac ../out", "outside the repo"),
         ("shots-preview .row .name", "selectors"),
         ("shots-unshot", "names nothing"),
@@ -241,8 +240,8 @@ fn app_lines_name_the_apps_the_other_lines_are_keyed_by() {
     assert_eq!(
         settings.declared,
         [
-            (windows, "app/windows".to_string()),
-            (linux.clone(), "app/linux".to_string())
+            (windows, vec!["app/windows".to_string()]),
+            (linux.clone(), vec!["app/linux".to_string()])
         ]
     );
     assert_eq!(settings.design_only, [(linux, "Sym".to_string())]);

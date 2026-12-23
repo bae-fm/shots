@@ -4,13 +4,16 @@ use crate::names::Platform;
 const KOTLIN_DIRECTORY: &str = "android/shots";
 const SWIFT_DIRECTORY: &str = "mac/Shots";
 
-fn folders() -> Vec<(App, String)> {
+fn folders() -> Vec<(App, Vec<String>)> {
     vec![
         (
             App::named_for(Platform::Android),
-            KOTLIN_DIRECTORY.to_string(),
+            vec![KOTLIN_DIRECTORY.to_string()],
         ),
-        (App::named_for(Platform::Mac), SWIFT_DIRECTORY.to_string()),
+        (
+            App::named_for(Platform::Mac),
+            vec![SWIFT_DIRECTORY.to_string()],
+        ),
     ]
 }
 
@@ -230,7 +233,7 @@ fn a_web_shot_is_declared_by_its_fixture_file() {
     write(root.path(), "web/shots/notes.txt", "");
     let found = read(
         root.path(),
-        &[(App::named_for(Platform::Web), "web/shots".to_string())],
+        &[(App::named_for(Platform::Web), vec!["web/shots".to_string()])],
     )
     .unwrap();
     let names: Vec<String> = found.iter().map(|d| d.name.to_string()).collect();
@@ -239,7 +242,7 @@ fn a_web_shot_is_declared_by_its_fixture_file() {
     assert!(matches!(
         read(
             root.path(),
-            &[(App::named_for(Platform::Web), "web/shots".to_string())]
+            &[(App::named_for(Platform::Web), vec!["web/shots".to_string()])]
         ),
         Err(DeclaredError::Name(..))
     ));
@@ -264,7 +267,7 @@ fn a_harness_with_a_scene_and_no_board_is_declared_for_the_lint_to_find() {
     );
     let found = read(
         root.path(),
-        &[(App::named_for(Platform::Mac), "app/Shots".to_string())],
+        &[(App::named_for(Platform::Mac), vec!["app/Shots".to_string()])],
     )
     .unwrap();
     assert_eq!(found.len(), 1);

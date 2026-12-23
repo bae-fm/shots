@@ -1,7 +1,7 @@
-//! The `app <name> <platform>`, `shots-declared <app> <folder>`,
+//! The `app <name> <platform>`, `shots-declared <app> <folder>...`,
 //! `app-folders <app> <folder>...` and `app-plumbing <app> <file>...` lines of
-//! a repo's `.shots`: the apps and the platform of each, the folder below which
-//! an app's shots are declared, the folders of an app's own files and the build
+//! a repo's `.shots`: the apps and the platform of each, the folders whose files
+//! declare an app's shots, the folders of an app's own files and the build
 //! plumbing files that configure only its compiles. builds reads all four; the
 //! shots checker reads the first two and skips the rest.
 //!
@@ -180,17 +180,17 @@ impl LineError {
     }
 }
 
-/// The app and folder of each `shots-declared` line of <text>, a `.shots`
-/// file, in the order written, each folder without a trailing
-/// `/`. A line is wrong when it names no app, an app that no `app` line and
-/// no platform's word names, no folder or more than one, a folder outside the
-/// repo, or an app that an earlier line declared.
-pub fn declared(text: &str) -> Result<Vec<(App, String)>, LineError> {
+/// The app and folders of each `shots-declared` line of <text>, a `.shots`
+/// file, in the order written, each folder without a trailing `/`. A line is
+/// wrong when it names no app, an app that no `app` line and no platform's
+/// word names, no folder, a folder outside the repo, or an app that an earlier
+/// line declared.
+pub fn declared(text: &str) -> Result<Vec<(App, Vec<String>)>, LineError> {
     declared_in(text, &Apps::read(text)?)
 }
 
 /// `declared`, for a caller that has read the apps of <text> already.
-pub fn declared_in(text: &str, apps: &Apps) -> Result<Vec<(App, String)>, LineError> {
+pub fn declared_in(text: &str, apps: &Apps) -> Result<Vec<(App, Vec<String>)>, LineError> {
     Harnesses::read(text, apps)?.folders()
 }
 
@@ -198,7 +198,7 @@ pub fn declared_in(text: &str, apps: &Apps) -> Result<Vec<(App, String)>, LineEr
 /// has an invalid folder. An unknown app makes the entire mapping ambiguous.
 #[derive(Default)]
 pub struct Harnesses {
-    entries: Vec<(App, Result<String, LineError>)>,
+    entries: Vec<(App, Result<Vec<String>, LineError>)>,
 }
 
 impl Harnesses {
@@ -216,31 +216,32 @@ impl Harnesses {
             };
             if let Some((_, value)) = harnesses.entries.iter_mut().find(|(a, _)| *a == app) {
                 if value.is_ok() {
-                    *value = Err(bad("gives an app a second declare folder"));
+                    *value = Err(bad("gives an app a second line of folders"));
                 }
                 continue;
             }
-            let folder = match (words.next(), words.next()) {
-                (None, _) => Err(bad("names its app and nothing else")),
-                (Some(folder), None) => {
+            let mut folders = words
+                .map(|folder| {
                     repo_folder(folder).ok_or_else(|| bad("names a folder outside the repo"))
-                }
-                _ => Err(bad("gives more than one declare folder")),
-            };
-            harnesses.entries.push((app, folder));
+                })
+                .collect::<Result<Vec<_>, _>>();
+            if folders.as_ref().is_ok_and(Vec::is_empty) {
+                folders = Err(bad("names its app and nothing else"));
+            }
+            harnesses.entries.push((app, folders));
         }
         Ok(harnesses)
     }
 
-    pub fn folders(&self) -> Result<Vec<(App, String)>, LineError> {
+    pub fn folders(&self) -> Result<Vec<(App, Vec<String>)>, LineError> {
         self.entries
             .iter()
-            .map(|(app, folder)| Ok((app.clone(), folder.clone()?)))
+            .map(|(app, folders)| Ok((app.clone(), folders.clone()?)))
             .collect()
     }
 
     /// The app called <name>, when a `shots-declared` line declares it,
-    /// whether or not that line's folder is right.
+    /// whether or not that line's folders are right.
     pub fn app(&self, name: &str) -> Option<&App> {
         self.entries
             .iter()
@@ -248,11 +249,11 @@ impl Harnesses {
             .find(|app| app.name == name)
     }
 
-    pub fn folder(&self, app: &str) -> Result<Option<String>, LineError> {
+    pub fn folders_of(&self, app: &str) -> Result<Option<Vec<String>>, LineError> {
         self.entries
             .iter()
             .find(|(a, _)| a.name == app)
-            .map(|(_, folder)| folder.clone())
+            .map(|(_, folders)| folders.clone())
             .transpose()
     }
 }

@@ -40,8 +40,8 @@ fn component_gaps() -> Listing {
         components: vec![component_files::Component {
             name: "MacRow".to_string(),
             app: crate::names::App::named_for(crate::names::Platform::Mac),
-            file: "app/Shots/Components/MacRow.swift".into(),
-            file_exists: false,
+            file: None,
+            folders: vec!["app/Shots".to_string()],
             rows: vec![component_files::Row {
                 shot: Name::parse("mac.component.row.label", &Apps::default()).unwrap(),
                 place: Place::Elsewhere("app/Shots/ShotScenes.swift".into()),
@@ -224,8 +224,8 @@ fn the_page_lists_each_component_capture_gap_and_the_summary_counts_them() {
     let html = page(&outcome, &header());
     for text in [
         "Component capture files",
-        "MacRow on mac: app/Shots/Components/MacRow.swift does not exist",
-        "mac.component.row.label: ShotScenes.swift declares it, not this file",
+        "MacRow on mac: no Components/MacRow.swift in app/Shots",
+        "mac.component.row.label: app/Shots/ShotScenes.swift declares it, not this file",
         "app/Shots/Components/MacGone.swift: no folder design/system/components/MacGone holds a preview.html",
     ] {
         assert!(html.contains(&esc(text)), "{text} is not in the page");

@@ -34,15 +34,17 @@ page's fonts has one.
 
 ## GPUI scenes
 
-A GPUI app supplies its own Rust harness. The checker reads the two crates
-under the folder that `shots-declared gpui` names. In `shots/src`, call
-`shot("gpui.library.albums", ...)` for a screen. In `component-shots/src`,
-call `component("gpui.component.window.window", ...)` for a preview row.
-Use the full component name in snake case for the module name. For example,
+A GPUI app supplies its own Rust harness. `shots-declared gpui` names the
+source folder of each crate that declares shots, as in
+`shots-declared gpui app/shots/src app/component-shots/src`. The checker reads
+`shot` calls as screens and `component` calls as preview rows in each of those
+folders, such as `shot("gpui.library.albums", ...)` for a screen and
+`component("gpui.component.window.window", ...)` for a preview row. Use the
+full component name in snake case for the module name. For example,
 `GpuiWindow` uses `gpui_window.rs`. Keep the preview rows for one component
-in one file. The checker searches subfolders of both crates’ source folders
-and reads literal scene names in calls, including calls in macro arguments.
-The checker skips test functions and test modules.
+in one file. The checker searches the subfolders of each named folder and
+reads literal scene names in calls, including calls in macro arguments. The
+checker skips test functions and test modules.
 
 The app selects the preview variant with `shots-body-class` and marks
 window shapes, focus and text selections with `shots-window`, `shots-focus`

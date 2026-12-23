@@ -7,15 +7,33 @@ fn the_platforms_and_folders_are_those_of_the_shots_declared_lines() {
     assert_eq!(
         declared(text).unwrap(),
         [
-            (App::named_for(Platform::Mac), "app/Shots".to_string()),
-            (App::named_for(Platform::Android), "app/shots".to_string())
+            (App::named_for(Platform::Mac), vec!["app/Shots".to_string()]),
+            (
+                App::named_for(Platform::Android),
+                vec!["app/shots".to_string()]
+            )
         ]
     );
     assert!(declared("shots-capture mac run\n").unwrap().is_empty());
 }
 
-fn declared_folder(text: &str, name: &str) -> Result<Option<String>, LineError> {
-    Harnesses::read(text, &Apps::read(text)?)?.folder(name)
+fn folders_of(text: &str, name: &str) -> Result<Option<Vec<String>>, LineError> {
+    Harnesses::read(text, &Apps::read(text)?)?.folders_of(name)
+}
+
+#[test]
+fn a_shots_declared_line_gives_each_folder_it_names() {
+    let text = "shots-declared gpui app/shots/src app/component-shots/src/\n";
+    assert_eq!(
+        declared(text).unwrap(),
+        [(
+            App::named_for(Platform::Gpui),
+            vec![
+                "app/shots/src".to_string(),
+                "app/component-shots/src".to_string()
+            ]
+        )]
+    );
 }
 
 #[test]
@@ -24,17 +42,17 @@ fn an_app_lookup_validates_only_its_declarations() {
                 shots-declared android app/first\n\
                 shots-declared android app/second\n";
     assert_eq!(
-        declared_folder(text, "mac").unwrap(),
-        Some("app/Shots".to_string())
+        folders_of(text, "mac").unwrap(),
+        Some(vec!["app/Shots".to_string()])
     );
     assert_eq!(
-        declared_folder(text, "android").unwrap_err().why,
-        "gives an app a second declare folder"
+        folders_of(text, "android").unwrap_err().why,
+        "gives an app a second line of folders"
     );
-    assert_eq!(declared_folder(text, "web").unwrap(), None);
-    assert!(declared_folder("shots-declared", "mac").is_err());
+    assert_eq!(folders_of(text, "web").unwrap(), None);
+    assert!(folders_of("shots-declared", "mac").is_err());
     assert_eq!(
-        declared_folder("shots-declared macos app/Shots", "mac")
+        folders_of("shots-declared macos app/Shots", "mac")
             .unwrap_err()
             .why,
         "names no app (an app line or a platform's word gives one)"
@@ -50,15 +68,15 @@ fn a_shots_declared_line_that_the_shots_program_would_refuse_is_an_error() {
             "names no app (an app line or a platform's word gives one)",
         ),
         ("shots-declared mac", "names its app and nothing else"),
-        (
-            "shots-declared mac a b",
-            "gives more than one declare folder",
-        ),
         ("shots-declared mac ../a", "names a folder outside the repo"),
+        (
+            "shots-declared mac a ../b",
+            "names a folder outside the repo",
+        ),
         ("shots-declared mac /a", "names a folder outside the repo"),
         (
             "shots-declared mac a\nshots-declared mac b",
-            "gives an app a second declare folder",
+            "gives an app a second line of folders",
         ),
     ] {
         assert_eq!(declared(line).unwrap_err().why, why, "{line}");
@@ -104,8 +122,8 @@ fn two_apps_on_one_platform_declare_their_own_folders() {
     assert_eq!(declared.len(), 2);
     assert_eq!(declared[0].0.platform, declared[1].0.platform);
     assert_eq!(
-        declared_folder(text, "linux").unwrap(),
-        Some("app/linux".to_string())
+        folders_of(text, "linux").unwrap(),
+        Some(vec!["app/linux".to_string()])
     );
 }
 

@@ -87,10 +87,10 @@ fn listing(root: &Path) -> Listing {
 fn each_component_with_a_preview_has_a_capture_file_on_each_platform_that_draws_it() {
     let root = repo();
     let found = listing(root.path());
-    let summary: Vec<(String, App, PathBuf, bool)> = found
+    let summary: Vec<(String, App, Option<PathBuf>)> = found
         .components
         .iter()
-        .map(|c| (c.name.clone(), c.app.clone(), c.file.clone(), c.file_exists))
+        .map(|c| (c.name.clone(), c.app.clone(), c.file.clone()))
         .collect();
     assert_eq!(
         summary,
@@ -98,26 +98,18 @@ fn each_component_with_a_preview_has_a_capture_file_on_each_platform_that_draws_
             (
                 "AndroidRow".to_string(),
                 App::named_for(Platform::Android),
-                PathBuf::from("app/shots/Components/AndroidRow.kt"),
-                true
+                Some(PathBuf::from("app/shots/Components/AndroidRow.kt"))
             ),
-            (
-                "Artwork".to_string(),
-                App::named_for(Platform::Mac),
-                PathBuf::from("app/Shots/Components/Artwork.swift"),
-                false
-            ),
+            ("Artwork".to_string(), App::named_for(Platform::Mac), None),
             (
                 "Artwork".to_string(),
                 App::named_for(Platform::Android),
-                PathBuf::from("app/shots/Components/Artwork.kt"),
-                false
+                None
             ),
             (
                 "MacRow".to_string(),
                 App::named_for(Platform::Mac),
-                PathBuf::from("app/Shots/Components/MacRow.swift"),
-                true
+                Some(PathBuf::from("app/Shots/Components/MacRow.swift"))
             ),
         ]
     );
@@ -192,12 +184,12 @@ fn the_listing_names_each_gap_under_its_component_and_ends_with_the_counts() {
     assert_eq!(
         text,
         [
-            "Artwork on mac: app/Shots/Components/Artwork.swift does not exist",
-            "  mac.component.artwork.square: ShotScenes.swift declares it, not this file",
-            "Artwork on android: app/shots/Components/Artwork.kt does not exist",
+            "Artwork on mac: no Components/Artwork.swift in app/Shots",
+            "  mac.component.artwork.square: app/Shots/ShotScenes.swift declares it, not this file",
+            "Artwork on android: no Components/Artwork.kt in app/shots",
             "  android.component.artwork.square: no harness file declares it",
             "MacRow on mac: app/Shots/Components/MacRow.swift",
-            "  mac.component.row.nested-off: ShotScenes.swift declares it, not this file",
+            "  mac.component.row.nested-off: app/Shots/ShotScenes.swift declares it, not this file",
             "Capture files with no preview:",
             "  app/Shots/Components/AndroidRow.swift: AndroidRow is a component of android, not of mac",
             "  app/Shots/Components/MacGone.swift: no folder design/system/components/MacGone holds a preview.html",
@@ -342,7 +334,7 @@ fn a_named_component_shows_every_row_whether_its_file_declares_it_or_not() {
             "  android.component.row.default: this file declares it",
             "MacRow on mac: app/Shots/Components/MacRow.swift",
             "  mac.component.row.label: this file declares it",
-            "  mac.component.row.nested-off: ShotScenes.swift declares it, not this file",
+            "  mac.component.row.nested-off: app/Shots/ShotScenes.swift declares it, not this file",
             "Capture files with no preview:",
             "  app/Shots/Components/AndroidRow.swift: AndroidRow is a component of android, not of mac",
             "1 preview row of 1 component has no shot in its capture file, and 1 capture file has no preview.",
@@ -390,7 +382,10 @@ fn gpui_capture_sources(root: &Path, source: &str) -> Settings {
         "design/system/components/GpuiWindow/preview.html",
         "W('Window', frame)",
     );
-    Settings::parse("shots-declared gpui app\nshots-preview-calls W\n").unwrap()
+    Settings::parse(
+        "shots-declared gpui app/shots/src app/component-shots/src\nshots-preview-calls W\n",
+    )
+    .unwrap()
 }
 
 #[test]
@@ -436,8 +431,8 @@ fn gpui_capture_reads_both_crates_and_finds_the_window_row() {
         panic!("{found:?}")
     };
     assert_eq!(
-        window.file,
-        Path::new("app/component-shots/src/gpui_window.rs")
+        window.file.as_deref(),
+        Some(Path::new("app/component-shots/src/gpui_window.rs"))
     );
     assert_eq!(window.rows[0].place, Place::File);
     assert_eq!(
@@ -542,7 +537,7 @@ fn gpui_capture_finds_nested_screen_and_component_modules() {
     assert!(scenes.iter().any(|scene| scene.file == root.join(albums)));
     let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
     assert!(!found.has_gaps(), "{found:?}");
-    assert_eq!(found.components[0].file, Path::new(window));
+    assert_eq!(found.components[0].file.as_deref(), Some(Path::new(window)));
 }
 
 #[test]
@@ -576,8 +571,7 @@ fn gpui_capture_lists_the_empty_module_under_its_actual_path() {
     write(root, window, "");
     let scenes = declared::read(root, &settings.declared).unwrap();
     let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
-    assert_eq!(found.components[0].file, Path::new(window));
-    assert!(found.components[0].file_exists);
+    assert_eq!(found.components[0].file.as_deref(), Some(Path::new(window)));
     assert_eq!(found.components[0].rows[0].place, Place::Nowhere);
 }
 
@@ -600,5 +594,93 @@ fn gpui_capture_finds_a_stray_module_by_component_name() {
         output
             .iter()
             .any(|line| line.contains("gpui_qr_scanner.rs"))
+    );
+}
+
+#[test]
+fn gpui_capture_lists_no_stray_for_a_screen_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    write(
+        root,
+        "app/shots/src/welcome_opening.rs",
+        r#"fn scenes() { shot("gpui.welcome.opening", opening); }"#,
+    );
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    assert_eq!(found.strays, []);
+}
+
+#[test]
+fn gpui_capture_names_the_folders_of_a_missing_module() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let settings = gpui_capture_sources(root, "");
+    std::fs::remove_file(root.join("app/component-shots/src/gpui_window.rs")).unwrap();
+    write(root, "app/component-shots/src/lib.rs", "");
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    assert_eq!(
+        lines(&found, &[])[0],
+        "GpuiWindow on gpui: no gpui_window.rs in app/shots/src, app/component-shots/src"
+    );
+}
+
+#[test]
+fn gpui_capture_reads_one_folder_with_its_subfolders() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let folders = gpui_capture_sources(
+        root,
+        r#"fn scenes() { component("gpui.component.window.window", frame); }"#,
+    );
+    write(
+        root,
+        "app/shots/src/library/artists.rs",
+        r#"fn scenes() { shot("gpui.library.artists", artists); }"#,
+    );
+    let names = |settings: &Settings| -> Vec<String> {
+        let scenes = declared::read(root, &settings.declared).unwrap();
+        scenes.iter().map(|scene| scene.name.to_string()).collect()
+    };
+    let one = Settings::parse("shots-declared gpui app\n").unwrap();
+    assert_eq!(names(&one), names(&folders));
+    assert_eq!(names(&one).len(), 3);
+}
+
+#[test]
+fn gpui_capture_reads_a_file_once_when_two_folders_hold_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    gpui_capture_sources(
+        root,
+        r#"fn scenes() { component("gpui.component.window.window", frame); }"#,
+    );
+    let settings =
+        Settings::parse("shots-declared gpui app app/component-shots/src\nshots-preview-calls W\n")
+            .unwrap();
+    let scenes = declared::read(root, &settings.declared).unwrap();
+    // The fixture's screen and its component, though two folders hold the latter.
+    assert_eq!(scenes.len(), 2);
+    let found = list(root, &Previews::of(root).unwrap(), &settings, &scenes).unwrap();
+    assert!(!found.has_gaps(), "{found:?}");
+}
+
+#[test]
+fn two_folders_with_one_components_file_are_refused_by_name() {
+    let root = repo();
+    write(root.path(), "app/More/Components/MacRow.swift", "");
+    let settings = Settings::parse(&format!(
+        "shots-declared mac {MAC} app/More\nshots-preview-calls N W\n"
+    ))
+    .unwrap();
+    let scenes = declared::read(root.path(), &settings.declared).unwrap();
+    let previews = Previews::of(root.path()).unwrap();
+    let error = list(root.path(), &previews, &settings, &scenes).unwrap_err();
+    assert!(
+        error.contains("app/More/Components/MacRow.swift")
+            && error.contains("app/Shots/Components/MacRow.swift"),
+        "{error}"
     );
 }

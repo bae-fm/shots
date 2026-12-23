@@ -321,8 +321,8 @@ fn the_file_names_each_component_s_preview_rows_by_their_shots_in_the_preview_s_
         components: vec![Component {
             name: "MacCheckbox".to_string(),
             app: App::named_for(Platform::Mac),
-            file: "baeShots/Components/MacCheckbox.swift".into(),
-            file_exists: false,
+            file: None,
+            folders: vec!["baeShots".to_string()],
             rows: vec![
                 row(
                     "mac.component.checkbox.on",

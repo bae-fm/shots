@@ -1,4 +1,4 @@
-//! The app's shots-declared folder gives the root of its declarations.
+//! The folders of the app's shots-declared line give its declarations.
 //! Rust and Kotlin use the first argument of shot and component calls,
 //! Swift uses board name literals and web uses fixture filenames.
 
@@ -58,23 +58,21 @@ pub struct Marks {
     pub takes_focus: bool,
 }
 
-/// Paths relative to the app's shots-declared folder. A single harness
-/// can omit its component subfolder. Separate crates supply both roots.
+/// How a platform reads each folder that `shots-declared` names.
 #[derive(Clone, Copy)]
 pub enum DeclarationFolders {
-    Together {
-        components: &'static str,
-    },
-    Crates {
-        screens: &'static str,
-        components: &'static str,
-    },
+    /// The folder's own files and its component folder.
+    Together { components: &'static str },
+    /// The folder with its subfolders, where a Rust crate keeps its modules.
+    Crates,
 }
 
 impl DeclarationFolders {
-    pub fn components(self) -> &'static str {
+    /// Where the capture file called <file> sits below a declaration folder.
+    pub(crate) fn capture_path(self, file: &str) -> PathBuf {
         match self {
-            Self::Together { components } | Self::Crates { components, .. } => components,
+            Self::Together { components } => Path::new(components).join(file),
+            Self::Crates => PathBuf::from(file),
         }
     }
 }
@@ -97,45 +95,74 @@ pub(crate) struct HarnessFile {
     pub(crate) stem: String,
 }
 
-/// The harness files of <platform> in <directory>, each a file with the
-/// harness's extension that is no test of the harness: a test writes its own
-/// boards and declares none.
-fn harness_files(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile>, DeclaredError> {
-    let folder = match declaration_folders(platform) {
-        DeclarationFolders::Together { .. } => directory.to_owned(),
-        DeclarationFolders::Crates { screens, .. } => directory.join(screens),
-    };
-    harness_in(&folder, platform)
-}
-
-/// Source files in the component folder, including registry modules.
+/// The files of <platform> that can be a component's capture file, in the
+/// declaration folders <folders> of the repo at <root>, each once and in path
+/// order: those of each folder's component folder, or each file of a Rust
+/// crate's folders, its registry modules among them.
 pub(crate) fn capture_files(
-    declare_folder: &Path,
+    root: &Path,
+    folders: &[String],
     platform: Platform,
 ) -> Result<Vec<HarnessFile>, DeclaredError> {
-    let folders = declaration_folders(platform);
-    let path = declare_folder.join(folders.components());
-    if matches!(folders, DeclarationFolders::Crates { .. }) {
-        return harness_in(&path, platform);
+    let mut files = Vec::new();
+    for folder in folders {
+        let folder = root.join(folder);
+        match declaration_folders(platform) {
+            DeclarationFolders::Together { components } => {
+                files.extend(component_folder(&folder.join(components), platform)?)
+            }
+            DeclarationFolders::Crates => files.extend(harness_in(&folder, platform)?),
+        }
     }
-    match harness_in(&path, platform) {
+    Ok(each_once(files))
+}
+
+/// The files of <platform> that can declare a shot, in the declaration folders
+/// <folders> of the repo at <root>, each once: the capture files, and each
+/// folder's own files where the component folder is apart.
+fn declaration_files(
+    root: &Path,
+    folders: &[String],
+    platform: Platform,
+) -> Result<Vec<HarnessFile>, DeclaredError> {
+    let mut files = capture_files(root, folders, platform)?;
+    if let DeclarationFolders::Together { .. } = declaration_folders(platform) {
+        for folder in folders {
+            files.extend(harness_in(&root.join(folder), platform)?);
+        }
+    }
+    Ok(each_once(files))
+}
+
+fn each_once(mut files: Vec<HarnessFile>) -> Vec<HarnessFile> {
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    files
+}
+
+/// The files of the component folder at <path>. A declaration folder can have
+/// none.
+fn component_folder(path: &Path, platform: Platform) -> Result<Vec<HarnessFile>, DeclaredError> {
+    match harness_in(path, platform) {
         // A dangling link means a folder is missing, not that the app has no components.
         Err(DeclaredError::Read(_, e)) if e.kind() == std::io::ErrorKind::NotFound => {
             match path.symlink_metadata() {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-                Err(error) => Err(DeclaredError::Read(path, error)),
-                Ok(_) => Err(DeclaredError::Read(path, e)),
+                Err(error) => Err(DeclaredError::Read(path.to_path_buf(), error)),
+                Ok(_) => Err(DeclaredError::Read(path.to_path_buf(), e)),
             }
         }
         result => result,
     }
 }
 
-/// A Rust crate can put a module in a subfolder. The other harnesses
-/// name their files directly under the screen and component folders.
+/// The harness files of <platform> in <directory>, each a file with the
+/// harness's extension that is no test of the harness: a test writes its own
+/// boards and declares none. A Rust crate can put a module in a subfolder, so
+/// its subfolders are read too.
 fn harness_in(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile>, DeclaredError> {
     let backend = backend::of(platform);
-    let modules = matches!(backend.folders(), DeclarationFolders::Crates { .. });
+    let modules = matches!(backend.folders(), DeclarationFolders::Crates);
     let mut harness = Vec::new();
     let mut folders = vec![directory.to_owned()];
     while let Some(folder) = folders.pop() {
@@ -160,20 +187,20 @@ fn harness_in(directory: &Path, platform: Platform) -> Result<Vec<HarnessFile>, 
     Ok(harness)
 }
 
-/// Every shot the harnesses in <folders> (each app's declare folder,
+/// Every shot the harnesses in <folders> (each app's declaration folders,
 /// relative to <root>) declare, in name order. The Swift reader can see
 /// several references to one scene in a file. Rust calls register distinct
 /// scenes even within a single file.
-pub(crate) fn read(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declared>, DeclaredError> {
+pub(crate) fn read(
+    root: &Path,
+    folders: &[(App, Vec<String>)],
+) -> Result<Vec<Declared>, DeclaredError> {
     if folders.is_empty() {
         return Err(DeclaredError::NoHarness);
     }
     let mut all = Vec::new();
-    for (app, directory) in folders {
-        let directory = root.join(directory);
-        let mut harness = harness_files(&directory, app.platform)?;
-        harness.extend(capture_files(&directory, app.platform)?);
-        for file in harness {
+    for (app, directories) in folders {
+        for file in declaration_files(root, directories, app.platform)? {
             all.extend(backend::of(app.platform).declared_in(&file.path, app)?);
         }
     }
@@ -318,7 +345,10 @@ fn focus_markers(source: &str) -> usize {
 }
 
 /// Each shot the harnesses in <folders> declare under <root>, in name order.
-pub fn declared_scenes(root: &Path, folders: &[(App, String)]) -> Result<Vec<Declared>, String> {
+pub fn declared_scenes(
+    root: &Path,
+    folders: &[(App, Vec<String>)],
+) -> Result<Vec<Declared>, String> {
     read(root, folders).map_err(|e| e.to_string())
 }
 

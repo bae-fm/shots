@@ -140,7 +140,7 @@ fn a_scene_the_harness_declares_with_no_board_is_a_problem() {
     );
     let folders = [(
         crate::names::App::named_for(crate::names::Platform::Mac),
-        "app/Shots".to_string(),
+        vec!["app/Shots".to_string()],
     )];
     let declared = crate::declared::read(root.path(), &folders).unwrap();
     let found = sentences(root.path(), &declared);

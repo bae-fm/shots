@@ -338,10 +338,7 @@ impl Backend for Gpui {
         "rs"
     }
     fn folders(&self) -> DeclarationFolders {
-        DeclarationFolders::Crates {
-            screens: "shots/src",
-            components: "component-shots/src",
-        }
+        DeclarationFolders::Crates
     }
     fn component_stem(&self, name: &str) -> String {
         boards::component_key::rust_module(name)

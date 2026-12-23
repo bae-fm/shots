@@ -1,8 +1,9 @@
 //! Each design-system component's capture file. A component that has a
 //! preview keeps the code that captures it on a platform in one file,
-//! in the component folder of the app's harness or its Rust component crate
-//! (the `shots-declared` line), which declares one shot for each row of the
-//! component's preview, named `<app>.component.<thing>.<state>`. A
+//! in the component folder of one of the app's declaration folders, or in one
+//! of its Rust crate folders (the `shots-declared` line), which declares one
+//! shot for each row of the component's preview, named
+//! `<app>.component.<thing>.<state>`. A
 //! component whose name starts with a platform (`MacRow`) is that platform's;
 //! one whose name starts with none (`Artwork`) is every platform's.
 //!
@@ -47,9 +48,11 @@ pub(crate) struct Listing {
 pub(crate) struct Component {
     pub(crate) name: String,
     pub(crate) app: App,
-    /// The capture file, relative to the repo's top.
-    pub(crate) file: PathBuf,
-    pub(crate) file_exists: bool,
+    /// The capture file, relative to the repo's top; none when no declaration
+    /// folder of the app has it.
+    pub(crate) file: Option<PathBuf>,
+    /// The app's declaration folders, relative to the repo's top.
+    pub(crate) folders: Vec<String>,
     /// The preview's rows, in the preview's order.
     pub(crate) rows: Vec<Row>,
 }
@@ -125,14 +128,14 @@ pub(crate) fn list(
     settings: &Settings,
     declared: &[Declared],
 ) -> Result<Listing, String> {
-    let apps: Vec<(&App, &dyn backend::Backend, &Path)> = settings
+    let apps: Vec<(&App, &dyn backend::Backend, &[String])> = settings
         .declared
         .iter()
-        .filter_map(|(app, folder)| {
+        .filter_map(|(app, folders)| {
             let backend = backend::of(app.platform);
             backend
                 .holds_capture_code()
-                .then(|| (app, backend, Path::new(folder)))
+                .then_some((app, backend, folders.as_slice()))
         })
         .collect();
     let relative = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_path_buf();
@@ -148,22 +151,23 @@ pub(crate) fn list(
     }
     let mut modules = std::collections::BTreeMap::new();
     let mut strays = Vec::new();
-    for (app, backend, folder) in &apps {
+    for (app, backend, folders) in &apps {
         let by_stem: std::collections::BTreeMap<_, _> = previews
             .components
             .iter()
             .map(|(name, key)| (backend.component_stem(name), (name, key)))
             .collect();
-        let rust = matches!(backend.folders(), DeclarationFolders::Crates { .. });
+        let rust = matches!(backend.folders(), DeclarationFolders::Crates);
         let files =
-            declared::capture_files(&root.join(folder), app.platform).map_err(|e| e.to_string())?;
-        // Rust registries and helpers share the component crate with the capture files.
+            declared::capture_files(root, folders, app.platform).map_err(|e| e.to_string())?;
+        // A Rust crate keeps registries, helpers and screen scenes beside its
+        // capture files.
         for file in files.into_iter().filter(|file| {
             !rust
-                || by_stem
-                    .get(&file.stem)
-                    .is_some_and(|(_, key)| key.applies_to(app.platform))
-                || declared.iter().any(|scene| scene.file == file.path)
+                || by_stem.contains_key(&file.stem)
+                || declared.iter().any(|scene| {
+                    scene.file == file.path && matches!(scene.name, Name::Component(_))
+                })
         }) {
             let stem = file.stem;
             let why = match by_stem.get(&stem) {
@@ -173,11 +177,9 @@ pub(crate) fn list(
                         app.platform.word()
                     ),
                     None => {
-                        if rust
-                            && let Some(other) = modules.insert((*app, *name), relative(&file.path))
-                        {
+                        if let Some(other) = modules.insert((*app, *name), relative(&file.path)) {
                             return Err(format!(
-                                "{} and {} both use the module name for {name}.",
+                                "{} and {} both have the file name of {name}'s capture file; one file of an app captures a component.",
                                 other.display(),
                                 relative(&file.path).display()
                             ));
@@ -205,7 +207,7 @@ pub(crate) fn list(
     for (name, key) in &previews.components {
         let states = preview_rows(root, name, settings)?;
         let preview = root.join(boards::preview::preview_path(name));
-        for (app, backend, folder) in &apps {
+        for (app, _, folders) in &apps {
             if !key.applies_to(app.platform) {
                 continue;
             }
@@ -218,15 +220,8 @@ pub(crate) fn list(
                 design_only += 1;
                 continue;
             }
-            let file = match modules.get(&(*app, name)) {
-                Some(module) => module.clone(),
-                None => folder.join(backend.folders().components()).join(format!(
-                    "{}.{}",
-                    backend.component_stem(name),
-                    backend.declaring_extension()
-                )),
-            };
-            let path = root.join(&file);
+            let file = modules.get(&(*app, name)).cloned();
+            let path = file.as_ref().map(|file| root.join(file));
             let mut rows = Vec::new();
             for state in &states {
                 if marked(Some(state)) {
@@ -236,7 +231,7 @@ pub(crate) fn list(
                 let shot = crate::names::component_shot(key, app, state)
                     .map_err(|e| format!("{}: {e}", preview.display()))?;
                 let place = match declared.iter().find(|d| d.name == shot) {
-                    Some(d) if d.file == path => Place::File,
+                    Some(d) if Some(&d.file) == path.as_ref() => Place::File,
                     Some(d) => Place::Elsewhere(relative(&d.file)),
                     None => Place::Nowhere,
                 };
@@ -245,8 +240,8 @@ pub(crate) fn list(
             components.push(Component {
                 name: name.clone(),
                 app: (*app).clone(),
-                file_exists: path.is_file(),
                 file,
+                folders: folders.to_vec(),
                 rows,
             });
         }
@@ -326,7 +321,7 @@ pub(crate) fn check_names(listing: &Listing, only: &[String]) -> Result<(), Stri
 
 /// The listing as lines of text. With no <only>, each component that has a
 /// row its capture file does not declare, with those rows and the file that
-/// declares each instead, named from the declare folder, then each capture
+/// declares each instead, named from the repo's top, then each capture
 /// file with no preview. With component names in <only>, those components
 /// with every row, so that someone moving one component's shots sees each
 /// row's place, and the capture files named for them. With no <only>, the
@@ -353,30 +348,28 @@ pub(crate) fn lines(listing: &Listing, only: &[String]) -> Vec<String> {
 
     let mut lines = Vec::new();
     for component in &components {
-        let file = component.file.display();
-        if component.file_exists {
-            lines.push(format!(
-                "{} on {}: {file}",
-                component.name, component.app.name
-            ));
-        } else {
-            lines.push(format!(
-                "{} on {}: {file} does not exist",
-                component.name, component.app.name
-            ));
-        }
-        // The declare folder, which holds the capture file's Components
-        // folder: another file is named from it, the shorter for that.
-        let folder = component.file.parent().and_then(Path::parent);
+        let file = match &component.file {
+            Some(file) => file.display().to_string(),
+            None => {
+                let backend = backend::of(component.app.platform);
+                let file = backend.folders().capture_path(&format!(
+                    "{}.{}",
+                    backend.component_stem(&component.name),
+                    backend.declaring_extension()
+                ));
+                format!("no {} in {}", file.display(), component.folders.join(", "))
+            }
+        };
+        lines.push(format!(
+            "{} on {}: {file}",
+            component.name, component.app.name
+        ));
         for row in &component.rows {
             let place = match &row.place {
                 Place::File if only.is_empty() => continue,
                 Place::File => "this file declares it".to_string(),
                 Place::Elsewhere(other) => {
-                    let shown = folder
-                        .and_then(|f| other.strip_prefix(f).ok())
-                        .unwrap_or(other);
-                    format!("{} declares it, not this file", shown.display())
+                    format!("{} declares it, not this file", other.display())
                 }
                 Place::Nowhere => "no harness file declares it".to_string(),
             };

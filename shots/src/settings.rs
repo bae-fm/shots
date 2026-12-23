@@ -30,10 +30,10 @@
 //!   command that serves the page of one shot
 //!   (`{shot}` stands for the shot's name), run from the repo's top
 //!   (capture/web.rs).
-//! - `shots-declared <app> <folder>`: the folder of the harness source
-//!   that declares the app's shots (declared.rs). GPUI uses shots/src
-//!   and component-shots/src below it. Swift and Kotlin use the folder
-//!   itself and Components below it.
+//! - `shots-declared <app> <folder>...`: the folders of the harness source
+//!   that declares the app's shots (declared.rs). GPUI reads each folder
+//!   with its subfolders. Swift, Kotlin and web read each folder's own files
+//!   and its Components folder.
 //! - `shots-preview <row> <name> <cell>`: the CSS selectors of a component
 //!   preview's rows, of a row's state name, and of the part of a row that
 //!   draws the state (render/preview.rs).
@@ -153,8 +153,8 @@ pub(crate) struct Settings {
     pub(crate) apps: Apps,
     /// Each web app's stage command, in the order written.
     pub(crate) stage: Vec<(App, Vec<String>)>,
-    /// Each app's declare folder, relative to the repo's top.
-    pub(crate) declared: Vec<(App, String)>,
+    /// Each app's declaration folders, relative to the repo's top.
+    pub(crate) declared: Vec<(App, Vec<String>)>,
     pub(crate) preview: Option<Preview>,
     pub(crate) preview_calls: Vec<String>,
     pub(crate) unshot: Vec<String>,
