@@ -126,8 +126,30 @@ fn a_selected_shot_with_a_file_missing_fails() {
     };
     assert_eq!(
         problems,
-        ["missing: the harness wrote no mac.welcome.a@macos.json"]
+        ["mac.welcome.a: missing: the harness wrote no mac.welcome.a@macos.json"]
     );
+}
+
+#[test]
+fn a_selected_shot_the_harness_could_not_take_fails_with_its_name_and_the_reason() {
+    let out = tempfile::tempdir().unwrap();
+    std::fs::write(
+        out.path().join("mac.welcome.a@macos.failed"),
+        "the scene did not settle",
+    )
+    .unwrap();
+    let declared = names(&["mac.welcome.a"]);
+    let CaptureError::Incomplete(problems) = check_complete(
+        out.path(),
+        &App::named_for(Platform::Mac),
+        &Apps::default(),
+        &declared,
+        &declared,
+    )
+    .unwrap_err() else {
+        panic!("not incomplete");
+    };
+    assert_eq!(problems, ["mac.welcome.a: the scene did not settle"]);
 }
 
 #[test]
@@ -222,7 +244,7 @@ fn a_shot_that_does_not_read_back_fails() {
         panic!("not incomplete");
     };
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].starts_with("unreadable: mac.welcome.b: mac.welcome.b@macos.json:"));
+    assert!(problems[0].starts_with("mac.welcome.b: unreadable: mac.welcome.b@macos.json:"));
 }
 
 #[test]
@@ -247,7 +269,7 @@ fn a_shot_whose_files_disagree_fails() {
         panic!("not incomplete");
     };
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].starts_with("inconsistent: mac.welcome.a: its picture is 100x100"));
+    assert!(problems[0].starts_with("mac.welcome.a: inconsistent: its picture is 100x100"));
 }
 
 fn declared(texts: &[(&str, bool)]) -> Vec<Declared> {
@@ -330,8 +352,8 @@ fn the_completeness_check_reports_a_window_shot_missing_when_windows_were_given(
     assert_eq!(
         problems,
         [
-            "missing: the harness wrote no mac.settings.toolbar@macos.json",
-            "missing: the harness wrote no mac.settings.toolbar@macos.png",
+            "mac.settings.toolbar: missing: the harness wrote no mac.settings.toolbar@macos.json",
+            "mac.settings.toolbar: missing: the harness wrote no mac.settings.toolbar@macos.png",
         ]
     );
 }

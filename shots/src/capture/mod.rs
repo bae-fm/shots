@@ -258,7 +258,11 @@ pub(crate) fn check_complete(
 ) -> Result<(), CaptureError> {
     let mut problems: Vec<String> = selected
         .iter()
-        .flat_map(|name| scene_problems(out, name))
+        .flat_map(|name| {
+            scene_problems(out, name)
+                .into_iter()
+                .map(move |problem| format!("{name}: {problem}"))
+        })
         .collect();
     problems.extend(undeclared_problems(out, app, apps, declared)?);
     problems.sort();
@@ -271,7 +275,8 @@ pub(crate) fn check_complete(
 
 /// What is wrong with the files `name`'s shot wrote into `out`: the reason
 /// the harness gives for a scene it could not take, a file missing, or files
-/// that do not read back or disagree.
+/// that do not read back or disagree. The caller says which scene they
+/// are of.
 pub(crate) fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
     match read_scene(out, name) {
         Ok(_) => Vec::new(),
@@ -279,7 +284,8 @@ pub(crate) fn scene_problems(out: &Path, name: &Name) -> Vec<String> {
     }
 }
 
-/// Load a captured pair once for validation and comparison.
+/// Load a captured pair once for validation and comparison, or say what is
+/// wrong with it, as `scene_problems` does.
 pub(crate) fn read_scene(out: &Path, name: &Name) -> Result<Shot, Vec<String>> {
     // A capture can fail after it wrote the scene's picture.
     let reason = name.file_name(FAILED);
@@ -303,13 +309,13 @@ pub(crate) fn read_scene(out: &Path, name: &Name) -> Result<Shot, Vec<String>> {
             problems.extend(
                 shot.problems(name)
                     .into_iter()
-                    .map(|problem| format!("inconsistent: {name}: {problem}")),
+                    .map(|problem| format!("inconsistent: {problem}")),
             );
             if problems.is_empty() {
                 return Ok(shot);
             }
         }
-        Err(e) => problems.push(format!("unreadable: {name}: {e}")),
+        Err(e) => problems.push(format!("unreadable: {e}")),
     }
     Err(problems)
 }

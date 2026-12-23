@@ -21,7 +21,8 @@ pub(crate) fn check(
 ) -> Result<(), String> {
     let mut results = Results::new();
     for name in names {
-        let shot = capture::read_scene(taken, name).map_err(|problems| problems.join("; "))?;
+        let shot = capture::read_scene(taken, name)
+            .map_err(|problems| format!("{name}: {}", problems.join("; ")))?;
         let board =
             ElementList::load(&boards.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
         if board.scale != shot.list.scale {
