@@ -170,6 +170,9 @@ register_toolchains(
 # A build script gets a program that fails in place of each C tool that it has no
 # toolchain for: one program under three names. The fourth patch makes the names
 # links to the program, which need no copying step.
+#
+# The fifth patch removes the links in a build script's output folders after a
+# script that fails too, so that a remote build prints the script's own error.
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,
@@ -178,6 +181,7 @@ single_version_override(
         "//bazel/patches:rules_rust-compiles-stage-what-they-read.patch",
         "//bazel/patches:rules_rust-platform-independent-steps.patch",
         "//bazel/patches:rules_rust-link-missing-tool-stubs.patch",
+        "//bazel/patches:rules_rust-failed-build-script-links.patch",
     ],
 )
 
