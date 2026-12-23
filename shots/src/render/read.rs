@@ -469,6 +469,11 @@ fn element(
         Role::Radio => node.checked.as_deref().map(|c| c == "true"),
         _ => node.selected,
     };
+    let text = if role == Role::Text {
+        text_style(geometry, label.as_deref(), node.family.clone())
+    } else {
+        None
+    };
     Element {
         role,
         native: node.chrome_role.clone(),
@@ -477,11 +482,7 @@ fn element(
         bounds: geometry.bounds,
         enabled: !node.disabled,
         selected,
-        text: if role == Role::Text {
-            text_style(geometry, node.family.clone())
-        } else {
-            None
-        },
+        text,
         label_texts: match &geometry.node {
             DomNode::Element(element) => element
                 .labels
@@ -506,12 +507,23 @@ fn element(
 
 /// The style of a visible text: its size and weight, when the page gave both,
 /// the <family> of the face it is drawn in, and its colour where [`srgb`] reads
-/// the form Chrome gives it in.
-fn text_style(geometry: &Geometry, family: Option<String>) -> Option<TextStyle> {
+/// the form Chrome gives it in. The log names a colour of another form, with the
+/// <words> it colours.
+fn text_style(
+    geometry: &Geometry,
+    words: Option<&str>,
+    family: Option<String>,
+) -> Option<TextStyle> {
     Some(TextStyle {
         size: Some(geometry.size?),
         weight: Some(geometry.weight?),
-        color: geometry.color.as_deref().and_then(srgb),
+        color: geometry.color.as_deref().and_then(|css| {
+            let colour = srgb(css);
+            if colour.is_none() {
+                crate::log::note(format_args!("colour {css} of the text {words:?} not read"));
+            }
+            colour
+        }),
         family,
     })
 }

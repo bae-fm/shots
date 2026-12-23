@@ -1845,29 +1845,49 @@ const COLOURS_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0;font:600 13px
 <p style="color:oklch(0.5 0.1 200)">Unread</p>
 </x-dc>"##;
 
-#[tokio::test]
-async fn a_text_keeps_its_font_whatever_form_its_colour_has() {
-    let root = fixture::tree(&[("fixture.colours", COLOURS_BOARD)]);
-    let elements = fixture::with_browser(root.path(), async |server, chrome| {
-        let page = chrome.new_page().await.unwrap();
-        let rendered = render(
-            &page,
-            "fixture.colours",
-            &server.board_url("fixture.colours"),
-            Frame { w: 300, h: 100 },
-        )
+async fn colours_board() -> Vec<Element> {
+    static BOARD: tokio::sync::OnceCell<Vec<Element>> = tokio::sync::OnceCell::const_new();
+    BOARD
+        .get_or_init(|| async {
+            let root = fixture::tree(&[("fixture.colours", COLOURS_BOARD)]);
+            fixture::with_browser(root.path(), async |server, chrome| {
+                let page = chrome.new_page().await.unwrap();
+                let rendered = render(
+                    &page,
+                    "fixture.colours",
+                    &server.board_url("fixture.colours"),
+                    Frame { w: 300, h: 100 },
+                )
+                .await
+                .unwrap();
+                elements(&page, rendered.frame, None, Platform::Mac).await
+            })
+            .await
+            .unwrap()
+        })
         .await
-        .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac).await
-    })
-    .await
-    .unwrap();
-    for (words, colour) in [("Mixed", Some("#FF000080")), ("Unread", None)] {
-        let style = find(&elements, Role::Text, words).text.as_ref();
-        assert_eq!(
-            style.map(|s| (s.size, s.weight, s.color.as_deref())),
-            Some((Some(13.0), Some(600), colour)),
-            "{words}"
-        );
-    }
+        .clone()
+}
+
+/// The size, weight and colour that [`colours_board`] records for <words>.
+async fn colours_board_style(words: &str) -> (Option<f64>, Option<u32>, Option<String>) {
+    let board = colours_board().await;
+    let style = find(&board, Role::Text, words).text.clone().unwrap();
+    (style.size, style.weight, style.color)
+}
+
+#[tokio::test]
+async fn a_color_mix_text_keeps_its_font_and_colour() {
+    assert_eq!(
+        colours_board_style("Mixed").await,
+        (Some(13.0), Some(600), Some("#FF000080".to_string()))
+    );
+}
+
+#[tokio::test]
+async fn a_text_whose_colour_is_not_read_keeps_its_font() {
+    assert_eq!(
+        colours_board_style("Unread").await,
+        (Some(13.0), Some(600), None)
+    );
 }
