@@ -572,10 +572,24 @@ fn developer_git_takes_the_first_default_folder_when_none_is_selected() {
     let missing = scratch.dir.join("missing");
     let tools = developer_folder(&scratch, "tools");
     let link = scratch.dir.join("link");
-    for named in [None, Some(OsStr::new(""))] {
-        let found = developer_git(named, &link, &[&missing, &tools]).unwrap();
-        assert_eq!(found, tools.join("usr/bin/git"));
-    }
+    let found = developer_git(None, &link, &[&missing, &tools]).unwrap();
+    assert_eq!(found, tools.join("usr/bin/git"));
+}
+
+#[test]
+fn developer_git_reads_an_empty_developer_dir_as_unset() {
+    let scratch = Scratch::new("developer-git-empty");
+    let tools = developer_folder(&scratch, "tools");
+    let link = scratch.dir.join("link");
+    let found = developer_git(Some(OsStr::new("")), &link, &[&tools]).unwrap();
+    assert_eq!(found, tools.join("usr/bin/git"));
+}
+
+#[test]
+fn developer_git_fails_when_no_developer_folder_exists() {
+    let scratch = Scratch::new("developer-git-none");
+    let missing = scratch.dir.join("missing");
+    let link = scratch.dir.join("link");
     let error = developer_git(None, &link, &[&missing]).unwrap_err();
     assert_eq!(
         error.text(),
