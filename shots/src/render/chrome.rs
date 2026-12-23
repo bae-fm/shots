@@ -78,12 +78,9 @@ impl Platform {
     }
 }
 
-/// The pinned browser, downloaded and unpacked into the cache when it is not
-/// there. Each run unpacks in a folder of its own and renames
-/// it into place, so the folder is whole or absent; of two runs that fetch at
-/// once, the one that renames second finds the build there and uses it.
-/// The builds are kept in `chrome` in the program's cache folder <cache>.
-fn installed(cache: &Path) -> Result<Start, ChromeError> {
+/// The host's platform, and the folder of its pinned build: in `chrome` in the
+/// program's cache folder <cache>.
+fn pinned(cache: &Path) -> Result<(Platform, PathBuf), ChromeError> {
     let platform = Platform::of(std::env::consts::OS, std::env::consts::ARCH).ok_or_else(|| {
         ChromeError::Fetch(format!(
             "no Chrome for Testing for {} {}",
@@ -91,21 +88,30 @@ fn installed(cache: &Path) -> Result<Start, ChromeError> {
             std::env::consts::ARCH
         ))
     })?;
-    let cache = cache.join("chrome");
+    let folder = platform.folder(&cache.join("chrome"), PINNED);
+    Ok((platform, folder))
+}
+
+/// The pinned browser, downloaded and unpacked into the cache when it is not
+/// there. Each run unpacks in a folder of its own and renames
+/// it into place, so the folder is whole or absent; of two runs that fetch at
+/// once, the one that renames second finds the build there and uses it.
+fn installed(cache: &Path) -> Result<Start, ChromeError> {
+    let (platform, folder) = pinned(cache)?;
+    let cache = folder.parent().expect("the folder is in `chrome`");
     let fetch = |e: std::io::Error| ChromeError::Fetch(e.to_string());
-    std::fs::create_dir_all(&cache).map_err(fetch)?;
-    let folder = platform.folder(&cache, PINNED);
+    std::fs::create_dir_all(cache).map_err(fetch)?;
     let executable = folder.join(platform.executable);
     if executable.is_file() {
         return Ok(Start::of(executable));
     }
-    let work = tempfile::tempdir_in(&cache).map_err(fetch)?;
+    let work = tempfile::tempdir_in(cache).map_err(fetch)?;
     let archive = work.path().join("chrome.zip");
     let unpacked = work.path().join("unpacked");
     let (archive_arg, unpacked_arg) = (archive.to_string_lossy(), unpacked.to_string_lossy());
     run(
         "download Chrome for Testing",
-        &cache,
+        cache,
         "curl",
         &[
             "--fail",
@@ -120,7 +126,7 @@ fn installed(cache: &Path) -> Result<Start, ChromeError> {
     verify(&archive, platform.sha256)?;
     run(
         "unpack Chrome for Testing",
-        &cache,
+        cache,
         "unzip",
         &["-q", &archive_arg, "-d", &unpacked_arg],
     )?;
@@ -135,13 +141,12 @@ fn installed(cache: &Path) -> Result<Start, ChromeError> {
 /// for it in the cache folder <cache>.
 #[cfg(test)]
 pub(crate) fn place(archive: &Path, cache: &Path) {
-    let platform = Platform::of(std::env::consts::OS, std::env::consts::ARCH)
-        .expect("Chrome for Testing is published for the host");
+    let (platform, folder) = pinned(cache).expect("Chrome for Testing is published for the host");
     let executable = archive.join(platform.executable);
     assert!(executable.is_file(), "no {}", executable.display());
-    let chrome = cache.join("chrome");
-    std::fs::create_dir_all(&chrome).expect("the cache folder is writable");
-    match std::os::unix::fs::symlink(archive, platform.folder(&chrome, PINNED)) {
+    std::fs::create_dir_all(folder.parent().expect("the folder is in `chrome`"))
+        .expect("the cache folder is writable");
+    match std::os::unix::fs::symlink(archive, &folder) {
         Ok(()) => {}
         // Another test of the process, or of one it started, linked it.
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
