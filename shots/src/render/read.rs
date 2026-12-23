@@ -23,7 +23,7 @@ use chromiumoxide::cdp::browser_protocol::css::{
 use chromiumoxide::cdp::browser_protocol::dom::{
     BackendNodeId, GetDocumentParams, PushNodesByBackendIdsToFrontendParams, ResolveNodeParams,
 };
-use chromiumoxide::cdp::js_protocol::runtime::{CallArgument, CallFunctionOnParams};
+use chromiumoxide::cdp::js_protocol::runtime::CallArgument;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -1377,24 +1377,15 @@ async fn measure(
     let Some(backend) = node.backend_dom_node_id else {
         return Ok(Err("the accessibility node describes no DOM node"));
     };
-    let resolved = page
-        .run(
-            ResolveNodeParams::builder()
-                .backend_node_id(backend)
-                .build(),
-        )
-        .await
-        .map_err(protocol)?;
-    let Some(object_id) = resolved.result.object.object_id else {
-        return Ok(Err("Chrome resolved no object for its DOM node"));
-    };
-    let mut call = CallFunctionOnParams::new(if reads_labels {
+    let node = ResolveNodeParams::builder()
+        .backend_node_id(backend)
+        .build();
+    let function = if reads_labels {
         GEOMETRY_WITH_LABELS
     } else {
         GEOMETRY
-    });
-    call.object_id = Some(object_id);
-    call.arguments = Some(vec![
+    };
+    let arguments = vec![
         clipping.clone(),
         CallArgument::builder()
             .value(boxing_glyphs.map_or(serde_json::Value::Null, serde_json::Value::from))
@@ -1402,21 +1393,15 @@ async fn measure(
         CallArgument::builder()
             .value(serde_json::Value::Bool(boxed_by_line))
             .build(),
-    ]);
-    call.return_by_value = Some(true);
-    let called = page.run(call).await.map_err(protocol)?;
-    if let Some(thrown) = &called.result.exception_details {
-        let detail = thrown
-            .exception
-            .as_ref()
-            .and_then(|e| e.description.clone())
-            .unwrap_or_default();
-        return Err(ReadError::Protocol(format!(
-            "measuring a board node threw: {} {detail}",
-            thrown.text
-        )));
-    }
-    match called.result.result.value {
+    ];
+    let returned = page
+        .call_on(node, function, arguments)
+        .await
+        .map_err(|e| ReadError::Protocol(format!("measuring a board node: {e}")))?;
+    let Some(returned) = returned else {
+        return Ok(Err("Chrome resolved no object for its DOM node"));
+    };
+    match returned.value {
         Some(value) if !value.is_null() => Ok(Ok(serde_json::from_value(value).map_err(protocol)?)),
         _ => Ok(Err("its DOM node has no box to measure")),
     }

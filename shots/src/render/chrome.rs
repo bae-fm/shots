@@ -6,12 +6,14 @@ use crate::render::slots::{Slot, Slots};
 use chromiumoxide::Page;
 use chromiumoxide::browser::{Browser, BrowserConfig};
 use chromiumoxide::cdp::browser_protocol::browser::BrowserContextId;
+use chromiumoxide::cdp::browser_protocol::dom::ResolveNodeParams;
 use chromiumoxide::cdp::browser_protocol::page::{
     AddScriptToEvaluateOnNewDocumentParams, GetLayoutMetricsReturns,
 };
 use chromiumoxide::cdp::browser_protocol::target::{
     CreateBrowserContextParams, CreateTargetParams,
 };
+use chromiumoxide::cdp::js_protocol::runtime::{CallArgument, CallFunctionOnParams, RemoteObject};
 use chromiumoxide::error::CdpError;
 use chromiumoxide::js::{Evaluation, EvaluationResult};
 use chromiumoxide::page::ScreenshotParams;
@@ -347,6 +349,35 @@ impl DrawPage {
     ) -> Result<CommandResponse<T::Response>, CommandError> {
         let method = command.identifier().to_string();
         self.tracked(&method, self.page.execute(command)).await
+    }
+
+    /// Calls <function> on the node that <node> names, with <arguments>, and
+    /// gives what it returns, by value. None when Chrome resolves no object
+    /// for the node; an error that says why when a command fails or the
+    /// function throws.
+    pub(crate) async fn call_on(
+        &self,
+        node: ResolveNodeParams,
+        function: &str,
+        arguments: Vec<CallArgument>,
+    ) -> Result<Option<RemoteObject>, String> {
+        let resolved = self.run(node).await.map_err(|e| e.to_string())?;
+        let Some(object_id) = resolved.result.object.object_id else {
+            return Ok(None);
+        };
+        let mut call = CallFunctionOnParams::new(function);
+        call.object_id = Some(object_id);
+        call.arguments = Some(arguments);
+        call.return_by_value = Some(true);
+        let called = self.run(call).await.map_err(|e| e.to_string())?.result;
+        if let Some(thrown) = called.exception_details {
+            let detail = thrown
+                .exception
+                .and_then(|e| e.description)
+                .unwrap_or_default();
+            return Err(format!("the function threw: {} {detail}", thrown.text));
+        }
+        Ok(Some(called.result))
     }
 
     /// Evaluates <evaluation> in the page. The command's name holds the start

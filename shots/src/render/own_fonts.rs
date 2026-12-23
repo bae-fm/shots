@@ -10,7 +10,7 @@ use chromiumoxide::cdp::browser_protocol::css::{
 use chromiumoxide::cdp::browser_protocol::dom::{
     self, BackendNodeId, GetDocumentParams, Node, NodeId, QuerySelectorParams, ResolveNodeParams,
 };
-use chromiumoxide::cdp::js_protocol::runtime::{CallArgument, CallFunctionOnParams};
+use chromiumoxide::cdp::js_protocol::runtime::CallArgument;
 use std::collections::BTreeSet;
 
 /// The attribute of the span that a character is drawn in by itself.
@@ -118,29 +118,17 @@ async fn on_element(
     function: &str,
     arguments: &[serde_json::Value],
 ) -> Result<Option<serde_json::Value>, String> {
-    let object = page
-        .run(ResolveNodeParams::builder().node_id(element).build())
+    let arguments = arguments
+        .iter()
+        .map(|value| CallArgument::builder().value(value.clone()).build())
+        .collect();
+    let node = ResolveNodeParams::builder().node_id(element).build();
+    let returned = page
+        .call_on(node, function, arguments)
         .await
-        .map_err(|e| e.to_string())?
-        .result
-        .object
-        .object_id
+        .map_err(|e| format!("reading a page's fonts failed: {e}"))?
         .ok_or("Chrome gave no object for an element")?;
-    let call = CallFunctionOnParams::builder()
-        .function_declaration(function)
-        .object_id(object)
-        .arguments(arguments.iter().map(|value| CallArgument {
-            value: Some(value.clone()),
-            unserializable_value: None,
-            object_id: None,
-        }))
-        .return_by_value(true)
-        .build()?;
-    let answer = page.run(call).await.map_err(|e| e.to_string())?.result;
-    if let Some(thrown) = answer.exception_details {
-        return Err(format!("reading a page's fonts failed: {}", thrown.text));
-    }
-    Ok(answer.result.value)
+    Ok(returned.value)
 }
 
 /// The characters of <text> that <writer> draws from a font the page did not
