@@ -1,4 +1,5 @@
 use super::*;
+use tokio::io::AsyncReadExt;
 use tokio::time::Instant;
 
 #[test]
@@ -377,6 +378,23 @@ async fn a_watchdog_accepts_a_successful_kill_and_reports_a_failed_one() {
     );
 }
 
+/// Starts a process that names <pattern> on its command line and runs until its
+/// input closes, and returns once it runs. `echo` and `read` are the shell's own
+/// commands, so the shell forks no child, which would name <pattern> too.
+async fn helper_naming(pattern: &str) -> tokio::process::Child {
+    let mut helper = tokio::process::Command::new("sh")
+        .args(["-c", "echo; read line", "--", pattern])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut line = [0];
+    let output = helper.stdout.as_mut().unwrap();
+    output.read_exact(&mut line).await.unwrap();
+    helper
+}
+
 #[tokio::test]
 async fn a_successful_signal_does_not_cover_a_surviving_helper() {
     let profile = tempfile::tempdir().unwrap();
@@ -388,12 +406,7 @@ async fn a_successful_signal_does_not_cover_a_surviving_helper() {
         child: std::mem::replace(&mut watchdog.child, signal),
         pattern: watchdog.pattern.clone(),
     };
-    let mut helper = tokio::process::Command::new("sh")
-        .args(["-c", "cat; true", "--", &watchdog.pattern])
-        .stdin(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+    let mut helper = helper_naming(&watchdog.pattern).await;
     // The helper reads a pipe that stays open, so it has not ended at a
     // deadline that has passed.
     let running = watchdog.signal().await.unwrap();
@@ -416,12 +429,7 @@ async fn cleanup_waits_for_a_helper_that_ends_after_the_signal() {
         child: tokio::process::Command::new("true").spawn().unwrap(),
         pattern: pattern.clone(),
     };
-    let mut helper = tokio::process::Command::new("sh")
-        .args(["-c", "cat; true", "--", &pattern])
-        .stdin(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+    let mut helper = helper_naming(&pattern).await;
     let running = cleanup.signal().await.unwrap();
     assert_eq!(running.len(), 1);
     let input = helper.stdin.take();
