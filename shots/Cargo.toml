@@ -35,13 +35,15 @@ clap = { version = "4", features = ["derive"] }
 futures = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1.11"
+# A process's end: its pidfd on Linux, kqueue on macOS (render/chrome/process_end.rs).
+rustix = { version = "1.1.7", features = ["event", "process"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
 sha2 = "0.10"
 syn = { version = "3.0.10", features = ["full", "visit"] }
 tempfile = "3.8"
 thiserror = "2"
-tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs"] }
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs"] }
 toml = "1.1.8"
 tree-sitter = "0.27.3"
 tree-sitter-css = "0.25.0"

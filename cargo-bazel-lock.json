@@ -1,5 +1,5 @@
 {
-  "checksum": "eca825399ba01399ba0ece47ceb58d5f8e154b9bcd7ac64791f5ab7eeec3997e",
+  "checksum": "ade08f246c489349a8286ae385b5d0b75ae36dd1936c2e88d74616149fe00a1d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1362,25 +1362,25 @@
           "selects": {
             "aarch64-linux-android": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(all(target_arch = \"aarch64\", target_os = \"linux\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(all(target_arch = \"aarch64\", target_vendor = \"apple\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(all(target_arch = \"loongarch64\", target_os = \"linux\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ]
@@ -1731,19 +1731,19 @@
           "selects": {
             "cfg(target_os = \"hermit\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"wasi\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(unix)": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -2518,7 +2518,7 @@
           "selects": {
             "cfg(all(any(target_os = \"linux\", target_os = \"android\"), not(any(all(target_os = \"linux\", target_env = \"\"), getrandom_backend = \"custom\", getrandom_backend = \"linux_raw\", getrandom_backend = \"rdrand\", getrandom_backend = \"rndr\"))))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -2536,43 +2536,43 @@
             ],
             "cfg(any(target_os = \"dragonfly\", target_os = \"freebsd\", target_os = \"hurd\", target_os = \"illumos\", target_os = \"cygwin\", all(target_os = \"horizon\", target_arch = \"arm\")))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"haiku\", target_os = \"redox\", target_os = \"nto\", target_os = \"aix\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"ios\", target_os = \"visionos\", target_os = \"watchos\", target_os = \"tvos\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"macos\", target_os = \"openbsd\", target_os = \"vita\", target_os = \"emscripten\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"netbsd\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"solaris\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"vxworks\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ]
@@ -2629,7 +2629,7 @@
           "selects": {
             "cfg(all(any(target_os = \"linux\", target_os = \"android\"), not(any(all(target_os = \"linux\", target_env = \"\"), getrandom_backend = \"custom\", getrandom_backend = \"linux_raw\", getrandom_backend = \"rdrand\", getrandom_backend = \"rndr\"))))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -2641,43 +2641,43 @@
             ],
             "cfg(any(target_os = \"dragonfly\", target_os = \"freebsd\", target_os = \"hurd\", target_os = \"illumos\", target_os = \"cygwin\", all(target_os = \"horizon\", target_arch = \"arm\")))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"haiku\", target_os = \"redox\", target_os = \"nto\", target_os = \"aix\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"ios\", target_os = \"visionos\", target_os = \"watchos\", target_os = \"tvos\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(any(target_os = \"macos\", target_os = \"openbsd\", target_os = \"vita\", target_os = \"emscripten\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"netbsd\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"solaris\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
             "cfg(target_os = \"vxworks\")": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ]
@@ -3083,7 +3083,7 @@
             "target": "ipnet"
           },
           {
-            "id": "libc 0.2.191",
+            "id": "libc 0.2.192",
             "target": "libc"
           },
           {
@@ -3823,7 +3823,7 @@
       ],
       "version": "0.3.106"
     },
-    "libc 0.2.191": {
+    "libc 0.2.192": {
       "build_script_attrs": {
         "use_cc_toolchain": 0
       },
@@ -3848,8 +3848,8 @@
       "package_url": "https://github.com/rust-lang/libc",
       "repository": {
         "Http": {
-          "sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
-          "url": "https://static.crates.io/crates/libc/0.2.191/download"
+          "sha256": "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308",
+          "url": "https://static.crates.io/crates/libc/0.2.192/download"
         }
       },
       "targets": [
@@ -3866,7 +3866,7 @@
           }
         }
       ],
-      "version": "0.2.191"
+      "version": "0.2.192"
     },
     "linux-raw-sys 0.12.1": {
       "common_attrs": {
@@ -3876,7 +3876,8 @@
           "errno",
           "general",
           "ioctl",
-          "no_std"
+          "no_std",
+          "prctl"
         ],
         "edition": "2021"
       },
@@ -4100,7 +4101,7 @@
           "selects": {
             "cfg(any(unix, target_os = \"hermit\", target_os = \"wasi\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -5119,7 +5120,7 @@
       ],
       "version": "0.13.5"
     },
-    "rustix 1.1.6": {
+    "rustix 1.1.7": {
       "build_script_attrs": {
         "use_cc_toolchain": 0
       },
@@ -5127,7 +5128,9 @@
         "crate_features": [
           "alloc",
           "default",
+          "event",
           "fs",
+          "process",
           "std"
         ],
         "deps": {
@@ -5145,7 +5148,7 @@
                 "target": "errno"
               },
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -5168,7 +5171,7 @@
                 "target": "errno"
               },
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -5201,8 +5204,8 @@
       "package_url": "https://github.com/bytecodealliance/rustix",
       "repository": {
         "Http": {
-          "sha256": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
-          "url": "https://static.crates.io/crates/rustix/1.1.6/download"
+          "sha256": "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51",
+          "url": "https://static.crates.io/crates/rustix/1.1.7/download"
         }
       },
       "targets": [
@@ -5219,7 +5222,7 @@
           }
         }
       ],
-      "version": "1.1.6"
+      "version": "1.1.7"
     },
     "rustversion 1.0.23": {
       "build_script_attrs": {},
@@ -5703,6 +5706,10 @@
             "target": "regex"
           },
           {
+            "id": "rustix 1.1.7",
+            "target": "rustix"
+          },
+          {
             "id": "serde 1.0.229",
             "target": "serde"
           },
@@ -5774,7 +5781,7 @@
             "target": "errno"
           },
           {
-            "id": "libc 0.2.191",
+            "id": "libc 0.2.192",
             "target": "libc"
           }
         ],
@@ -5912,7 +5919,7 @@
           "selects": {
             "cfg(any(unix, target_os = \"wasi\"))": [
               {
-                "id": "libc 0.2.191",
+                "id": "libc 0.2.192",
                 "target": "libc"
               }
             ],
@@ -6255,7 +6262,7 @@
           "selects": {
             "cfg(any(unix, target_os = \"wasi\"))": [
               {
-                "id": "rustix 1.1.6",
+                "id": "rustix 1.1.7",
                 "target": "rustix"
               }
             ],
@@ -6491,7 +6498,7 @@
             "target": "bytes"
           },
           {
-            "id": "libc 0.2.191",
+            "id": "libc 0.2.192",
             "target": "libc"
           },
           {
@@ -8118,7 +8125,7 @@
         ],
         "deps": [
           {
-            "id": "libc 0.2.191",
+            "id": "libc 0.2.192",
             "target": "libc"
           }
         ],
@@ -8911,6 +8918,7 @@
     "futures 0.3.32",
     "image 0.25.10",
     "regex 1.13.1",
+    "rustix 1.1.7",
     "serde 1.0.229",
     "serde_json 1.0.154",
     "sha2 0.10.9",

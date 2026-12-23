@@ -1,7 +1,9 @@
 //! The pinned Chrome for Testing build the boards render in.
 
 pub(crate) mod given;
+mod process_end;
 
+use crate::render::chrome::process_end::Running;
 use crate::render::slots::{Slot, Slots};
 use chromiumoxide::Page;
 use chromiumoxide::browser::{Browser, BrowserConfig};
@@ -739,8 +741,11 @@ impl Watchdog {
         Ok(Self { child, pattern })
     }
 
+    /// Sends the kill and waits for each matching process to end, for
+    /// <deadline> in all.
     async fn fire(self, deadline: Duration) -> std::io::Result<()> {
-        tokio::time::timeout(deadline, self.finish())
+        let until = tokio::time::Instant::now() + deadline;
+        let running = tokio::time::timeout_at(until, self.signal())
             .await
             .map_err(|_| {
                 std::io::Error::new(
@@ -750,12 +755,15 @@ impl Watchdog {
                         deadline.as_secs_f64()
                     ),
                 )
-            })?
+            })??;
+        process_end::all_end(running, until).await
     }
 
-    /// pkill reports whether it sent a signal. A surviving helper can
-    /// still use the profile when the signal failed for that process.
-    async fn finish(mut self) -> std::io::Result<()> {
+    /// Sends the kill and returns the matching processes that have not ended.
+    /// A process that got the signal ends only once the kernel next runs it.
+    /// A process that the signal failed for runs on, and pkill's status does
+    /// not name it.
+    async fn signal(mut self) -> std::io::Result<Vec<Running>> {
         drop(self.child.stdin.take());
         let status = self.child.wait().await?;
         if !matches!(status.code(), Some(0 | 1)) {
@@ -767,11 +775,7 @@ impl Watchdog {
             .output()
             .await?;
         match check.status.code() {
-            Some(1) => Ok(()),
-            Some(0) => Err(std::io::Error::other(format!(
-                "Chrome processes still use the profile: {}",
-                one_line(&String::from_utf8_lossy(&check.stdout))
-            ))),
+            Some(0 | 1) => Running::listed(&check.stdout),
             _ => Err(std::io::Error::other(format!(
                 "pgrep failed: {}",
                 check.status

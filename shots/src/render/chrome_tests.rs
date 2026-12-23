@@ -1,4 +1,5 @@
 use super::*;
+use tokio::time::Instant;
 
 #[test]
 fn each_published_platform_has_a_url_and_a_folder() {
@@ -393,7 +394,10 @@ async fn a_successful_signal_does_not_cover_a_surviving_helper() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let result = watchdog.fire(CLOSE_DEADLINE).await;
+    // The helper reads a pipe that stays open, so it has not ended at a
+    // deadline that has passed.
+    let running = watchdog.signal().await.unwrap();
+    let result = process_end::all_end(running, Instant::now()).await;
     cleanup.fire(CLOSE_DEADLINE).await.unwrap();
     helper.wait().await.unwrap();
     assert!(
@@ -402,6 +406,33 @@ async fn a_successful_signal_does_not_cover_a_surviving_helper() {
             .to_string()
             .contains("still use the profile")
     );
+}
+
+#[tokio::test]
+async fn cleanup_waits_for_a_helper_that_ends_after_the_signal() {
+    let profile = tempfile::tempdir().unwrap();
+    let pattern = format!("--user-data-dir={}", profile.path().display());
+    let cleanup = Watchdog {
+        child: tokio::process::Command::new("true").spawn().unwrap(),
+        pattern: pattern.clone(),
+    };
+    let mut helper = tokio::process::Command::new("sh")
+        .args(["-c", "cat; true", "--", &pattern])
+        .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let running = cleanup.signal().await.unwrap();
+    assert_eq!(running.len(), 1);
+    let input = helper.stdin.take();
+    // `join` polls the wait first, while the helper still reads its pipe, and
+    // then closes the pipe, which ends the helper.
+    let (ended, ()) = futures::join!(
+        process_end::all_end(running, Instant::now() + CLOSE_DEADLINE),
+        async { drop(input) }
+    );
+    ended.unwrap();
+    helper.wait().await.unwrap();
 }
 
 #[tokio::test]
@@ -475,6 +506,18 @@ fn each_page_has_a_browser_context_of_its_own_and_gives_it_back() {
 #[cfg(target_os = "macos")]
 mod needs_mac {
     use super::*;
+
+    /// macOS reports a process's end through kqueue and Linux through a pidfd,
+    /// so the cleanup's waits are checked on both.
+    #[test]
+    fn the_cleanup_waits_for_a_helper_to_end() {
+        super::cleanup_waits_for_a_helper_that_ends_after_the_signal();
+    }
+
+    #[test]
+    fn the_cleanup_reports_a_surviving_helper() {
+        super::a_successful_signal_does_not_cover_a_surviving_helper();
+    }
 
     #[tokio::test]
     async fn the_pinned_chrome_starts_from_the_cache() {
