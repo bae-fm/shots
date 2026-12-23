@@ -1736,7 +1736,7 @@ struct ShotDisplayTests {
             object: nil,
             queue: nil
         ) { notice in
-            nonisolated(unsafe) let window = notice.object as? NSWindow
+            let window = notice.object as? NSWindow
             MainActor.assumeIsolated {
                 do {
                     try post(
