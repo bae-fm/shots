@@ -393,6 +393,32 @@ private final class EventArrival {
     var arrived = false
 }
 
+/// Posts an event of `type` and `subtype` for window `windowNumber` after the
+/// events the app has yet to handle.
+@MainActor
+private func post(
+    _ type: NSEvent.EventType,
+    subtype: Int16,
+    to windowNumber: Int
+) throws {
+    NSApplication.shared.postEvent(
+        try #require(
+            NSEvent.otherEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber,
+                context: nil,
+                subtype: subtype,
+                data1: 0,
+                data2: 0
+            )
+        ),
+        atStart: false
+    )
+}
+
 /// A scene's activation of the app, which it asks for once.
 @MainActor
 private final class Activation {
@@ -1077,27 +1103,8 @@ struct ShotDisplayTests {
             }
         )
         defer { marker.stop() }
-        for (type, subtype) in [
-            (NSEvent.EventType.appKitDefined, Int16(23)),
-            (.applicationDefined, 0),
-        ] {
-            NSApplication.shared.postEvent(
-                try #require(
-                    NSEvent.otherEvent(
-                        with: type,
-                        location: .zero,
-                        modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber,
-                        context: nil,
-                        subtype: subtype,
-                        data1: 0,
-                        data2: 0
-                    )
-                ),
-                atStart: false
-            )
-        }
+        try post(.appKitDefined, subtype: 23, to: window.windowNumber)
+        try post(.applicationDefined, subtype: 0, to: window.windowNumber)
         try await Wait.until { arrival.arrived }
         #expect(KeyAppearance.shows(.main, window))
     }
@@ -1636,6 +1643,51 @@ struct ShotDisplayTests {
             }
         }
         #expect(marked.isEmpty, "\(marked.prefix(5))")
+    }
+
+    /// The window server sends the AppKit-defined event of subtype 22 to a
+    /// window that draws as key while the app is not active, as when another
+    /// app's turn in the Mac's foreground ends, and AppKit would take the
+    /// window's key look as it handles the event: the scene keeps the look, so
+    /// its shot lists the focused field as focused.
+    @Test
+    func aFocusedFieldIsListedFocusedThroughTheWindowServersKeyChange()
+        async throws
+    {
+        let display = try ShotDisplay.leased()
+        let scene = ShotScene(
+            id: "a focused field that would lose the key look",
+            size: CGSize(width: 400, height: 200),
+            frame: .window(title: "Shot", titleBar: .hidden)
+        ) {
+            ShotStage(
+                FocusedField(words: FieldText())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity),
+                isDrawn: { isEditing(in: $0) }
+            )
+        }
+        let keyed = try #require(KeyAppearance.changes.first)
+        let losses = NotificationCenter.default.addObserver(
+            forName: keyed,
+            object: nil,
+            queue: nil
+        ) { notice in
+            nonisolated(unsafe) let window = notice.object as? NSWindow
+            MainActor.assumeIsolated {
+                do {
+                    try post(
+                        .appKitDefined,
+                        subtype: 22,
+                        to: #require(window).windowNumber
+                    )
+                }
+                catch { Issue.record(error) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(losses) }
+        let elements = try await render(scene, on: display).elements.elements
+        let field = try #require(elements.first { $0.role == "field" })
+        #expect(field.focused == true)
     }
 
     /// A text the app marks as a heading is listed as a text with its words

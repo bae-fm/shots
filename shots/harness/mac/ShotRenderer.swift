@@ -92,6 +92,10 @@ enum ShotRenderer {
         clock: ContinuousClock,
         takingDownInto takenDown: inout [CGWindowID: NSWindow]
     ) async throws -> Capture {
+        // The window server would take the key or main look of a window that
+        // the capture draws as key or main.
+        let keyLoss = try KeyLossDrop()
+        defer { keyLoss.stop() }
         let stage = try scene.stage()
         let dressing = try look.dress(stage.view, framedAs: scene.frame)
         defer { dressing.undress() }
