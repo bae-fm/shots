@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// form control takes no font from its page, so it names Roboto too.
 pub(crate) const HEAD: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto">
-<style>button,input,select,textarea{font-family:Roboto}</style>
+<style>html,button,input,select,textarea{font-family:Roboto}</style>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="ds/demo/tokens.css">
 <link rel="stylesheet" href="ds/demo/components/bundle.css">
