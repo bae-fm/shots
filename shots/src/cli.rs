@@ -37,12 +37,6 @@ pub(crate) enum Action {
         /// that checked it.
         #[arg(long, conflicts_with = "base")]
         before: Vec<PathBuf>,
-        /// Compare with an empty run of this commit, the branch's merge base,
-        /// whose run checked no scene: every pair is new, so its findings are
-        /// listed and fail nothing. builds passes it for a prefix that starts
-        /// no scene the merge base declares.
-        #[arg(long, conflicts_with_all = ["before", "base"])]
-        empty_before: Option<String>,
         /// The folder the app's shots test wrote its shots into, which a mac,
         /// ios, android or gpui app needs.
         #[arg(long)]

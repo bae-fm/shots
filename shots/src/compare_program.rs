@@ -22,6 +22,7 @@ use crate::names::Prefix;
 use crate::settings::Settings;
 use crate::{CheckerVersions, capture, pairs, verify};
 use clap::{Parser, Subcommand};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
@@ -77,10 +78,11 @@ enum Step {
         /// The report folder of the base's run, which holds its pictures.
         #[arg(long, requires = "before_findings")]
         before_report: Option<PathBuf>,
-        /// Compare with an empty run of this commit, the base, which declares
-        /// none of the prefix's scenes: every pair is new.
-        #[arg(long, conflicts_with = "before_findings")]
-        empty_before: Option<String>,
+        /// A scene of the prefix that the branch adds: its merge base does
+        /// not declare it, so each finding of it fails the run. Repeat for
+        /// each.
+        #[arg(long)]
+        added: Vec<String>,
         /// The commit the shots were taken of, for the report.
         #[arg(long)]
         commit: String,
@@ -131,7 +133,7 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
             matched,
             before_findings,
             before_report,
-            empty_before,
+            added,
             commit,
             into,
         } => compare(
@@ -143,12 +145,12 @@ pub fn run(root: &Path, versions: &CheckerVersions, args: &[String]) -> Result<(
                 windows,
                 taken: &taken,
                 matched: &matched,
-                before: match (before_findings, before_report, empty_before) {
-                    (Some(findings), Some(report), None) => Base::Run { findings, report },
-                    (None, None, Some(commit)) => Base::Empty(commit),
-                    (None, None, None) => Base::Nothing,
-                    _ => unreachable!("clap refuses any other set of the base's flags"),
+                before: match (before_findings, before_report) {
+                    (Some(findings), Some(report)) => Base::Run { findings, report },
+                    (None, None) => Base::Nothing,
+                    _ => unreachable!("clap refuses one of the base's flags without the other"),
                 },
+                added: added.into_iter().collect(),
                 commit,
                 into: &into,
             },
@@ -165,8 +167,6 @@ fn recheck(report: &Path, into: &Path, version: &str) -> Result<(), String> {
 enum Base {
     /// The base's run: its findings as `recheck` wrote them, and its report.
     Run { findings: PathBuf, report: PathBuf },
-    /// An empty run of the base commit, which declares none of the scenes.
-    Empty(String),
     /// Nothing: every pair with a finding fails the run.
     Nothing,
 }
@@ -179,6 +179,7 @@ struct Comparing<'a> {
     taken: &'a Path,
     matched: &'a [PathBuf],
     before: Base,
+    added: BTreeSet<String>,
     commit: String,
     into: &'a Path,
 }
@@ -192,7 +193,6 @@ fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(
             report,
             &versions.comparison,
         )?),
-        Base::Empty(commit) => Some(Before::empty(commit)),
         Base::Nothing => None,
     };
     let matches = pairs::Matches::read(job.matched)?;
@@ -229,6 +229,7 @@ fn compare(root: &Path, versions: &CheckerVersions, job: &Comparing) -> Result<(
             Some(before) => verify::Comparison::Before(before),
             None => verify::Comparison::Nothing,
         },
+        added: &job.added,
     })?;
     let base = before.as_ref().map(|b| b.commit().to_string());
     let header = crate::header(versions, &taken.names, job.commit.clone(), base, &outcome);

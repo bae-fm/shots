@@ -383,6 +383,25 @@ fn the_file_gives_each_pair_s_board_and_shot_sizes_in_points() {
 }
 
 #[test]
+fn the_file_names_the_scenes_the_branch_adds_and_a_later_run_reads_it() {
+    let mut added = checked("mac.welcome.a", Vec::new(), Vec::new());
+    added.against = Some(crate::before::Against::Added);
+    let checked = [added, checked("mac.welcome.b", Vec::new(), Vec::new())];
+    let written = text(
+        VERSION,
+        CAPTURE,
+        "abc123",
+        &checked,
+        &[],
+        &Listing::default(),
+        Verdict::default(),
+    );
+    let json: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(json["added"], serde_json::json!(["mac.welcome.a"]));
+    crate::before::Before::parse(&written, "findings.json", VERSION).unwrap();
+}
+
+#[test]
 fn a_pair_the_base_failed_to_capture_is_unrendered_against_it_and_one_it_never_selected_is_new() {
     let failed = vec![crate::capture::Failed {
         name: Name::parse("mac.welcome.crashed", &Apps::default()).unwrap(),

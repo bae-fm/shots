@@ -18,7 +18,8 @@
 //! checked them, so that a reader shows a component's rows and which of them
 //! the run has a pair for (the dashboard's component page); and `findings`,
 //! the records pair by pair, each pair's findings before its warnings; and
-//! `failing`, the scenes that fail the run. A later
+//! `failing`, the scenes that fail the run; and `added`, the checked scenes
+//! that the branch adds, absent when it adds none. A later
 //! run compares its pairs with the file (before.rs).
 //!
 //! A record holds the pair's name (`scene`), its `level` (`finding` or
@@ -31,6 +32,7 @@
 //! lacks it, also holds `new`. A warning of a kind that `shots-failing` names
 //! for its app (failing.rs) is recorded as a finding.
 
+use crate::before::Against;
 use crate::capture::Failed;
 use crate::compare::colour::{Rgb, hex};
 use crate::compare::normalize::Entry;
@@ -585,6 +587,9 @@ struct Rechecked<'a> {
     boards: BTreeMap<String, String>,
     /// The elements each pair compared, by scene.
     seen: BTreeMap<String, &'a Seen>,
+    /// The scenes of the pairs that the branch adds.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    added: Vec<String>,
     findings: Vec<Record>,
 }
 
@@ -667,6 +672,11 @@ fn compared<'a>(
         seen: checked
             .iter()
             .map(|pair| (pair.name.to_string(), &pair.analysis.seen))
+            .collect(),
+        added: checked
+            .iter()
+            .filter(|pair| pair.against == Some(Against::Added))
+            .map(|pair| pair.name.to_string())
             .collect(),
         findings: records(checked),
     }

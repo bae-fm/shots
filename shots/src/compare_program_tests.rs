@@ -16,24 +16,21 @@ fn compare_with(base: &[&str]) -> Result<Cli, clap::Error> {
 }
 
 /// A comparison compares with the base's rechecked findings and its report
-/// together, or with an empty run, or with nothing; clap refuses any other
-/// set, so `main` meets none.
+/// together, or with nothing; clap refuses one without the other, so `main`
+/// meets neither.
 #[test]
-fn a_comparison_names_the_base_s_findings_with_its_report_or_an_empty_run_or_neither() {
+fn a_comparison_names_the_base_s_findings_with_its_report_or_neither() {
     assert!(compare_with(&[]).is_ok());
-    assert!(compare_with(&["--empty-before", "abc"]).is_ok());
     assert!(compare_with(&["--before-findings", "f", "--before-report", "r"]).is_ok());
     assert!(compare_with(&["--before-findings", "f"]).is_err());
     assert!(compare_with(&["--before-report", "r"]).is_err());
-    assert!(
-        compare_with(&[
-            "--before-findings",
-            "f",
-            "--before-report",
-            "r",
-            "--empty-before",
-            "abc"
-        ])
-        .is_err()
-    );
+}
+
+#[test]
+fn a_comparison_names_each_added_scene() {
+    let cli = compare_with(&["--added", "mac.a.b", "--added", "mac.a.c"]).unwrap();
+    let Step::Compare { added, .. } = cli.step else {
+        panic!("the arguments name the compare step");
+    };
+    assert_eq!(added, ["mac.a.b", "mac.a.c"]);
 }

@@ -531,19 +531,12 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
         Action::Run {
             selection,
             before,
-            empty_before,
             taken,
             into,
         } => {
-            let before = match (before.as_slice(), empty_before) {
-                ([], None) => None,
-                ([], Some(commit)) => {
-                    crate::log::note(format_args!(
-                        "comparing with an empty run of {commit}: every scene is new"
-                    ));
-                    Some(before::Before::empty(&commit))
-                }
-                ([first, rest @ ..], _) => {
+            let before = match before.as_slice() {
+                [] => None,
+                [first, rest @ ..] => {
                     let mut runs = Vec::new();
                     for path in std::iter::once(first).chain(rest) {
                         let run = before::Before::load(path, &checker.versions.comparison)?;
@@ -587,6 +580,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                     (None, true) => verify::Comparison::Base,
                     (None, false) => verify::Comparison::Nothing,
                 },
+                added: &Default::default(),
             })?;
             let base = before.as_ref().map(|b| b.commit().to_string());
             let header = header(
@@ -658,6 +652,7 @@ fn run(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, Str
                 shots_for: &|_| shots.clone(),
                 pairs: verify::Pairs::Draw { checker, out: &out },
                 comparison: verify::Comparison::Nothing,
+                added: &Default::default(),
             })?;
             let header = header(checker.versions, &names, sha, None, &outcome);
             finish(&outcome, &header, &out)

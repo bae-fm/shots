@@ -53,6 +53,9 @@ pub(crate) struct Verification<'a> {
     pub(crate) shots_for: &'a dyn Fn(&App) -> PathBuf,
     /// What the pairs are compared with.
     pub(crate) comparison: Comparison<'a>,
+    /// The scenes the branch adds, which its merge base does not declare.
+    /// Each stands against no run.
+    pub(crate) added: &'a BTreeSet<String>,
     pub(crate) pairs: Pairs<'a>,
 }
 
@@ -84,7 +87,7 @@ pub(crate) struct Checked {
     pub(crate) analysis: Analysis,
     pub(crate) shot_png: PathBuf,
     /// Where the pair stands against the before run; None when the run has
-    /// none.
+    /// none and the branch did not add the scene.
     pub(crate) against: Option<Against>,
     /// The warning kinds that fail the scenes of the pair's app.
     pub(crate) failing: BTreeSet<WarningKind>,
@@ -132,7 +135,7 @@ impl Checked {
     /// Whether the pair's findings fail the run.
     pub(crate) fn findings_fail(&self) -> bool {
         match &self.against {
-            None => self.has_findings(),
+            None | Some(Against::Added) => self.has_findings(),
             Some(Against::Worse {
                 findings, warnings, ..
             }) => *findings || warnings.iter().any(|&at| self.is_finding(at)),
@@ -186,15 +189,16 @@ pub(crate) struct Outcome {
 }
 
 impl Outcome {
-    /// Whether the pair fails the run: the run has no before run and the
-    /// pair has findings, or the pair is worse against the before run. A pair
+    /// Whether the pair fails the run: the run has no before run, or the
+    /// branch adds the scene, and the pair has findings, or the pair is worse
+    /// against the before run. A pair
     /// the before run did not check shows its findings and warnings for the
     /// first time, so they are listed. A pair the before run never rendered
     /// has no picture to be worse than, and the merge base's own run fails no
     /// pair.
     pub(crate) fn gated(pair: &Checked) -> bool {
         match pair.against {
-            None => pair.has_findings(),
+            None | Some(Against::Added) => pair.has_findings(),
             Some(Against::Worse { .. }) => true,
             Some(
                 Against::New | Against::Held { .. } | Against::Unrendered { .. } | Against::Base,
@@ -539,10 +543,14 @@ pub(crate) fn verify(mut job: Verification) -> Result<Outcome, String> {
             hash,
         };
         let mut pair = analysis.checked(name, board, shot, shot_png, failing);
-        pair.against = match job.comparison {
-            Comparison::Nothing => None,
-            Comparison::Base => Some(Against::Base),
-            Comparison::Before(before) => Some(against(before, &pair)?),
+        pair.against = if job.added.contains(&pair.name.to_string()) {
+            Some(Against::Added)
+        } else {
+            match job.comparison {
+                Comparison::Nothing => None,
+                Comparison::Base => Some(Against::Base),
+                Comparison::Before(before) => Some(against(before, &pair)?),
+            }
         };
         checked.push(pair);
     }
@@ -715,6 +723,7 @@ fn hashed_all(declared: &[Declared]) -> Vec<Name> {
 pub(crate) fn note(against: Option<&Against>) -> &'static str {
     match against {
         Some(Against::New) => "new against the base",
+        Some(Against::Added) => "added by the branch",
         Some(Against::Worse { .. }) => "worse than the base",
         Some(Against::Unrendered { .. }) => "the base never rendered it",
         Some(Against::Base) => "the merge base's own run",

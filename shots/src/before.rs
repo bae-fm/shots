@@ -42,9 +42,10 @@
 //! a branch brings into view, shows its findings for the first time.
 //! A new pair has no run to compare with, and a pair the before run never
 //! rendered has no picture to compare with, so the findings and warnings of
-//! both are listed and fail nothing: a branch
-//! can add a scene for a board before the screen matches it, and one that
-//! makes a crashed scene render again can land.
+//! both are listed and fail nothing: a branch that makes a crashed scene
+//! render again can land. A scene the branch adds is neither: the merge base
+//! does not declare it (`run`'s caller names it, `--added`), so each finding
+//! fails its pair, as it would fail a run of the branch once it is main.
 //!
 //! Findings made by another comparison version of the checker would not
 //! compare, so a file whose `version` is not this checker's comparison version
@@ -69,6 +70,9 @@ pub(crate) enum Against {
     /// The before run did not check the scene, so the pair's findings are its
     /// first observations: they fail nothing.
     New,
+    /// The branch adds the scene: its merge base does not declare it, so each
+    /// finding of the pair fails the run.
+    Added,
     /// The before run tried the scene and its capture wrote no usable shot,
     /// so the run has no picture of the pair to compare with. <why> is the
     /// before run's reason, as its `failed` list gives it.
@@ -123,6 +127,9 @@ struct File {
     /// The scenes that failed the run, which a comparison leaves unread.
     #[serde(rename = "failing")]
     _failing: serde::de::IgnoredAny,
+    /// The scenes the run's branch added, which a comparison leaves unread.
+    #[serde(default, rename = "added")]
+    _added: serde::de::IgnoredAny,
     #[serde(rename = "sizes")]
     _sizes: serde::de::IgnoredAny,
     #[serde(rename = "components")]
@@ -365,20 +372,6 @@ impl Before {
             merged.drawn.extend(run.drawn);
         }
         merged
-    }
-
-    /// The run of <commit> that checked no scene: every scene is new against
-    /// it.
-    pub(crate) fn empty(commit: &str) -> Self {
-        Self {
-            commit: commit.to_string(),
-            scenes: BTreeSet::new(),
-            failed: BTreeMap::new(),
-            seen: BTreeMap::new(),
-            findings: BTreeMap::new(),
-            warnings: BTreeMap::new(),
-            drawn: BTreeMap::new(),
-        }
     }
 
     /// The hash of the board that the before run drew for <scene> and the

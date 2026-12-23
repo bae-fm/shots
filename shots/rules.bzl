@@ -342,8 +342,8 @@ def _compare_impl(ctx):
             "--before-report",
             _repo_path(ctx, ctx.attr.before_report_folder),
         ]
-    elif ctx.attr.empty_before:
-        args += ["--empty-before", ctx.attr.empty_before]
+    for scene in ctx.attr.added:
+        args += ["--added", scene]
 
     # The comparison prints its findings and verdict; the step keeps what it
     # printed as an output, and shows it when the program could not compare.
@@ -369,13 +369,13 @@ shots_compare = rule(
 run: a folder with the report and the verdict (`exit-code`), and what the
 comparison printed.""",
     attrs = {
+        "added": attr.string_list(doc = "The prefix's scenes that the branch adds, which its merge base does not declare."),
         "app": attr.string(mandatory = True),
         "before_findings": attr.label(allow_single_file = True, doc = "The base's findings, as shots_recheck makes them."),
         "before_report": attr.label_list(allow_files = True, doc = "The base's report, which holds its pictures."),
         "before_report_folder": attr.string(doc = "The base's report folder, in the repo of this target."),
         "boards": attr.label_list(providers = [_Drawings], doc = "The shots_draw targets of the prefix's scenes."),
         "commit": attr.string(mandatory = True, doc = "The commit the shots were taken of."),
-        "empty_before": attr.string(doc = "The base commit, when it declares none of the prefix's scenes."),
         "inputs": attr.label_list(allow_files = True, doc = "The repo's design files, .shots and declared shots."),
         "prefix": attr.string(mandatory = True),
         "taken": attr.label_list(allow_files = True, doc = "The shots the app's shots test took."),

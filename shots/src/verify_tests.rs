@@ -1,5 +1,6 @@
 use super::*;
 use crate::compare::regions::Region;
+use crate::failing::WarningKind;
 use crate::names::Apps;
 
 fn name(text: &str) -> Name {
@@ -532,6 +533,30 @@ fn a_pair_the_base_did_not_check_lists_its_findings_and_fails_nothing() {
 }
 
 #[test]
+fn a_pair_the_branch_adds_with_a_finding_fails_the_run() {
+    let outcome = outcome(vec![pair_with_finding(Some(Against::Added))]);
+    assert!(!outcome.passed());
+    assert_eq!(outcome.failing_scenes(), ["mac.welcome.a"]);
+}
+
+#[test]
+fn a_pair_the_branch_adds_fails_on_a_warning_of_a_failing_kind() {
+    let mut pair = pair_with_finding(Some(Against::Added));
+    pair.analysis.findings.clear();
+    pair.analysis.warnings = vec![Warning::WindowCorners];
+    pair.failing = std::collections::BTreeSet::from([WarningKind::WindowCorners]);
+    assert!(!outcome(vec![pair]).passed());
+}
+
+#[test]
+fn a_pair_the_branch_adds_lists_its_other_warnings_and_fails_nothing() {
+    let mut pair = pair_with_finding(Some(Against::Added));
+    pair.analysis.findings.clear();
+    pair.analysis.warnings = vec![Warning::WindowCorners];
+    assert!(outcome(vec![pair]).passed());
+}
+
+#[test]
 fn a_new_pair_still_fails_the_run_when_a_shot_has_no_board_or_a_capture_failed() {
     let mut without_board = outcome(vec![pair_with_finding(Some(Against::New))]);
     without_board.problems.push(Problem {
@@ -613,6 +638,7 @@ fn a_problem_fails_a_run_whose_pairs_hold() {
 #[test]
 fn a_line_names_how_its_pair_stands_against_the_base() {
     assert_eq!(mark(Some(&Against::New)), " (new against the base)");
+    assert_eq!(mark(Some(&Against::Added)), " (added by the branch)");
     assert_eq!(mark(Some(&worse_by_finding())), " (worse than the base)");
     assert_eq!(mark(Some(&unrendered())), " (the base never rendered it)");
     assert_eq!(mark(Some(&Against::Held { old_board: false })), "");
