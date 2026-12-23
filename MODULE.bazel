@@ -161,13 +161,18 @@ register_toolchains(
 # A crate may compile on a platform other than the one that links it and runs
 # its build script. The patch gives each its own exec group, and records rustc's
 # link where the compiling platform has no C toolchain for the target. The
-# other patch limits a compile without linking to the files it reads.
+# second patch limits a compile without linking to the files it reads.
+#
+# The steps that read a crate's Cargo.toml, for the variables cargo would set and
+# for its lints, are the same for every platform, so the third patch runs them in
+# one configuration (bazel/platform_independent.bzl).
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,
     patches = [
         "//bazel/patches:rules_rust-exec-groups.patch",
         "//bazel/patches:rules_rust-compiles-stage-what-they-read.patch",
+        "//bazel/patches:rules_rust-platform-independent-steps.patch",
     ],
 )
 

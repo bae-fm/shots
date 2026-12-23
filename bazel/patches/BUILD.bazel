@@ -8,4 +8,5 @@ exports_files([
     "rules_python-interpreter-without-what-steps-never-import.patch",
     "rules_rust-compiles-stage-what-they-read.patch",
     "rules_rust-exec-groups.patch",
+    "rules_rust-platform-independent-steps.patch",
 ])
