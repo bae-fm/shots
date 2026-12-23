@@ -1,12 +1,16 @@
 use super::*;
 use crate::part::words;
 
-fn reached(css: &str, page: &str) -> String {
+fn said(page: &str) -> Words<'_> {
     let mut said = Words::default();
     for word in words::of(page) {
         said.say(word);
     }
-    Style::read(css).unwrap().reached(&said)
+    said
+}
+
+fn reached(css: &str, page: &str) -> String {
+    Style::read(css).unwrap().reached(&said(page))
 }
 
 #[test]
@@ -64,4 +68,30 @@ fn a_reached_sheet_reads_as_itself() {
 fn a_sheet_with_a_syntax_error_is_refused_with_its_line() {
     let error = Style::read(".row { top: 0 }\n.cell { top: 0 ").unwrap_err();
     assert!(error.contains("line 2"), "{error}");
+}
+
+#[test]
+fn a_selector_list_keeps_the_selectors_that_a_page_can_match() {
+    assert_eq!(
+        matching(".row,.cell > b, svg:not(.off)", &said("row")).as_deref(),
+        Some(".row,svg:not(.off)")
+    );
+}
+
+#[test]
+fn a_selector_list_that_a_page_can_match_whole_stays_as_it_is_written() {
+    assert_eq!(
+        matching(".row > .cell, b", &said("row cell")).as_deref(),
+        Some(".row > .cell, b")
+    );
+}
+
+#[test]
+fn a_selector_list_that_a_page_can_match_none_of_is_none() {
+    assert_eq!(matching(".row .cell, .card", &said("row")), None);
+}
+
+#[test]
+fn a_selector_that_needs_a_class_of_the_runtime_stays() {
+    assert_eq!(matching(".sc-host", &said("")).as_deref(), Some(".sc-host"));
 }

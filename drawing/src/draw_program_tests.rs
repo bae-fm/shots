@@ -1,6 +1,5 @@
 use super::*;
 use crate::design::tests::{system, write};
-use crate::design::{Common, board_hash};
 
 /// A design tree with a board that mounts a part, which mounts another, and
 /// a board and a part of another group.
@@ -37,8 +36,14 @@ fn repo() -> tempfile::TempDir {
 }
 
 fn prepared(root: &Path, names: &[&str]) -> tempfile::TempDir {
+    prepared_from(root, names, &system("tokens", "css", "js"))
+}
+
+/// The folder of the group of <names> of the repo at <root>, which draws with
+/// <design>.
+fn prepared_from(root: &Path, names: &[&str], design: &DesignSystem) -> tempfile::TempDir {
     let design_system = root.join("built");
-    system("tokens", "css", "js").write(&design_system).unwrap();
+    design.write(&design_system).unwrap();
     let into = tempfile::tempdir().unwrap();
     let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
     prepare(root, &design_system, &names, into.path()).unwrap();
@@ -70,36 +75,73 @@ fn a_prepared_folder_holds_the_group_s_boards_and_parts_and_no_other_board() {
     );
 }
 
+/// The hash of the board `mac.a.b` of the repo at <root>, which draws with
+/// <design>.
+fn hash_of(root: &Path, design: &DesignSystem) -> String {
+    let settings = Settings::load(root).unwrap();
+    let name = Name::parse("mac.a.b", &settings.apps).unwrap();
+    let previews = Previews::of(root).unwrap();
+    let scales = Scales::from([(name.clone(), 2.0)]);
+    let hashes = render::hashes(
+        root, &scales, &previews, design, "runtime", "program", &settings,
+    )
+    .unwrap();
+    hashes[&name].clone()
+}
+
 /// The draw hashes a board from the prepared folder alone, so the folder
 /// must give it what the repo gives it: an edit to another group's board
 /// leaves both the folder and the hash as they are.
 #[test]
 fn a_board_hashes_alike_in_its_prepared_folder_and_in_the_repo() {
-    let root = repo();
-    let into = prepared(root.path(), &["mac.a.b"]);
-    let settings = Settings::default();
-    let mac = crate::names::App::named_for(crate::names::Platform::Mac);
-    let design = system("tokens", "css", "js");
-    let common = Common {
-        design: &design,
-        browser_version: "chrome",
-        program_version: "program",
-        markers: settings.markers(&mac),
-        scale: 2.0,
-    };
-    let in_repo = board_hash(root.path(), "mac.a.b", "runtime", &common).unwrap();
-    let in_folder = board_hash(into.path(), "mac.a.b", "runtime", &common).unwrap();
-    assert_eq!(in_repo, in_folder);
+    let root = marked_repo("shots-picture .art .card\nshots-slot .slot\nshots-glyph svg.art\n");
+    let design = system("", ".art { top: 0 }\n.card { top: 1px }\n", SCRIPT);
+    let into = prepared_from(root.path(), &["mac.a.b"], &design);
+    let folder_design = DesignSystem::read(&into.path().join(DESIGN_SYSTEM)).unwrap();
+    assert_ne!(folder_design, design);
+    let in_folder = hash_of(into.path(), &folder_design);
+    assert_eq!(hash_of(root.path(), &design), in_folder);
     write(
         root.path(),
         "design/mocks/mac.parts.other.dc.html",
         "<x-dc>edited</x-dc>",
     );
-    let again = prepared(root.path(), &["mac.a.b"]);
-    assert_eq!(
-        board_hash(again.path(), "mac.a.b", "runtime", &common).unwrap(),
-        in_folder
+    let again = prepared_from(root.path(), &["mac.a.b"], &design);
+    assert_eq!(hash_of(again.path(), &folder_design), in_folder);
+}
+
+/// The repo of `repo`, with the settings <settings>, in which a part of
+/// `mac.a.b` draws an element of the class `art`.
+fn marked_repo(settings: &str) -> tempfile::TempDir {
+    let root = repo();
+    write(
+        root.path(),
+        "design/mocks/mac.parts.two.dc.html",
+        r#"<x-dc><div class="art">two</div></x-dc>"#,
     );
+    write(root.path(), ".shots", settings);
+    root
+}
+
+/// The folder of the group of `mac.a.b` in `marked_repo`.
+fn prepared_marked(settings: &str) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let root = marked_repo(settings);
+    let design = system("", "", SCRIPT);
+    files(prepared_from(root.path(), &["mac.a.b"], &design).path())
+}
+
+#[test]
+fn an_edit_of_a_marker_that_no_page_of_a_group_can_match_leaves_its_folder() {
+    let before = prepared_marked("shots-picture .art .fill\nshots-slot .slot\n");
+    let after = prepared_marked("shots-picture .art .fill .new>img\nshots-slot .other\n");
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_edit_of_a_marker_that_a_page_of_a_group_can_match_changes_its_folder() {
+    let before = prepared_marked("shots-picture .art\n");
+    let after = prepared_marked("shots-picture .art .art>img\n");
+    assert_ne!(after, before);
 }
 
 /// Bazel gives the step read-only inputs, and a copy keeps their mode, so a

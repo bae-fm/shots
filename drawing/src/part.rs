@@ -147,6 +147,15 @@ impl<'a> Reached<'a> {
         }
     }
 
+    /// The selectors of the list <list> that an element of the part's pages
+    /// can match; none when no element can match one.
+    pub(crate) fn selector(&self, list: &str) -> Option<String> {
+        match &self.part {
+            Some((kept, _)) if !kept.whole => style::matching(list, &kept.words),
+            _ => Some(list.to_string()),
+        }
+    }
+
     /// The part with the script that records the names a page computes, which
     /// `check` reads. The whole of a design system that shots can take apart
     /// has the recorder too, since a browser that loads it for one page also

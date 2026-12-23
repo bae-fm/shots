@@ -289,12 +289,16 @@ fn prepare_group(repo: &Repo<'_>, Group { names, into }: &Group) -> Result<(), S
     // runtime record with the newest runtime copy (runtime.rs), so the
     // folder lacks them as the repo does.
     copy(root, into, runtime::LIVE_RECORD, true)?;
+    let texts = design::page_texts(root, &names, &repo.previews, &repo.settings)
+        .map_err(|e| e.to_string())?;
+    let part = repo.design.reached(&texts);
     let settings = root.join(settings::FILE);
     if settings.exists() {
         let text = std::fs::read_to_string(&settings)
             .map_err(|e| format!("cannot read {}: {e}", settings.display()))?;
         let apps = names.iter().map(Name::app).collect();
-        write(into, settings::FILE, &settings::drawing_lines(&text, &apps))?;
+        let lines = settings::drawing_lines(&text, &apps, |list| part.selector(list));
+        write(into, settings::FILE, &lines)?;
     }
     // Scenes of one group share files, such as the preview of a component's
     // rows and a board that several screens mount, and each is copied once.
@@ -318,12 +322,7 @@ fn prepare_group(repo: &Repo<'_>, Group { names, into }: &Group) -> Result<(), S
         .collect();
     let canvas = serde_json::json!({ "boards": sizes });
     write(into, boards::CANVAS, &canvas.to_string())?;
-    let texts = design::page_texts(root, &names, &repo.previews, &repo.settings)
-        .map_err(|e| e.to_string())?;
-    repo.design
-        .reached(&texts)
-        .design()
-        .write(&into.join(DESIGN_SYSTEM))
+    part.design().write(&into.join(DESIGN_SYSTEM))
 }
 
 fn draw(

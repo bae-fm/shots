@@ -1,8 +1,9 @@
 //! The design system's style sheet, read by a CSS parser into rules. A rule
 //! whose selectors each need a class that no element of a page can have
 //! (words.rs, `styles`) changes nothing on the page, so `Style::reached` leaves
-//! it out. The class of an element that a page draws is checked against the
-//! same words after the draw (part.rs, `Reached::check`).
+//! it out, and `matching` leaves such a selector out of a list of them. The
+//! class of an element that a page draws is checked against the same words
+//! after the draw (part.rs, `Reached::check`).
 
 use super::words::Words;
 use std::collections::BTreeSet;
@@ -43,9 +44,7 @@ fn print(items: &[Item], words: &Words, out: &mut String) {
     for item in items {
         match item {
             Item::Rule { needs, text } => {
-                let applies =
-                    |classes: &BTreeSet<String>| classes.iter().all(|class| words.styles(class));
-                if needs.iter().any(applies) {
+                if needs.iter().any(|classes| can_have(classes, words)) {
                     out.push_str(text);
                     out.push('\n');
                 }
@@ -65,13 +64,52 @@ fn print(items: &[Item], words: &Words, out: &mut String) {
     }
 }
 
+/// Whether an element of a page with <words> can have each of <classes>. The
+/// canvas's runtime gives elements classes of its own, which no page writes
+/// down.
+fn can_have(classes: &BTreeSet<String>, words: &Words) -> bool {
+    classes
+        .iter()
+        .all(|class| class.starts_with(super::RUNTIME_CLASS) || words.styles(class))
+}
+
+/// The selectors of the list <list>, such as a marker setting's, that an
+/// element of a page with <words> can match, as the list writes them; none
+/// when no element can match one. A list that does not parse stays.
+pub(crate) fn matching(list: &str, words: &Words) -> Option<String> {
+    let rule = format!("{list}{{}}");
+    let parsed = super::parse(&tree_sitter_css::LANGUAGE.into(), &rule);
+    let set = parsed.as_ref().ok().and_then(|tree| {
+        tree.root_node()
+            .named_child(0)
+            .filter(|set| set.kind() == "rule_set" && set.end_byte() == rule.len())
+    });
+    let Some(set) = set else {
+        return Some(list.to_string());
+    };
+    let selectors = selector_nodes(set);
+    let kept: Vec<&str> = selectors
+        .iter()
+        .filter(|selector| can_have(&needs(**selector, &rule), words))
+        .map(|selector| &rule[selector.byte_range()])
+        .collect();
+    match kept.len() {
+        0 => None,
+        all if all == selectors.len() => Some(list.to_string()),
+        _ => Some(kept.join(",")),
+    }
+}
+
 fn items(node: Node, text: &str) -> Vec<Item> {
     let mut found = Vec::new();
     for child in node.named_children(&mut node.walk()) {
         match child.kind() {
             "comment" => {}
             "rule_set" => found.push(Item::Rule {
-                needs: selectors(child, text),
+                needs: selector_nodes(child)
+                    .into_iter()
+                    .map(|selector| needs(selector, text))
+                    .collect(),
                 text: uncommented(child, child.end_byte(), text),
             }),
             "media_statement" | "supports_statement" => {
@@ -112,10 +150,21 @@ fn uncommented(node: Node, end: usize, text: &str) -> String {
     out
 }
 
-/// The classes that each selector of the rule <node> needs an element, or one
-/// around or beside it, to have. The arguments of a pseudo-class, as in
-/// `:not(.off)`, are no such need.
-fn selectors(node: Node, text: &str) -> Vec<BTreeSet<String>> {
+/// The selectors of the rule <node>.
+fn selector_nodes(node: Node) -> Vec<Node> {
+    let list = node
+        .named_children(&mut node.walk())
+        .find(|part| part.kind() == "selectors")
+        .expect("a rule has selectors");
+    list.named_children(&mut list.walk())
+        .filter(|selector| selector.kind() != "comment")
+        .collect()
+}
+
+/// The classes that <selector> needs an element, or one around or beside it,
+/// to have. The arguments of a pseudo-class, as in `:not(.off)`, are no such
+/// need.
+fn needs(selector: Node, text: &str) -> BTreeSet<String> {
     fn classes(node: Node, text: &str, found: &mut BTreeSet<String>) {
         if node.kind() == "arguments" {
             return;
@@ -134,18 +183,9 @@ fn selectors(node: Node, text: &str) -> Vec<BTreeSet<String>> {
             }
         }
     }
-    let list = node
-        .named_children(&mut node.walk())
-        .find(|part| part.kind() == "selectors")
-        .expect("a rule has selectors");
-    list.named_children(&mut list.walk())
-        .filter(|selector| selector.kind() != "comment")
-        .map(|selector| {
-            let mut found = BTreeSet::new();
-            classes(selector, text, &mut found);
-            found
-        })
-        .collect()
+    let mut found = BTreeSet::new();
+    classes(selector, text, &mut found);
+    found
 }
 
 #[cfg(test)]

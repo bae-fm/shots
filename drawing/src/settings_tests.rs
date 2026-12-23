@@ -314,12 +314,27 @@ fn the_lines_a_drawing_reads_give_its_boards_the_markers_of_the_whole_file() {
          shots-body-class mac on-mac\n\
          shots-window android .dialog\n";
     let mac = App::named_for(Platform::Mac);
-    let lines = drawing_lines(text, &BTreeSet::from([&mac]));
+    let all = |list: &str| Some(list.to_string());
+    let lines = drawing_lines(text, &BTreeSet::from([&mac]), all);
     assert!(!lines.contains("android"), "{lines}");
     let whole = Settings::parse(text).unwrap();
     let drawn = Settings::parse(&lines).unwrap();
     assert_eq!(drawn.markers(&mac), whole.markers(&mac));
     assert_eq!(drawn.preview, whole.preview);
     let edited = format!("# A comment.\n{}", text.replace(".dialog", ".popup"));
-    assert_eq!(drawing_lines(&edited, &BTreeSet::from([&mac])), lines);
+    assert_eq!(drawing_lines(&edited, &BTreeSet::from([&mac]), all), lines);
+}
+
+#[test]
+fn a_marker_line_has_the_selectors_that_a_drawing_keeps() {
+    let text = "shots-unshot .keyboard .caret\n\
+         shots-picture .cover\n\
+         shots-slot .slot\n\
+         shots-glyph svg.glyph\n";
+    let mac = App::named_for(Platform::Mac);
+    let kept = |list: &str| (list == ".caret" || list == "svg.glyph").then(|| list.to_string());
+    let lines = drawing_lines(text, &BTreeSet::from([&mac]), kept);
+    assert_eq!(lines, "shots-unshot .caret\nshots-glyph svg.glyph\n");
+    let drawn = Settings::parse(text).unwrap().matching(kept);
+    assert_eq!(Settings::parse(&lines).unwrap(), drawn);
 }

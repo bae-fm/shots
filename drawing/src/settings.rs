@@ -203,28 +203,43 @@ pub struct Markers<'a> {
 
 /// The lines of <text>, a repo's `.shots`, that drawing the boards of <apps>
 /// reads: an edit to another line, such as the list of an app's design-only
-/// components, changes no drawing.
-pub(crate) fn drawing_lines(text: &str, apps: &BTreeSet<&App>) -> String {
+/// components, changes no drawing. A marker line has what <matching> keeps of
+/// its selectors, as `Settings::matching` gives them, and a line that keeps
+/// none is left out.
+pub(crate) fn drawing_lines(
+    text: &str,
+    apps: &BTreeSet<&App>,
+    matching: impl Fn(&str) -> Option<String>,
+) -> String {
     let drawn = |line: &str| {
         let mut words = line.split_whitespace();
         let keyword = words.next().unwrap_or_default();
+        let whole = || Some(line.to_string());
         match keyword {
             "app" | "shots-window" | "shots-focus" | "shots-selection" | "shots-body-class" => {
                 words
                     .next()
-                    .is_some_and(|name| apps.iter().any(|app| app.name == name))
+                    .filter(|name| apps.iter().any(|app| app.name == *name))
+                    .and_then(|_| whole())
+            }
+            "shots-unshot" | "shots-animated" | "shots-picture" => {
+                let kept: Vec<String> = words.filter_map(&matching).collect();
+                (!kept.is_empty()).then(|| format!("{keyword} {}", kept.join(" ")))
+            }
+            "shots-slot" | "shots-glyph" => {
+                matching(after(line, keyword)).map(|kept| format!("{keyword} {kept}"))
             }
             "shots-stage"
             | "shots-declared"
             | "shots-preview-calls"
             | "shots-design-only"
-            | "shots-failing" => false,
-            _ => keyword.starts_with("shots-"),
+            | "shots-failing" => None,
+            _ => keyword.starts_with("shots-").then(whole).flatten(),
         }
     };
     text.lines()
         .map(str::trim)
-        .filter(|line| drawn(line))
+        .filter_map(drawn)
         .map(|line| format!("{line}\n"))
         .collect()
 }
@@ -408,6 +423,25 @@ impl Settings {
         let mut apps: Vec<App> = self.declared.iter().map(|(a, _)| a.clone()).collect();
         apps.sort();
         apps
+    }
+
+    /// These settings as the pages that <matching> knows are drawn and read
+    /// with: of each marker setting that names parts of a page
+    /// (`shots-unshot`, `shots-animated`, `shots-picture`, `shots-slot` and
+    /// `shots-glyph`), what <matching> keeps of each selector list.
+    pub(crate) fn matching(&self, matching: impl Fn(&str) -> Option<String>) -> Self {
+        let mut settings = self.clone();
+        for list in [
+            &mut settings.unshot,
+            &mut settings.animated,
+            &mut settings.pictures,
+        ] {
+            *list = list.iter().filter_map(|one| matching(one)).collect();
+        }
+        for one in [&mut settings.slot, &mut settings.glyph] {
+            *one = one.as_deref().and_then(&matching);
+        }
+        settings
     }
 
     /// What <app>'s boards are drawn and read with.

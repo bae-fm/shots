@@ -50,11 +50,13 @@ pub fn hashes(
         let shot = name.to_string();
         let texts = design::page_texts(root, [name], previews, settings)
             .map_err(|e| format!("{shot}: {e}"))?;
+        let part = sources.reached(&texts);
+        let matching = settings.matching(|list| part.selector(list));
         let common = design::Common {
-            design: &sources.reached(&texts).design(),
+            design: &part.design(),
             browser_version: chrome::PINNED,
             program_version: version,
-            markers: settings.markers(name.app()),
+            markers: matching.markers(name.app()),
             scale,
         };
         let hash = match name {
