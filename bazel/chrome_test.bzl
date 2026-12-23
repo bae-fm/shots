@@ -5,10 +5,14 @@ them (shots/rules.bzl)."""
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 
-# The cores the test asks its worker for, and how many of the binary's tests
-# libtest runs at once. A test that draws opens one or two pages, and each of
-# the others uses one core.
-_CORES = "8"
+# The cores the test asks its worker for. In a box's action log, three runs of
+# tests that draw used 4.8 to 7.0 cores with _THREADS tests at once, 5.7 on
+# average.
+_CORES = "6"
+
+# How many of the binary's tests libtest runs at once: more than the cores, since
+# a test that draws spends part of its time waiting for its page.
+_THREADS = "8"
 
 def _to_linux_impl(_settings, _attr):
     return {"//command_line_option:platforms": str(Label("//bazel/platforms:linux_x86_64"))}
@@ -55,7 +59,7 @@ def _chrome_test_impl(ctx):
         libraries = shell.quote("../" + libraries.workspace_name + "/usr/lib/x86_64-linux-gnu"),
         font = shell.quote(ctx.file._last_resort_font.short_path),
         fontconfig = shell.quote(ctx.file._fontconfig.short_path),
-        threads = _CORES,
+        threads = _THREADS,
         runner = shell.quote("./" + runner.files_to_run.executable.short_path),
         binary = shell.quote(binary.files_to_run.executable.short_path),
         package = shell.quote(ctx.label.package),
