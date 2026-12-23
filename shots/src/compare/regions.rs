@@ -226,16 +226,8 @@ fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb
 
 /// Matching glass counts as equal, so the foreground of a menu
 /// contributes as much to a cell's mean as it would on a solid fill.
-fn glass_at(
-    menus: &[super::glass::Menu],
-    placement: Placement,
-    point: (f64, f64),
-    colours: (Rgb, Rgb),
-) -> bool {
-    let there = placement.shot_point(point);
-    menus
-        .iter()
-        .any(|menu| menu.background(point, there, colours))
+fn glass_at(menus: &[super::glass::Menu], pixels: [(i64, i64); 2]) -> bool {
+    menus.iter().any(|menu| menu.background(pixels))
 }
 
 /// How far each channel of `colour` lies outside the range of that channel
@@ -343,7 +335,7 @@ fn cell_delta(board: &Side, placed: &Placed, x: f64, y: f64) -> Option<f64> {
                 continue;
             };
             let averaged = placed.picture_colours(board, point);
-            let delta = if glass_at(&mask.glass, placement, point, colours) {
+            let delta = if glass_at(&mask.glass, pixels) {
                 0.0
             } else {
                 let (a, b) = averaged.unwrap_or(colours);
@@ -571,7 +563,7 @@ impl<'a> Placed<'a> {
     fn difference(&self, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
         let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
         let colours = colours_of(board, self.shot, pixels)?;
-        if glass_at(&self.mask.glass, self.placement, point, colours) {
+        if glass_at(&self.mask.glass, pixels) {
             return Some([0; 3]);
         }
         if let Some((a, b)) = self.picture_colours(board, point) {

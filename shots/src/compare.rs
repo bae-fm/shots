@@ -883,9 +883,6 @@ pub(crate) fn warnings(
         })
         .cloned()
         .collect();
-    found.extend(colour::pairs(platform, board, shot, &outside, &moves));
-    found.extend(weight::warnings(platform, board, shot, &outside));
-    found.extend(picture_size(board, shot));
     let mut unread_glass = Vec::new();
     let mask = mask_for(
         platform,
@@ -896,6 +893,16 @@ pub(crate) fn warnings(
         materials,
         &mut unread_glass,
     );
+    found.extend(colour::pairs(
+        platform,
+        board,
+        shot,
+        &outside,
+        &moves,
+        &mask.glass,
+    ));
+    found.extend(weight::warnings(platform, board, shot, &outside));
+    found.extend(picture_size(board, shot));
     if let Some(window) = &mask.window {
         if window.corners_differ() {
             found.push(Warning::WindowCorners);

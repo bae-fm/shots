@@ -1564,6 +1564,66 @@ fn ios_menu_glass_reads_the_rims_where_the_shot_draws_the_menu() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// ios.playlists.track-menu: the row behind the menu shows through iOS's glass
+/// as #5B334A where the board's glass draws #4F3748.
+#[test]
+fn ios_menu_glass_allows_a_colour_from_behind_that_is_stronger_than_the_boards() {
+    let found = menu_with_rows_warnings(
+        0.0,
+        &blurred_through_the_lower_row([79, 55, 72]),
+        &blurred_through_the_lower_row([91, 51, 74]),
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// The upright strokes of a label in the menu's lower row, in <colour>.
+fn label_in_the_lower_row(colour: Rgb) -> Vec<(Bounds, Rgb)> {
+    (0..8)
+        .map(|stroke| {
+            let x = 16.0 + 4.0 * f64::from(stroke);
+            (ink::tests::at(x, 110.0, 1.5, 12.0), colour)
+        })
+        .collect()
+}
+
+#[test]
+fn ios_menu_glass_keeps_a_label_in_another_colour_over_a_colour_from_behind() {
+    let row = |behind, label| {
+        [
+            blurred_through_the_lower_row(behind),
+            label_in_the_lower_row(label),
+        ]
+        .concat()
+    };
+    let (red, white) = ([255, 105, 120], [255, 255, 255]);
+    let board = row([79, 55, 72], red);
+    let same = menu_with_rows_warnings(0.0, &board, &row([91, 51, 74], red));
+    assert!(same.is_empty(), "{same:?}");
+    let other = menu_with_rows_warnings(0.0, &board, &row([91, 51, 74], white));
+    assert!(
+        other
+            .iter()
+            .any(|warning| matches!(warning, Warning::Region(_))),
+        "{other:?}"
+    );
+}
+
+/// A fill that the app draws on the glass ends at an edge, where a colour from
+/// behind the glass fades.
+#[test]
+fn ios_menu_glass_keeps_a_fill_in_the_colour_of_what_is_behind() {
+    let board = blurred_through_the_lower_row([79, 55, 72]);
+    let fill = [(ink::tests::at(8.0, 104.0, 72.0, 24.0), [91, 51, 74])];
+    let found = menu_with_rows_warnings(0.0, &board, &fill);
+    let kinds: [fn(&Warning) -> bool; 2] = [
+        |warning| matches!(warning, Warning::Region(_)),
+        |warning| matches!(warning, Warning::ForegroundColour { .. }),
+    ];
+    for kind in kinds {
+        assert!(found.iter().any(kind), "{found:?}");
+    }
+}
+
 #[test]
 fn ios_menu_glass_with_another_tint_warns() {
     let found = menu_warnings(
@@ -1604,6 +1664,25 @@ fn mac_alert_glass_warns_when_the_board_lacks_a_bottom_rim() {
 fn mac_alert_glass_warns_when_the_tint_differs() {
     let board = menu_picture(&[(ink::tests::at(8.0, 9.0, 80.0, 62.0), [56, 56, 64])]);
     assert!(!mac_alert_regions(&board, &MENU_BOARD).is_empty());
+}
+
+/// mac.errors.alert.play-outcome: the cover behind the alert ends beside the
+/// alert's left edge. The glass is lighter than its tint over the cover, where
+/// it fades into the tint, and darker past the cover's end.
+#[test]
+fn mac_alert_glass_allows_a_cover_behind_it_to_end_beside_its_edge() {
+    use ink::tests::at;
+    let face = |past_the_cover| {
+        let cover = (0..=23_u8).map(|step| {
+            let width = 47.0 - f64::from(step);
+            let shade = [41 + step, 41 + step, 49 + step];
+            (at(28.0, 12.0, width, 56.0), shade)
+        });
+        let edge = (at(8.0, 12.0, 20.0, 56.0), past_the_cover);
+        menu_picture(&cover.chain([edge]).collect::<Vec<_>>())
+    };
+    let found = mac_alert_regions(&face([24, 24, 31]), &face([36, 26, 28]));
+    assert!(found.is_empty(), "{found:?}");
 }
 
 fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {

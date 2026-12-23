@@ -10,7 +10,18 @@ fn close(actual: f64, expected: f64) {
 }
 
 fn palette(picture: &Picture, scale: f64, bounds: Bounds, ink: bool) -> Option<Palette> {
-    super::palette(|x, y| pixel(picture, x, y), scale, bounds, ink)
+    super::palette(|x, y| pixel(picture, x, y), scale, bounds, ink, None)
+}
+
+/// The colour warnings of the pairs, none of them on glass.
+fn pairs(
+    platform: Platform,
+    board: &Side,
+    shot: &Side,
+    pairs: &[(Entry, Entry)],
+    moves: &[Move],
+) -> Vec<Warning> {
+    super::pairs(platform, board, shot, pairs, moves, &[])
 }
 
 #[test]

@@ -3,7 +3,8 @@
 
 use super::cover;
 use super::geometry::Move;
-use super::ink::inked;
+use super::glass::{Face, Menu};
+use super::ink::{Inked, inked};
 use super::normalize::Entry;
 use super::{DELTA_E_TOLERANCE, Part, PictureSide, Side, Warning, rgba};
 use crate::shots::Picture;
@@ -414,11 +415,15 @@ fn surfaces(
 /// neighbour's edge can leave short of the box's whole width. It also leaves
 /// out the colours of each second surface the box crosses ([`surfaces`]),
 /// which a text's glyphs are drawn over and not in.
+///
+/// The background is <tint> for an element on glass of that tint, even where a
+/// fill drawn on the glass covers most of the box.
 fn palette(
     sample: impl Fn(i64, i64) -> Option<Rgb>,
     scale: f64,
     bounds: Bounds,
     ink: bool,
+    tint: Option<Rgb>,
 ) -> Option<Palette> {
     let (left, top) = (
         (bounds.x * scale).round() as i64,
@@ -434,7 +439,8 @@ fn palette(
             }
         }
     }
-    let (background, lab) = background_of(&counts)?;
+    let most = background_of(&counts)?;
+    let (background, lab) = tint.map_or(most, |tint| (tint, Lab::of(tint)));
     let pixels = counts.values().sum();
     let backdrop = backdrop_of(&sample, (left, top, right, bottom), lab);
     let is_foreground = |colour: Rgb| is_foreground(lab, colour);
@@ -499,6 +505,20 @@ fn palette(
     })
 }
 
+/// The palette of <bounds> in the picture of <side>. In an element on the glass
+/// <face>, each pixel of bare glass reads as the glass's tint, whatever shows
+/// through it.
+fn palette_on(side: &Inked, bounds: Bounds, ink: bool, face: Option<&Face>) -> Option<Palette> {
+    let sample = |x, y| {
+        let colour = side.shown_pixel(x, y)?;
+        Some(match face {
+            Some(face) if face.is_bare((x, y)) => face.tint(),
+            _ => colour,
+        })
+    };
+    palette(sample, side.side.scale, bounds, ink, face.map(Face::tint))
+}
+
 /// What the box from (`left`, `top`) to before (`right`, `bottom`), in
 /// pixels, draws its glyphs over, given its background `background`: flat
 /// when at least [`FLAT_BORDER_SHARE`] of its border's pixels lie within
@@ -544,13 +564,15 @@ pub(crate) fn hex(colour: Rgb) -> String {
 }
 
 /// The colour warnings of the pairs, measured from each element's picture,
-/// in the areas [`read_areas`] gives with the pairs' <moves>.
-pub(crate) fn pairs(
+/// in the areas [`read_areas`] gives with the pairs' <moves>. <glass> holds the
+/// glass faces that match.
+pub(super) fn pairs(
     platform: Platform,
     board: &Side,
     shot: &Side,
     pairs: &[(Entry, Entry)],
     moves: &[Move],
+    glass: &[Menu],
 ) -> Vec<Warning> {
     let (board_ink, shot_ink) = inked(board, shot);
     let mut warnings = Vec::new();
@@ -578,20 +600,14 @@ pub(crate) fn pairs(
             .iter()
             .find(|m| m.shot_index == s.index)
             .and_then(|m| m.shift);
+        let [board_face, shot_face] = glass
+            .iter()
+            .find_map(|menu| menu.faces_around(b.index))
+            .map_or([None, None], |faces| faces.map(Some));
         for (board_area, shot_area) in read_areas(board, shot, b, s, shift) {
             let text = b.kind == Role::Text;
-            let from = palette(
-                |x, y| board_ink.shown_pixel(x, y),
-                board.scale,
-                board_area,
-                text,
-            );
-            let to = palette(
-                |x, y| shot_ink.shown_pixel(x, y),
-                shot.scale,
-                shot_area,
-                text,
-            );
+            let from = palette_on(&board_ink, board_area, text, board_face);
+            let to = palette_on(&shot_ink, shot_area, text, shot_face);
             if let (Some(from), Some(to)) = (&from, &to) {
                 // A box that fits its glyph tightly is mostly glyph, and a looser
                 // box is mostly surface, so one side's majority colour can be the

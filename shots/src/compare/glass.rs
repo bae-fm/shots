@@ -3,12 +3,13 @@
 //! Where both pictures show the same tint and rim, compare the foreground
 //! without comparing the colours the glass picks up from behind it.
 
-use super::colour::{Lab, Rgb, delta_e, is_foreground};
-use super::ink::{Inked, Unmeasured, inked};
+use super::colour::{Lab, Rgb, delta_e, is_foreground, rgb_delta};
+use super::ink::{Inked, Rect, Unmeasured, inked};
 use super::normalize::Entry;
-use super::{DELTA_E_TOLERANCE, PictureSide, REGION_CELL, Side, cover, geometry};
+use super::{DELTA_E_TOLERANCE, PictureSide, Side, cover, geometry};
 use crate::backend::Glass;
 use drawing::element_list::{Bounds, Cover};
+use std::collections::VecDeque;
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UnreadGlass {
@@ -43,6 +44,8 @@ impl UnreadGlass {
 }
 
 pub(super) struct Menu {
+    /// The matched elements inside the face, by index in the board's list.
+    elements: Vec<usize>,
     board: Face,
     shot: Face,
 }
@@ -74,9 +77,12 @@ impl Menu {
             .map(|(index, e)| (index, e.bounds))
             .filter(|(_, bounds)| !system.iter().any(|area| bounds.middle_within(*area)))
             .filter_map(|(index, bounds)| {
-                let shifts = pairs
+                let inside: Vec<&(Entry, Entry)> = pairs
                     .iter()
                     .filter(|(b, _)| cover::descends_from(board.elements, b.index, index))
+                    .collect();
+                let shifts = inside
+                    .iter()
                     .map(|(b, s)| {
                         geometry::shared_move(b.bounds(board.elements), s.bounds(shot.elements))
                     })
@@ -88,9 +94,11 @@ impl Menu {
                             .map(|shot| (board, shot))
                     });
                 match pair {
-                    Ok((board, shot)) => {
-                        board.matches(&shot, glass).then_some(Self { board, shot })
-                    }
+                    Ok((board, shot)) => board.matches(&shot, glass).then(|| Self {
+                        elements: inside.iter().map(|(b, _)| b.index).collect(),
+                        board,
+                        shot,
+                    }),
                     Err(sample) => {
                         unread.push(sample);
                         None
@@ -100,15 +108,19 @@ impl Menu {
             .collect()
     }
 
-    /// Keep an icon, text or other foreground on either side, even if
+    /// Whether both pictures show bare glass at the pixels <board> and
+    /// <shot>. Keep an icon, text or other foreground on either side, even if
     /// the other picture shows bare glass at that point.
-    pub(super) fn background(
-        &self,
-        here: (f64, f64),
-        there: (f64, f64),
-        colours: (Rgb, Rgb),
-    ) -> bool {
-        self.board.background(here, colours.0) && self.shot.background(there, colours.1)
+    pub(super) fn background(&self, [board, shot]: [(i64, i64); 2]) -> bool {
+        self.board.is_bare(board) && self.shot.is_bare(shot)
+    }
+
+    /// The face on each side, the board's first, when the board's element
+    /// <index> is inside it.
+    pub(super) fn faces_around(&self, index: usize) -> Option<[&Face; 2]> {
+        self.elements
+            .contains(&index)
+            .then_some([&self.board, &self.shot])
     }
 }
 
@@ -128,11 +140,11 @@ fn moved(bounds: Bounds, shifts: Vec<(f64, f64)>) -> Bounds {
     }
 }
 
-struct Face {
-    bounds: Bounds,
-    tint: Lab,
+pub(super) struct Face {
+    tint: Rgb,
     top: Rim,
     bottom: Rim,
+    bare: Bare,
 }
 
 impl Face {
@@ -161,44 +173,151 @@ impl Face {
         };
         let rim = |y, inset| -> Result<Rim, UnreadGlass> {
             Ok(Rim {
-                edge: sample(strip(y))?,
-                inside: sample(strip(y + inset))?,
+                edge: Lab::of(sample(strip(y))?),
+                inside: Lab::of(sample(strip(y + inset))?),
             })
         };
+        let tint = sample(bounds)?;
+        let top = rim(bounds.y, 3.0)?;
+        let bottom = rim(bounds.y + bounds.height - 1.0, -3.0)?;
+        let bare = Bare::read(side, bounds, tint, (&top, &bottom));
         Ok(Self {
-            bounds,
-            tint: sample(bounds)?,
-            top: rim(bounds.y, 3.0)?,
-            bottom: rim(bounds.y + bounds.height - 1.0, -3.0)?,
+            tint,
+            top,
+            bottom,
+            bare,
         })
     }
 
     fn matches(&self, other: &Self, glass: Glass) -> bool {
-        delta_e(self.tint, other.tint) <= DELTA_E_TOLERANCE
+        rgb_delta(self.tint, other.tint) <= DELTA_E_TOLERANCE
             && self.top.matches(&other.top, glass)
             && self.bottom.matches(&other.bottom, glass)
     }
 
-    fn background(&self, (x, y): (f64, f64), colour: Rgb) -> bool {
-        if !self.bounds.contains(x, y) {
-            return false;
-        }
-        if !is_foreground(self.tint, colour) {
-            return true;
-        }
-        // Rim colour identifies the straight edge here. Inside the menu it
-        // can also be an icon or a separator, even near a corner.
-        let top = y - self.bounds.y;
-        let bottom = self.bounds.height - top;
-        let (distance, rim) = if top < bottom {
-            (top, &self.top)
-        } else {
-            (bottom, &self.bottom)
-        };
-        distance < REGION_CELL
-            && (!is_foreground(rim.inside, colour)
-                || (distance <= 1.0 && !is_foreground(rim.edge, colour)))
+    /// The colour that the glass has with nothing behind it.
+    pub(super) fn tint(&self) -> Rgb {
+        self.tint
     }
+
+    /// Whether the picture shows bare glass, or the face's rim, at the pixel.
+    pub(super) fn is_bare(&self, pixel: (i64, i64)) -> bool {
+        self.bare.holds(pixel)
+    }
+}
+
+/// The pixels where a picture shows a face's glass and nothing drawn on it.
+struct Bare {
+    rect: Rect,
+    /// Whether each pixel of `rect` is bare, row by row.
+    pixels: Vec<bool>,
+}
+
+impl Bare {
+    /// A pixel is bare where its colour is no foreground on the glass around
+    /// it ([`glass_around`]), or on the rim at the face's straight edge.
+    fn read(side: &Inked, bounds: Bounds, tint: Rgb, (top, bottom): (&Rim, &Rim)) -> Self {
+        let scale = side.side.scale;
+        let rect = Rect::of(side.side.picture, scale, bounds);
+        let shown: Vec<Option<Rgb>> = (rect.top..rect.bottom)
+            .flat_map(|y| (rect.left..rect.right).map(move |x| (x, y)))
+            .map(|(x, y)| side.shown_pixel(x, y))
+            .collect();
+        let point = (scale.round() as i64).max(1);
+        let around = glass_around(&shown, rect.width(), point, tint);
+        let columns = rect.width() as usize;
+        let pixels = shown
+            .iter()
+            .zip(around)
+            .enumerate()
+            .map(|(at, (shown, around))| {
+                let Some(colour) = *shown else {
+                    return false;
+                };
+                // Inside the face the rim's colour can also be an icon's or a
+                // separator's, even near a corner.
+                let from_top = ((rect.top + (at / columns) as i64) as f64 + 0.5) / scale - bounds.y;
+                let from_bottom = bounds.height - from_top;
+                let (distance, rim) = if from_top < from_bottom {
+                    (from_top, top)
+                } else {
+                    (from_bottom, bottom)
+                };
+                around.is_some_and(|glass| !is_foreground(glass, colour))
+                    || (distance <= 1.0 && !is_foreground(rim.edge, colour))
+            })
+            .collect();
+        Self { rect, pixels }
+    }
+
+    fn holds(&self, (x, y): (i64, i64)) -> bool {
+        self.rect.holds(x, y)
+            && self.pixels
+                [((y - self.rect.top) * self.rect.width() + (x - self.rect.left)) as usize]
+    }
+}
+
+/// The colour of the glass at each pixel of a face <columns> pixels wide,
+/// whose pixels are <shown>, none where hidden, at <point> pixels to the
+/// point. None where no gradual pixel of the face is near the glass's <tint>.
+///
+/// Glass blurs what is behind it, so its colour changes gradually, however
+/// far from the tint it gets, while a label, a symbol, a separator or a fill
+/// drawn on the glass ends at an edge. So the glass is each gradual pixel that
+/// is no foreground on the tint, and each that a path of gradual pixels joins
+/// to one of those. A pixel is gradual when the pixels one point from it,
+/// across and down, differ from it by at most [`DELTA_E_TOLERANCE`]. Each
+/// other pixel has the glass's colour at the nearest pixel of glass.
+fn glass_around(shown: &[Option<Rgb>], columns: i64, point: i64, tint: Rgb) -> Vec<Option<Lab>> {
+    let rows = shown.len() as i64 / columns;
+    let colours: Vec<Option<Lab>> = shown.iter().map(|rgb| rgb.map(Lab::of)).collect();
+    let beside = |at: usize, reach: i64| {
+        let (x, y) = (at as i64 % columns, at as i64 / columns);
+        [(-reach, 0), (reach, 0), (0, -reach), (0, reach)]
+            .into_iter()
+            .map(move |(dx, dy)| (x + dx, y + dy))
+            .filter(move |(x, y)| (0..columns).contains(x) && (0..rows).contains(y))
+            .map(move |(x, y)| (y * columns + x) as usize)
+    };
+    let gradual: Vec<bool> = colours
+        .iter()
+        .enumerate()
+        .map(|(at, colour)| {
+            colour.is_some_and(|colour| {
+                beside(at, point)
+                    .filter_map(|near| colours[near])
+                    .all(|near| delta_e(colour, near) <= DELTA_E_TOLERANCE)
+            })
+        })
+        .collect();
+    let tint = Lab::of(tint);
+    let mut around: Vec<Option<Lab>> = vec![None; shown.len()];
+    let mut glass: Vec<usize> = (0..shown.len())
+        .filter(|&at| gradual[at] && shown[at].is_some_and(|c| !is_foreground(tint, c)))
+        .collect();
+    for &at in &glass {
+        around[at] = colours[at];
+    }
+    let mut next = 0;
+    while let Some(&at) = glass.get(next) {
+        next += 1;
+        for near in beside(at, 1) {
+            if gradual[near] && around[near].is_none() {
+                around[near] = colours[near];
+                glass.push(near);
+            }
+        }
+    }
+    let mut spreading = VecDeque::from(glass);
+    while let Some(at) = spreading.pop_front() {
+        for near in beside(at, 1) {
+            if around[near].is_none() {
+                around[near] = around[at];
+                spreading.push_back(near);
+            }
+        }
+    }
+    around
 }
 
 struct Rim {
@@ -220,7 +339,7 @@ impl Rim {
 
 /// The median of each channel keeps a reflection or a line of text
 /// covering less than half the area from deciding the colour.
-fn median(side: &Inked, bounds: Bounds) -> Result<Lab, Unmeasured> {
+fn median(side: &Inked, bounds: Bounds) -> Result<Rgb, Unmeasured> {
     let colours = side.shown(bounds)?;
     let mut channels = std::array::from_fn(|_| Vec::with_capacity(colours.len()));
     for rgb in colours {
@@ -228,8 +347,8 @@ fn median(side: &Inked, bounds: Bounds) -> Result<Lab, Unmeasured> {
             channel.push(value);
         }
     }
-    Ok(Lab::of(channels.map(|mut values| {
+    Ok(channels.map(|mut values| {
         let middle = values.len() / 2;
         *values.select_nth_unstable(middle).1
-    })))
+    }))
 }
