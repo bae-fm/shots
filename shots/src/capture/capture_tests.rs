@@ -244,7 +244,9 @@ fn a_shot_that_does_not_read_back_fails() {
         panic!("not incomplete");
     };
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].starts_with("mac.welcome.b: unreadable: mac.welcome.b@macos.json:"));
+    let list = out.path().join("mac.welcome.b@macos.json");
+    let expected = format!("mac.welcome.b: unreadable: {}:", list.display());
+    assert!(problems[0].starts_with(&expected), "{problems:?}");
 }
 
 #[test]

@@ -80,12 +80,12 @@ fn unreadable_files_fail_to_load() {
     let name = Name::parse("mac.welcome.a", &Apps::default()).unwrap();
     assert!(matches!(
         Shot::load(dir.path(), &name),
-        Err(ShotError::Read(..))
+        Err(ShotError::List(ListError::Read(..)))
     ));
     write_pair(dir.path(), &name, "{}", 800, 380);
     assert!(matches!(
         Shot::load(dir.path(), &name),
-        Err(ShotError::List(..))
+        Err(ShotError::List(ListError::Parse(..)))
     ));
     write_pair(dir.path(), &name, LIST, 800, 380);
     std::fs::write(dir.path().join(name.file_name("png")), "not a png").unwrap();

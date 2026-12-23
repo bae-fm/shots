@@ -1,18 +1,17 @@
 //! What a capture wrote for one shot: the PNG and the element list beside it
 //! (`drawing::element_list`).
 
-use drawing::element_list::ElementList;
+use drawing::element_list::{ElementList, ListError};
 use drawing::names::Name;
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ShotError {
-    #[error("cannot read {0}: {1}")]
-    Read(String, std::io::Error),
-    #[error("{0}: {1}")]
-    List(String, serde_json::Error),
-    #[error("{0}: {1}")]
-    Picture(String, image::ImageError),
+    #[error(transparent)]
+    List(#[from] ListError),
+    /// Why `Picture::load` read no picture.
+    #[error("{0}")]
+    Picture(String),
 }
 
 /// One shot: its element list and its picture.
@@ -25,13 +24,9 @@ pub(crate) struct Shot {
 impl Shot {
     /// Reads the files `name` wrote into `dir`.
     pub(crate) fn load(dir: &Path, name: &Name) -> Result<Self, ShotError> {
-        let json = name.file_name("json");
-        let png = name.file_name("png");
-        let text = std::fs::read_to_string(dir.join(&json))
-            .map_err(|e| ShotError::Read(json.clone(), e))?;
-        let bytes = std::fs::read(dir.join(&png)).map_err(|e| ShotError::Read(png.clone(), e))?;
-        let list = ElementList::parse(&text).map_err(|e| ShotError::List(json, e))?;
-        let picture = Picture::decode(&bytes).map_err(|e| ShotError::Picture(png, e))?;
+        let list = ElementList::load(&dir.join(name.file_name("json")))?;
+        let picture =
+            Picture::load(&dir.join(name.file_name("png"))).map_err(ShotError::Picture)?;
         Ok(Self { list, picture })
     }
 
