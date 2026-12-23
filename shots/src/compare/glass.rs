@@ -445,11 +445,14 @@ fn glass_around(
         return spread(glass);
     }
     let nearest_own = spread(glass.clone());
+    let nearest = |at: usize| {
+        nearest_own[at]
+            .expect("the largest group is the face's own glass and spreads to each pixel")
+    };
     for at in parted.into_iter().flatten() {
         glass[at] = colours[at].map(|colour| Around {
             colour,
-            faint: nearest_own[at]
-                .is_none_or(|own| delta_e(own.colour, colour) > DELTA_E_TOLERANCE),
+            faint: delta_e(nearest(at).colour, colour) > DELTA_E_TOLERANCE,
         });
     }
     spread(glass)
