@@ -42,8 +42,9 @@ enum ShotImage {
     /// past macOS's 23.5 pt curve.
     nonisolated static let cornerPoints = 32
 
-    /// Whether each pixel of a picture has its blue, green and red in
-    /// `shades`.
+    /// Whether each pixel of a picture is opaque, with its blue, green and
+    /// red in `shades`. A pixel that no pictured window covers is transparent
+    /// black.
     nonisolated static func isWhole(
         _ image: CGImage,
         in shades: ClosedRange<UInt8>,
@@ -60,7 +61,10 @@ enum ShotImage {
                 let bytes = (data + row * context.bytesPerRow)
                     .assumingMemoryBound(to: UInt8.self)
                 return (0..<context.width * 4)
-                    .allSatisfy { $0 % 4 == 3 || shades.contains(bytes[$0]) }
+                    .allSatisfy {
+                        $0 % 4 == 3
+                            ? bytes[$0] == 255 : shades.contains(bytes[$0])
+                    }
             }
     }
 

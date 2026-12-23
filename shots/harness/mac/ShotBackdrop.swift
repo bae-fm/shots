@@ -1,11 +1,11 @@
 import AppKit
 
 /// A flat window of this app right under a scene's window, over the free area
-/// of the shot display. A capture of an area of the screen is opaque: outside
-/// the window's rounded corners it draws what lies under the window's shadow,
-/// which would be the host's desktop picture. The backdrop puts a known
-/// colour there, and two pictures over two colours tell how transparent each
-/// pixel is (`ShotImage.cutOut`).
+/// of the shot display. A picture of the app's windows has the backdrop in it
+/// where the scene's window lets it through, as outside the window's rounded
+/// corners, under the window's shadow. The backdrop puts a known colour
+/// there, and two pictures over two colours tell how transparent each pixel
+/// is (`ShotImage.cutOut`).
 @MainActor
 final class ShotBackdrop {
     enum Shade {

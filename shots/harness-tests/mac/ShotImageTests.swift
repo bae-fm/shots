@@ -216,5 +216,7 @@ struct ShotImageTests {
         }
         #expect(try isWhole([0, 0, 0, 255]))
         #expect(try !isWhole([0, 0, 9, 255]))
+        // No window covers a transparent pixel.
+        #expect(try !isWhole([0, 0, 0, 0]))
     }
 }
