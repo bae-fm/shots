@@ -763,6 +763,14 @@ fn a_difference_outside_a_preview_slot_is_still_found() {
 }
 
 #[test]
+fn slots_wholly_past_the_frame_give_no_warning() {
+    let below = |top| [at(0.0, top, 100.0, 40.0)];
+    let (board, shot) = (below(900.0), below(902.0));
+    let paired = Slots::new(&board, FRAME).paired_with(Slots::new(&shot, FRAME));
+    assert_eq!(paired.warnings().count(), 0);
+}
+
+#[test]
 fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
     // The slot reaches the frame's bottom edge; the real pane scrolls on
     // below it, and a button straddles the slot's top edge.

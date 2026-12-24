@@ -216,15 +216,15 @@ impl<'a> Slots<'a> {
         }
     }
 
-    /// The left, top, right and bottom edges of the slot <b>, cut to the
-    /// frame.
-    fn edges(&self, b: Bounds) -> [f64; 4] {
-        [
-            b.x.max(0.0),
-            b.y.max(0.0),
-            (b.x + b.width).min(self.frame.width),
-            (b.y + b.height).min(self.frame.height),
-        ]
+    /// The part of the slot <b> inside the frame; none when the frame shows
+    /// none of it.
+    fn shown(&self, b: Bounds) -> Option<Bounds> {
+        b.inside(Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: self.frame.width,
+            height: self.frame.height,
+        })
     }
 
     /// These slots, the board's, paired with the <shot>'s one to one: of the
@@ -286,26 +286,24 @@ impl SlotPairs<'_> {
     }
 
     /// A warning for each pair with an edge that differs by more than
-    /// [`SLOT_TOLERANCE`].
+    /// [`SLOT_TOLERANCE`], of the pairs whose two slots both show in their
+    /// frames.
     pub(crate) fn warnings(&self) -> impl Iterator<Item = Warning> {
         self.board
             .boxes
             .iter()
             .zip(&self.paired)
             .filter_map(|(&board, shot)| {
-                let shot = self.shot.edges((*shot)?);
-                let board = self.board.edges(board);
+                let shot = self.shot.shown((*shot)?)?;
+                let board = self.board.shown(board)?;
+                let edges = |b: Bounds| [b.x, b.y, b.x + b.width, b.y + b.height];
+                let [shot, at] = [shot, board].map(edges);
                 let [left, top, right, bottom] = std::array::from_fn(|edge| {
-                    let by = shot[edge] - board[edge];
+                    let by = shot[edge] - at[edge];
                     if by.abs() > SLOT_TOLERANCE { by } else { 0.0 }
                 });
                 ([left, top, right, bottom] != [0.0; 4]).then_some(Warning::Slot {
-                    bounds: Bounds {
-                        x: board[0],
-                        y: board[1],
-                        width: board[2] - board[0],
-                        height: board[3] - board[1],
-                    },
+                    bounds: board,
                     left,
                     top,
                     right,
