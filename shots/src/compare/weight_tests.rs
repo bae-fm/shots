@@ -103,39 +103,35 @@ fn found_with_unshot(
 
 #[test]
 fn a_semibold_board_text_the_shot_draws_regular_warns() {
-    // ios.component.notice.danger-title-and-subtitle: 1,047 pt² against 647.
+    // "Synced" at 11 points, SF: semibold has 1.38 times the ink of regular.
     assert_eq!(
-        found(1047.0, 647.0, None),
+        found(1380.0, 1000.0, None),
         [
-            "“Could not reach the cloud.” draws lighter in the shot than at weight 600 on the board: the board's glyphs carry 1.62 times its ink"
+            "“Could not reach the cloud.” draws lighter in the shot than at weight 600 on the board: the board's glyphs carry 1.38 times its ink"
         ]
     );
 }
 
 #[test]
-fn a_subtitle_of_one_weight_in_two_fonts_does_not_warn() {
-    // The notice's subtitle: 1.27.
-    assert!(found(525.0, 413.0, None).is_empty());
+fn an_ios_text_at_the_board_s_weight_does_not_warn() {
+    // "Restore on launch" at 0.967 and "Add library" at 1.016, the farthest
+    // two readings of one weight.
+    assert_eq!(found(967.0, 1000.0, None), Vec::<String>::new());
+    assert_eq!(found(1016.0, 1000.0, None), Vec::<String>::new());
 }
 
 #[test]
-fn a_title_of_one_weight_in_two_fonts_does_not_warn() {
-    // "Low Tide Hours": 1.13.
-    assert!(found(920.0, 814.0, None).is_empty());
+fn an_ios_text_one_weight_lighter_than_the_board_warns() {
+    // SF's bold has 1.13 times the ink of semibold.
+    assert_eq!(found(1130.0, 1000.0, None).len(), 1);
 }
 
 #[test]
-fn a_heading_of_one_weight_in_two_fonts_does_not_warn() {
-    // "Musicians": 1.20.
-    assert!(found(450.0, 375.0, None).is_empty());
-}
-
-#[test]
-fn a_shot_heavier_than_the_board_warns() {
+fn an_ios_text_one_weight_heavier_than_the_board_warns() {
     assert_eq!(
-        found(500.0, 600.0, None),
+        found(885.0, 1000.0, None),
         [
-            "“Could not reach the cloud.” draws heavier in the shot than at weight 600 on the board: the board's glyphs carry 0.83 times its ink"
+            "“Could not reach the cloud.” draws heavier in the shot than at weight 600 on the board: the board's glyphs carry 0.88 times its ink"
         ]
     );
 }
@@ -246,7 +242,7 @@ fn a_text_something_draws_over_is_not_compared() {
 #[test]
 fn an_area_the_board_does_not_draw_counts_as_no_ink() {
     // The shot draws a bar of 300 pt² inside the text's box where the board
-    // draws nothing (a caret, a keyboard), which would make 1.13 read as 0.83.
+    // draws nothing (a caret, a keyboard), which would make 1.01 read as 0.76.
     let bar = Bounds {
         x: 150.0,
         y: 12.0,
@@ -262,7 +258,7 @@ fn an_area_the_board_does_not_draw_counts_as_no_ink() {
                 Bounds {
                     x: 20.0,
                     y: 15.0,
-                    width: 81.4,
+                    width: 91.4,
                     height: 10.0,
                 },
                 [240, 240, 240],
