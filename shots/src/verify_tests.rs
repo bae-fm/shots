@@ -1249,32 +1249,32 @@ fn gpui_capture_compares_an_inset_window_on_an_opaque_background() {
     assert!(pair.warnings.is_empty(), "{:?}", pair.warnings);
 }
 
-/// The sentences of the warnings of a 1000 by 420 pt pair at 2 pixels to the
-/// point, after the recorded pair of gpui.component.import-window: the board
-/// states stand-ins <board> pt wide and the shot <shot>, the app draws its
-/// divider at x 420, and the board draws it when <drawn>.
+/// The sentences of the warnings of a 448 by 48 pt pair at 2 pixels to the
+/// point: the board states stand-ins <board> pt wide from the left edge and
+/// the shot <shot>, the app draws its divider at x 420, and the board draws it
+/// when <drawn>.
 fn stand_in_warnings(board: &[f64], shot: &[f64], drawn: bool) -> Vec<String> {
     let list = |widths: &[f64]| {
         let mut list = ElementList::parse(crate::shots::tests::LIST).unwrap();
         list.size = drawing::element_list::Size {
-            width: 1000.0,
-            height: 420.0,
+            width: 448.0,
+            height: 48.0,
         };
         list.scale = 2.0;
         list.elements = Vec::new();
         list.window = None;
         list.slots = widths
             .iter()
-            .map(|&width| at(0.0, 0.0, width, 420.0))
+            .map(|&width| at(0.0, 0.0, width, 48.0))
             .collect();
         list
     };
     let picture = |divider: bool| {
-        let mut shapes = vec![(at(0.0, 0.0, 1000.0, 420.0), [0x22, 0x22, 0x30])];
+        let mut shapes = vec![(at(0.0, 0.0, 448.0, 48.0), [0x22, 0x22, 0x30])];
         if divider {
-            shapes.push((at(420.0, 0.0, 1.0, 420.0), [0x39, 0x39, 0x45]));
+            shapes.push((at(420.0, 0.0, 1.0, 48.0), [0x39, 0x39, 0x45]));
         }
-        painted(1000.0, 420.0, 2.0, &shapes)
+        painted(448.0, 48.0, 2.0, &shapes)
     };
     let shot = Shot {
         list: list(shot),
@@ -1312,6 +1312,6 @@ fn a_slot_the_board_lacks_is_compared() {
     let found = stand_in_warnings(&[], &[421.0], false);
     assert_eq!(
         found,
-        ["The pictures differ in the area 16 pt wide and 416 pt high at (416, 0)"]
+        ["The pictures differ in the area 16 pt wide and 48 pt high at (416, 0)"]
     );
 }
