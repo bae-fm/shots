@@ -163,6 +163,17 @@ fn a_token_with_an_ios_value_gets_ios_properties_and_a_style_an_ios_class() {
 }
 
 #[test]
+fn an_ios_style_of_weight_800_draws_at_the_weight_of_ios_heavy() {
+    let heavy = ios_tokens().replace(
+        r#""fontWeight": 400, "lineHeight": "1.45""#,
+        r#""fontWeight": 800, "lineHeight": "1.45""#,
+    );
+    let css = tokens_css(&heavy).unwrap();
+    assert!(css.contains("--type-body-weight: 800;"), "{css}");
+    assert!(css.contains("--type-body-ios-weight: 860;"), "{css}");
+}
+
+#[test]
 fn a_style_that_names_no_ios_text_style_fails_with_both_names() {
     let wrong = ios_tokens().replace(r#""ios": "headline""#, r#""ios": "headling""#);
     let why = "text style body names the iOS text style headling, which is none of Apple's: largeTitle, title, title2, title3, headline, body, callout, subheadline, footnote, caption, caption2";

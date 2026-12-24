@@ -19,8 +19,8 @@
 //!   metrics from a style. A style whose `ios` names one of Apple's iOS text
 //!   styles also gets `--type-<style>-ios-size` and `-ios-line-height`, from
 //!   that iOS style's metrics at the default (Large) Dynamic Type size
-//!   (`IOS_TEXT_STYLES`), and `--type-<style>-ios-weight`, the style's own
-//!   weight, since the apps draw iOS text at the style's weight;
+//!   (`IOS_TEXT_STYLES`), and `--type-<style>-ios-weight`, the weight iOS
+//!   draws the style's weight at (`ios_weight`);
 //! - one class per text style, in the font family its group names unless the
 //!   style names its own, which sets the style's metrics from those
 //!   properties, and for a style with iOS metrics a class `.<style>-ios`
@@ -166,6 +166,17 @@ struct Style {
     usage: Option<String>,
 }
 
+/// The weight iOS draws a text of <weight> at, on its system font's weight
+/// axis: <weight> itself, except for 800, which an app draws in the system's
+/// heavy weight, 860 on that axis.
+fn ios_weight(weight: &Scalar) -> String {
+    let weight = weight.to_string();
+    match weight.as_str() {
+        "800" => "860".to_string(),
+        _ => weight,
+    }
+}
+
 /// One of Apple's iOS text styles at the default (Large) Dynamic Type size:
 /// its name as UIKit and SwiftUI give it, and its size and line height in
 /// points.
@@ -226,8 +237,9 @@ impl Face {
 
 impl Style {
     /// The style's sets of metrics: the Mac's, then, when the style names
-    /// an iOS text style, that style's size and line height at the style's
-    /// own weight. Fails when `ios` names no iOS text style.
+    /// an iOS text style, that style's size and line height at the weight
+    /// iOS draws the style's weight at. Fails when `ios` names no iOS text
+    /// style.
     fn faces(&self) -> Result<Vec<Face>> {
         let mut faces = vec![Face::new(
             self.name.clone(),
@@ -247,7 +259,7 @@ impl Style {
             faces.push(Face::new(
                 format!("{}-ios", self.name),
                 format!("{}px", found.size),
-                self.font_weight.to_string(),
+                ios_weight(&self.font_weight),
                 Some(format!("{}px", found.line_height)),
             ));
         }
