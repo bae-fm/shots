@@ -19,7 +19,6 @@ use crate::compare::{
     DELTA_E_TOLERANCE, EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, SLOT_TOLERANCE,
 };
 use crate::findings_file::{Element, What};
-use drawing::element_list::Bounds;
 
 /// Whether <now>, a signed difference of the shot from the board, is no
 /// farther from the board than <had> and on its side of the board, within
@@ -247,36 +246,21 @@ impl What {
             }
             (
                 Self::Slot {
-                    x,
-                    y,
-                    width,
-                    height,
+                    bounds,
                     left,
                     top,
                     right,
                     bottom,
                 },
                 Self::Slot {
-                    x: now_x,
-                    y: now_y,
-                    width: now_width,
-                    height: now_height,
+                    bounds: now_bounds,
                     left: now_left,
                     top: now_top,
                     right: now_right,
                     bottom: now_bottom,
                 },
             ) => {
-                let board = |x: &f64, y: &f64, width: &f64, height: &f64| Bounds {
-                    x: *x,
-                    y: *y,
-                    width: *width,
-                    height: *height,
-                };
-                shared_area(
-                    &board(x, y, width, height),
-                    &board(now_x, now_y, now_width, now_height),
-                ) > 0.0
+                shared_area(bounds, now_bounds) > 0.0
                     && [
                         (now_left, left),
                         (now_top, top),

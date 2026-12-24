@@ -44,7 +44,7 @@ use crate::verify::{Checked, Outcome};
 use boards::app_build::Harnesses;
 use boards::component_key::ComponentKey;
 use boards::segment::is_segment;
-use drawing::element_list::{Role, Size};
+use drawing::element_list::{Bounds, Role, Size};
 use drawing::failing::WarningKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -342,10 +342,8 @@ pub(crate) enum What {
     /// The board's box of a stand-in, and how far right of or below it each
     /// edge of the shot's is, zero for an edge that agrees.
     Slot {
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
+        #[serde(flatten)]
+        bounds: Bounds,
         left: f64,
         top: f64,
         right: f64,
@@ -543,10 +541,12 @@ impl From<&Warning> for What {
                 right,
                 bottom,
             } => Self::Slot {
-                x: tenth(bounds.x),
-                y: tenth(bounds.y),
-                width: tenth(bounds.width),
-                height: tenth(bounds.height),
+                bounds: Bounds {
+                    x: tenth(bounds.x),
+                    y: tenth(bounds.y),
+                    width: tenth(bounds.width),
+                    height: tenth(bounds.height),
+                },
                 left: tenth(left),
                 top: tenth(top),
                 right: tenth(right),

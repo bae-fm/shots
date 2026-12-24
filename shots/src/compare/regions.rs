@@ -473,9 +473,7 @@ pub(super) struct ScrollView {
 
 /// The area that the boxes <a> and <b> share.
 pub(crate) fn shared_area(a: &Bounds, b: &Bounds) -> f64 {
-    let across = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
-    let down = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
-    across.max(0.0) * down.max(0.0)
+    a.inside(*b).map_or(0.0, |both| both.width * both.height)
 }
 
 /// The scroll views of a shot, whose boxes are <now>, each with the box of the
