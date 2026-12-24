@@ -18,6 +18,7 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
   function Icons() { return React.createElement('i', null, JSON.stringify(ICONS)); }
   function Listing(props) { return React.createElement('i', null, Object.keys(props).join()); }
   function Tinted() { return React.createElement('i', { style: { color: 'var(--' + 'TEXT-PRIMARY'.toLowerCase() + ')' } }, 'tinted'); }
+  function Smoothing() { return React.createElement('i', null, 'smoothing ' + getComputedStyle(document.body).webkitFontSmoothing); }
   function Reads() { return React.createElement('i', null, getComputedStyle(document.documentElement).getPropertyValue('--' + 'TEXT-PRIMARY'.toLowerCase())); }
   function made(drawn) { return function () { return drawn; }; }
   function parts() { return { Made: made('made'), Row: Row }; }
@@ -26,7 +27,7 @@ const SCRIPT: &str = r#"/* @ds-bundle: {"namespace":"Demo"} */
     Object.keys(from).forEach(function (name) { to[name] = from[name]; });
   }
   copy(MAC, parts());
-  window.Demo = Object.assign({}, { Row: Row, BigRow: BigRow, Pick: Pick, Icon: Icon, Icons: Icons, Listing: Listing, Tinted: Tinted, Reads: Reads, Label: Text, MacMade: MAC.Made });
+  window.Demo = Object.assign({}, { Row: Row, BigRow: BigRow, Pick: Pick, Icon: Icon, Icons: Icons, Listing: Listing, Tinted: Tinted, Reads: Reads, Smoothing: Smoothing, Label: Text, MacMade: MAC.Made });
 })();"#;
 
 const STYLES: &str = "body { margin: 0 }\n.row { padding: 8px; background: #123 }\n.text { color: #fff }\n.big { color: red }\n";
@@ -40,22 +41,42 @@ async fn draw(content: &str, beside: &str, script: &str) -> Result<(Vec<u8>, Str
 
 /// As `draw`, for a board whose whole page is <page>.
 async fn draw_page(page: &str, beside: &str, script: &str) -> Result<(Vec<u8>, String), String> {
+    draw_page_of("mac", page, beside, script).await
+}
+
+/// As `draw_page`, for the boards `<platform>.a.b` and `<platform>.a.c`.
+async fn draw_page_of(
+    platform: &str,
+    page: &str,
+    beside: &str,
+    script: &str,
+) -> Result<(Vec<u8>, String), String> {
     let beside = format!(
         r#"<x-dc><x-import component-from-global-scope="Demo.{beside}"></x-import></x-dc>"#
     );
-    let pages = [("mac.a.b", page), ("mac.a.c", beside.as_str())];
+    let boards = ["b", "c"].map(|state| format!("{platform}.a.{state}"));
+    let pages = [
+        (boards[0].as_str(), page),
+        (boards[1].as_str(), beside.as_str()),
+    ];
     let root = fixture::tree(&pages);
+    let size = r#"{"w":200,"h":100}"#;
     fixture::write(
         root.path(),
         "design/mocks/canvas.json",
-        r#"{"boards":{"mac.a.b.dc.html":{"w":200,"h":100},"mac.a.c.dc.html":{"w":200,"h":100}}}"#,
+        &format!(
+            r#"{{"boards":{{"{}.dc.html":{size},"{}.dc.html":{size}}}}}"#,
+            boards[0], boards[1]
+        ),
     );
     let design = DesignSystem {
         bundle_js: script.to_string(),
         bundle_css: STYLES.to_string(),
         ..fixture::design()
     };
-    let names = ["mac.a.b", "mac.a.c"].map(|name| Name::parse(name, &Apps::default()).unwrap());
+    let names = boards
+        .each_ref()
+        .map(|name| Name::parse(name, &Apps::default()).unwrap());
     let out = tempfile::tempdir().unwrap();
     let folders = fixture::folders();
     let drawer = Drawer {
@@ -80,14 +101,25 @@ async fn draw_page(page: &str, beside: &str, script: &str) -> Result<(Vec<u8>, S
             .await
     })
     .await?;
-    let list = std::fs::read_to_string(out.path().join("mac.a.b.json")).unwrap();
-    Ok((std::fs::read(out.path().join("mac.a.b.png")).unwrap(), list))
+    let list = std::fs::read_to_string(out.path().join(format!("{}.json", boards[0]))).unwrap();
+    let picture = std::fs::read(out.path().join(format!("{}.png", boards[0]))).unwrap();
+    Ok((picture, list))
 }
 
 const PICK_BIG_ROW: &str =
     r#"<x-import component-from-global-scope="Demo.Pick" kind="Big" size="Row"></x-import>"#;
 
 const ROW: &str = r#"<x-import component-from-global-scope="Demo.Row" value="a row"></x-import>"#;
+
+#[tokio::test]
+async fn an_iphone_board_draws_its_text_at_its_outlines_weight() {
+    let content =
+        r#"<x-dc><x-import component-from-global-scope="Demo.Smoothing"></x-import></x-dc>"#;
+    let (_, list) = draw_page_of("ios", content, "BigRow", SCRIPT)
+        .await
+        .unwrap();
+    assert!(list.contains("smoothing antialiased"), "{list}");
+}
 
 #[tokio::test]
 async fn a_board_draws_from_its_part_what_it_draws_from_the_whole_design_system() {

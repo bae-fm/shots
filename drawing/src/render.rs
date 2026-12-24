@@ -168,6 +168,11 @@ impl Drawer<'_> {
             let part = sources.reached(&texts);
             let drawn = chrome
                 .with_page(&format!("board {board}"), async |page| {
+                    if crate::backend::of(name.platform()).outline_weight_text {
+                        board::draw_text_at_outline_weight(page)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
                     let drawn = match name {
                         Name::Screen(_) => {
                             let markers = settings.markers(name.app());

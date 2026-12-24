@@ -234,13 +234,12 @@ impl Backend for Ios {
             // The boards' text is measured in the browser's font and the
             // app's in SF: they differ by up to half a point for a glyph.
             board_font_advance_points: Some(0.5),
-            // Both sides draw SF. A board whose letters are at their
-            // outlines' weight, as iOS draws them
-            // (`-webkit-font-smoothing: antialiased`), gives 0.97 to 1.02 at
-            // one weight, over 1,059 texts from 11 to 34 points. The closest
-            // two weights that boards use, bold and heavy, give 1.12 with the
-            // heavy on the board and 0.89 with it in the shot, and semibold
-            // and bold give 1.13 and 0.88.
+            // Both sides draw SF at its outlines' weight, iOS by itself and
+            // a board as the drawing has it (`outline_weight_text`). Over
+            // 1,059 texts from 11 to 34 points, one weight gives 0.97 to
+            // 1.02. The closest two weights that boards use, bold and heavy,
+            // give 1.12 with the heavy on the board and 0.89 with it in the
+            // shot, and semibold and bold give 1.13 and 0.88.
             one_weight_ink: Some(InkBand {
                 least: 0.94,
                 most: 1.07,

@@ -21,7 +21,9 @@ use chromiumoxide::cdp::browser_protocol::emulation::{
     SetEmulatedMediaParams, SetVirtualTimePolicyParams, VirtualTimePolicy,
 };
 use chromiumoxide::cdp::browser_protocol::network::EventResponseReceived;
-use chromiumoxide::cdp::browser_protocol::page::CaptureScreenshotFormat;
+use chromiumoxide::cdp::browser_protocol::page::{
+    AddScriptToEvaluateOnNewDocumentParams, CaptureScreenshotFormat,
+};
 use chromiumoxide::cdp::js_protocol::runtime::{
     ConsoleApiCalledType, EventConsoleApiCalled, EventExceptionThrown, RemoteObject,
 };
@@ -249,6 +251,26 @@ pub async fn screenshot(page: &DrawPage) -> Result<Vec<u8>, BoardError> {
     )
     .await
     .map_err(protocol)
+}
+
+/// The script that gives a document a sheet of no specificity that draws each
+/// glyph at its outline's own weight, so that a page that sets its text's
+/// smoothing keeps its own.
+const OUTLINE_WEIGHT_TEXT: &str = "(() => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(':where(:root) { -webkit-font-smoothing: antialiased; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+})()";
+
+/// Has each document <page> loads draw each glyph at its outline's own weight,
+/// where Chrome on a Mac thickens it.
+pub(crate) async fn draw_text_at_outline_weight(page: &DrawPage) -> Result<(), BoardError> {
+    page.run(AddScriptToEvaluateOnNewDocumentParams::new(
+        OUTLINE_WEIGHT_TEXT,
+    ))
+    .await
+    .map_err(protocol)?;
+    Ok(())
 }
 
 /// Sets <page> up for a page to load in a frame of `frame` points at the

@@ -47,6 +47,10 @@ pub struct Facts {
     /// Whether a title text's box spans the title bar, so that a board's text
     /// box is the line it sits on.
     pub(crate) spanning_title_box: bool,
+    /// Whether the platform draws each glyph at its outline's own weight,
+    /// where Chrome on a Mac thickens it, so that its boards are drawn that
+    /// way too.
+    pub(crate) outline_weight_text: bool,
 }
 
 /// The facts of <platform>.
@@ -69,6 +73,7 @@ pub fn of(platform: Platform) -> Facts {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             spanning_title_box: true,
+            outline_weight_text: false,
         },
         Platform::Ios => Facts {
             file_word: "ios",
@@ -85,6 +90,7 @@ pub fn of(platform: Platform) -> Facts {
             row_board: RowBoard::Contents,
             range_value_is_spoken: true,
             spanning_title_box: false,
+            outline_weight_text: true,
         },
         Platform::Android => Facts {
             file_word: "android",
@@ -95,6 +101,7 @@ pub fn of(platform: Platform) -> Facts {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             spanning_title_box: false,
+            outline_weight_text: false,
         },
         Platform::Gpui => Facts {
             file_word: "gpui",
@@ -112,6 +119,7 @@ pub fn of(platform: Platform) -> Facts {
             row_board: RowBoard::Cell,
             range_value_is_spoken: false,
             spanning_title_box: false,
+            outline_weight_text: false,
         },
     }
 }
