@@ -21,7 +21,10 @@ pub use board::{
     BOARD_SUFFIX, CANVAS, MOCKS, board_name, board_path, canvas_place, canvas_size,
     design_namespace, imports,
 };
-pub use source::{Git, Source, exists_in, export, git_stdout, git_text, in_scratch};
+pub use source::{
+    Git, Source, developer_folder, developer_folder_from, exists_in, export, git_stdout, git_text,
+    in_scratch,
+};
 pub use tokens::{TOKENS_CSS, TOKENS_JSON, tokens_css};
 
 use std::fmt;

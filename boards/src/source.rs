@@ -58,11 +58,7 @@ impl Git {
     pub fn find() -> Result<Git> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         resolve_git(&path, cfg!(target_os = "macos"), || {
-            developer_git(
-                std::env::var_os("DEVELOPER_DIR").as_deref(),
-                Path::new(SELECTED_DEVELOPER_FOLDER),
-                &DEFAULT_DEVELOPER_FOLDERS.map(Path::new),
-            )
+            developer_git(developer_folder()?)
         })
         .map(Git)
     }
@@ -116,35 +112,51 @@ fn is_executable_file(path: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
-/// The git that the shim would start: `usr/bin/git` of the developer folder.
-/// The folder is the one that <named>, the value of `DEVELOPER_DIR`, gives;
+/// The developer folder that macOS's tools take on this Mac, such as an
+/// Xcode app's `Contents/Developer` or the command line tools' folder, as
+/// `developer_folder_from` chooses it from `DEVELOPER_DIR`, the folder that
+/// `xcode-select` selected and the default folders. Starts no program.
+pub fn developer_folder() -> Result<Option<PathBuf>> {
+    developer_folder_from(
+        std::env::var_os("DEVELOPER_DIR").as_deref(),
+        Path::new(SELECTED_DEVELOPER_FOLDER),
+        &DEFAULT_DEVELOPER_FOLDERS.map(Path::new),
+    )
+}
+
+/// The developer folder that <named>, the value of `DEVELOPER_DIR`, gives;
 /// without it the one that the link <selected> points to; and without the link
-/// the first of <defaults> that exists. Fails when the folder has no git.
-fn developer_git(named: Option<&OsStr>, selected: &Path, defaults: &[&Path]) -> Result<PathBuf> {
-    let folder = match named.filter(|named| !named.is_empty()) {
-        Some(named) => {
-            // `DEVELOPER_DIR` may name an Xcode app, which has its developer
-            // folder inside.
-            let inside = Path::new(named).join("Contents/Developer");
-            match inside.is_dir() {
-                true => inside,
-                false => PathBuf::from(named),
-            }
-        }
-        None => match std::fs::read_link(selected) {
-            Ok(folder) => folder,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                match defaults.iter().find(|folder| folder.is_dir()) {
-                    Some(folder) => folder.to_path_buf(),
-                    None => {
-                        fail!("no developer folder: install Xcode or the command line tools")
-                    }
-                }
-            }
-            Err(error) => {
-                return Err(error).context(|| format!("reading the link {}", selected.display()));
-            }
-        },
+/// the first of <defaults> that exists, or None when none does. A named or
+/// linked folder is given whether or not it exists.
+pub fn developer_folder_from(
+    named: Option<&OsStr>,
+    selected: &Path,
+    defaults: &[&Path],
+) -> Result<Option<PathBuf>> {
+    if let Some(named) = named.filter(|named| !named.is_empty()) {
+        // `DEVELOPER_DIR` may name an Xcode app, which has its developer
+        // folder inside.
+        let inside = Path::new(named).join("Contents/Developer");
+        return Ok(Some(match inside.is_dir() {
+            true => inside,
+            false => PathBuf::from(named),
+        }));
+    }
+    match std::fs::read_link(selected) {
+        Ok(folder) => Ok(Some(folder)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(defaults
+            .iter()
+            .find(|folder| folder.is_dir())
+            .map(|folder| folder.to_path_buf())),
+        Err(error) => Err(error).context(|| format!("reading the link {}", selected.display())),
+    }
+}
+
+/// The git that the shim would start: `usr/bin/git` of the developer folder
+/// <folder>. Fails when there is no developer folder or it has no git.
+fn developer_git(folder: Option<PathBuf>) -> Result<PathBuf> {
+    let Some(folder) = folder else {
+        fail!("no developer folder: install Xcode or the command line tools");
     };
     let git = folder.join("usr/bin/git");
     if !is_executable_file(&git) {
