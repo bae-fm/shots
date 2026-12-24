@@ -113,6 +113,7 @@ fn sync_breaks(
             unshot: &board.unshot,
             animated: &[],
             pictures: &[],
+            slots: &[],
         },
         &Side {
             elements: &shot.elements,
@@ -121,6 +122,7 @@ fn sync_breaks(
             unshot: &shot.unshot,
             animated: &[],
             pictures: &[],
+            slots: &[],
         },
         board.window.as_ref(),
         &shot.materials,

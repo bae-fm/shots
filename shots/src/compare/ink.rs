@@ -122,7 +122,9 @@ fn is_animated(element: &Element) -> bool {
 /// the boxes of the side's animated elements ([`is_animated`]) and its text
 /// carets ([`carets`]), and the board's animated parts.
 pub(crate) fn hidden<'a>(side: &'a Side<'a>) -> impl Iterator<Item = Bounds> + 'a {
-    hidden_elements(side).chain(side.animated.iter().copied())
+    hidden_elements(side)
+        .chain(side.slots.iter().copied())
+        .chain(side.animated.iter().copied())
 }
 
 /// The areas the region grid omits by cell. The grid omits animated parts

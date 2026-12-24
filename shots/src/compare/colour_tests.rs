@@ -254,6 +254,7 @@ fn side<'a>(elements: &'a [drawing::element_list::Element], picture: &'a Picture
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     }
 }
 

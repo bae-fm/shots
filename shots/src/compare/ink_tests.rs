@@ -70,6 +70,7 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, unshot: &'a [Bounds])
         unshot,
         animated: &[],
         pictures: &[],
+        slots: &[],
     }
 }
 

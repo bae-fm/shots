@@ -5,12 +5,11 @@
 //! marked cells merge into rectangles.
 
 use super::Mask;
-use super::colour::{Lab, Rgb, delta_e, pixel};
+use super::colour::{Lab, Rgb, delta_e};
 use super::components::components;
 use super::geometry::Move;
 use super::ink::{Rect, hidden_elements};
 use super::{DELTA_E_TOLERANCE, INK_TOLERANCE, PictureSide, REGION_CELL, Side, past_tolerance};
-use crate::shots::Picture;
 use drawing::element_list::Bounds;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -218,10 +217,7 @@ fn pixels_at(
 /// The colours of the two pictures at the pixels `pixels_at` gives, when both
 /// pictures have them.
 fn colours_of(board: &Side, shot: &Side, [b, s]: [(i64, i64); 2]) -> Option<(Rgb, Rgb)> {
-    Some((
-        pixel(board.picture, b.0, b.1)?,
-        pixel(shot.picture, s.0, s.1)?,
-    ))
+    Some((board.pixel(b.0, b.1)?, shot.pixel(s.0, s.1)?))
 }
 
 /// Matching glass counts as equal, so the foreground of a menu
@@ -231,23 +227,23 @@ fn glass_at(menus: &[super::glass::Menu], pixels: [(i64, i64); 2]) -> bool {
 }
 
 /// How far each channel of `colour` lies outside the range of that channel
-/// over the pixels within <reach> pixels of (`x`, `y`) in `picture`, leaving
-/// out positions past its edge.
-fn outside_neighbourhood(picture: &Picture, at: (i64, i64), reach: i64, colour: Rgb) -> [u8; 3] {
-    let nearest = nearest_in_neighbourhood(picture, at, reach, colour);
+/// over the pixels within <reach> pixels of (`x`, `y`) in <side>'s picture,
+/// leaving out positions past its edge and in its stand-ins ([`Side::pixel`]).
+fn outside_neighbourhood(side: &Side, at: (i64, i64), reach: i64, colour: Rgb) -> [u8; 3] {
+    let nearest = nearest_in_neighbourhood(side, at, reach, colour);
     std::array::from_fn(|channel| colour[channel].abs_diff(nearest[channel]))
 }
 
 /// `colour` with each channel brought inside the range of that channel over
-/// the pixels within <reach> pixels of (`x`, `y`) in `picture`, leaving out
-/// positions past its edge: the nearest colour that the neighbourhood's
-/// channels hold.
-fn nearest_in_neighbourhood(picture: &Picture, (x, y): (i64, i64), reach: i64, colour: Rgb) -> Rgb {
+/// the pixels within <reach> pixels of (`x`, `y`) in <side>'s picture, leaving
+/// out positions past its edge and in its stand-ins: the nearest colour that
+/// the neighbourhood's channels hold.
+fn nearest_in_neighbourhood(side: &Side, (x, y): (i64, i64), reach: i64, colour: Rgb) -> Rgb {
     let mut low = [u8::MAX; 3];
     let mut high = [u8::MIN; 3];
     for ny in y - reach..=y + reach {
         for nx in x - reach..=x + reach {
-            if let Some(near) = pixel(picture, nx, ny) {
+            if let Some(near) = side.pixel(nx, ny) {
                 for channel in 0..3 {
                     low[channel] = low[channel].min(near[channel]);
                     high[channel] = high[channel].max(near[channel]);
@@ -276,7 +272,7 @@ fn unheld(board: &Side, shot: &Side, [at, there]: [(i64, i64); 2], (a, b): (Rgb,
         let reach = (INK_TOLERANCE * other.scale).round() as i64;
         delta_e(
             Lab::of(colour),
-            Lab::of(nearest_in_neighbourhood(other.picture, near, reach, colour)),
+            Lab::of(nearest_in_neighbourhood(other, near, reach, colour)),
         )
     };
     from(a, shot, there).max(from(b, board, at))
@@ -410,21 +406,22 @@ fn differs_by_line(board: &Side, placed: &Placed, cell: (usize, usize)) -> bool 
 
 /// How two pictures differ at a pixel of each, in each channel: the larger of
 /// how far one's value lies outside the other's range within one pixel of its
-/// pixel, either way round. None where a picture has no such pixel.
+/// pixel, either way round. None where a picture has no such pixel
+/// ([`Side::pixel`]).
 fn apart(
-    (first, at): (&Picture, (i64, i64)),
-    (second, there): (&Picture, (i64, i64)),
+    (first, at): (&Side, (i64, i64)),
+    (second, there): (&Side, (i64, i64)),
 ) -> Option<[u8; 3]> {
-    let a = pixel(first, at.0, at.1)?;
-    let b = pixel(second, there.0, there.1)?;
+    let a = first.pixel(at.0, at.1)?;
+    let b = second.pixel(there.0, there.1)?;
     Some(apart_within((first, at, 1), (second, there, 1), (a, b)))
 }
 
 /// `apart`, with each picture's neighbourhood reaching its own number of
 /// pixels from its pixel.
 fn apart_within(
-    (first, at, first_reach): (&Picture, (i64, i64), i64),
-    (second, there, second_reach): (&Picture, (i64, i64), i64),
+    (first, at, first_reach): (&Side, (i64, i64), i64),
+    (second, there, second_reach): (&Side, (i64, i64), i64),
     (a, b): (Rgb, Rgb),
 ) -> [u8; 3] {
     let first_outside = outside_neighbourhood(second, there, second_reach, a);
@@ -534,7 +531,7 @@ fn point_colour(side: &Side, (x, y): (f64, f64)) -> Option<Rgb> {
     let mut average = AverageColour::default();
     for y in rect.top..rect.bottom {
         for x in rect.left..rect.right {
-            if let Some(rgb) = pixel(side.picture, x, y) {
+            if let Some(rgb) = side.pixel(x, y) {
                 average.add(rgb);
             }
         }
@@ -642,8 +639,8 @@ impl<'a> Placed<'a> {
         }
         let [board_pixel, shot_pixel] = pixels;
         Some(apart_within(
-            (board.picture, board_pixel, one_point(board)),
-            (self.shot.picture, shot_pixel, one_point(self.shot)),
+            (board, board_pixel, one_point(board)),
+            (self.shot, shot_pixel, one_point(self.shot)),
             colours,
         ))
     }
@@ -656,7 +653,7 @@ impl<'a> Placed<'a> {
         there
             .into_iter()
             .flatten()
-            .filter_map(|there| apart((self.shot.picture, here), (other.shot.picture, there)))
+            .filter_map(|there| apart((self.shot, here), (other.shot, there)))
             .reduce(|a, b| std::array::from_fn(|channel| a[channel].min(b[channel])))
     }
 
@@ -838,8 +835,7 @@ pub(super) fn drawn_alike(now: &Side, base: &Side, at: Bounds) -> bool {
         (from * now.scale).floor() as i64..((from + length) * now.scale).ceil() as i64
     };
     alike(span(at.y, at.height).flat_map(|y| {
-        span(at.x, at.width)
-            .filter_map(move |x| apart((now.picture, (x, y)), (base.picture, (x, y))))
+        span(at.x, at.width).filter_map(move |x| apart((now, (x, y)), (base, (x, y))))
     }))
 }
 
@@ -919,7 +915,7 @@ fn moved_by(
         let difference = now.difference(board, point)?;
         let [_, here] = pixels_at(board, now.shot, now.placement, now.mask, point)?;
         let read = |at: (i64, i64)| {
-            let change = apart((now.shot.picture, here), (base.shot.picture, at))?;
+            let change = apart((now.shot, here), (base.shot, at))?;
             Some((at, change))
         };
         let there = (here.0 + across, here.1 + down);

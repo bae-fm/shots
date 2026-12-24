@@ -41,6 +41,7 @@ fn breaks_of(board: &Picture, shot: &Picture) -> Option<Breaks> {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let (board_side, shot_side) = (side(board), side(shot));
     let (board_ink, shot_ink) = inked(&board_side, &shot_side);

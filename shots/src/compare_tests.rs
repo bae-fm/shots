@@ -345,6 +345,7 @@ fn drawn_warnings(
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let shot = Side {
         elements: shot,
@@ -353,6 +354,7 @@ fn drawn_warnings(
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let found = compare_sides(platform, &board, &shot, &[], false);
     warnings(platform, &board, &shot, None, &[], &found)
@@ -784,6 +786,7 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let shot = Side {
         elements: &shot,
@@ -792,6 +795,7 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let without_slot = compare_sides(Platform::Android, &board, &shot, &[], false);
     assert_eq!(
@@ -898,6 +902,7 @@ fn a_drawing_that_moves_in_a_box_that_stays_is_changed_since_the_base() {
             unshot: &[],
             animated: &[],
             pictures: &[],
+            slots: &[],
         },
         pairs: pairs.clone(),
         clips: &[],
@@ -1280,6 +1285,7 @@ fn size_sentence(board: (f64, f64), shot: (f64, f64)) -> Option<String> {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     picture_size(&side(&board), &side(&shot)).map(|warning| warning.sentence())
 }
@@ -1349,6 +1355,7 @@ fn menu_warnings_with_materials(
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let shot = Side {
         elements: &[],
@@ -1357,6 +1364,7 @@ fn menu_warnings_with_materials(
         unshot,
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let found = compare_sides(platform, &board, &shot, &[], false);
     warnings(platform, &board, &shot, None, materials, &found)
@@ -1540,6 +1548,7 @@ fn menu_with_moved_rows_warnings(
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let board = side(&board_elements[..], &board_picture);
     let shot = side(&shot_elements[..], &shot_picture);
@@ -1844,6 +1853,7 @@ fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let shot = Side {
         elements: &[],
@@ -1852,6 +1862,7 @@ fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     };
     let compared = compare_sides(Platform::Mac, &board, &shot, &[], false);
     warnings(Platform::Mac, &board, &shot, None, &[], &compared)

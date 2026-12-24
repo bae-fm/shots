@@ -85,6 +85,7 @@ fn found_with_unshot(
             unshot: &[],
             animated: &[],
             pictures: &[],
+            slots: &[],
         },
         &Side {
             elements: &shot_list,
@@ -93,6 +94,7 @@ fn found_with_unshot(
             unshot,
             animated: &[],
             pictures: &[],
+            slots: &[],
         },
         &pairs,
     )

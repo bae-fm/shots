@@ -262,16 +262,6 @@ pub(crate) struct Drawn {
     pub(crate) picture: Picture,
 }
 
-/// The areas of the board <list> that the picture check leaves out: its unshot
-/// parts, and its slots, which are areas its picture draws a stand-in for.
-fn left_out_of(list: &ElementList) -> Vec<drawing::element_list::Bounds> {
-    list.unshot
-        .iter()
-        .copied()
-        .chain(Slots::new(&list.slots, list.size).covered())
-        .collect()
-}
-
 /// Compares the board <board> with the shot <shot> (whose picture is the file
 /// <shot_png>) as the scene <name>. The pair stands against no before run.
 pub(crate) fn compare_pair(
@@ -401,7 +391,9 @@ impl Analysis {
     }
 }
 
-fn shot_side(shot: &Shot) -> Side<'_> {
+/// The shot's side of a comparison, where <slots> are the areas its picture
+/// draws stand-ins in.
+fn shot_side<'a>(shot: &'a Shot, slots: &'a [drawing::element_list::Bounds]) -> Side<'a> {
     Side {
         elements: &shot.list.elements,
         picture: &shot.picture,
@@ -409,20 +401,22 @@ fn shot_side(shot: &Shot) -> Side<'_> {
         unshot: &shot.list.unshot,
         animated: &shot.list.animated,
         pictures: &shot.list.pictures,
+        slots,
     }
 }
 
 pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: &Shot) -> Analysis {
-    let board_unshot = left_out_of(list);
+    let slots = Slots::new(&list.slots, list.size).covered();
     let board = Side {
         elements: &list.elements,
         picture,
         scale: list.scale,
-        unshot: &board_unshot,
+        unshot: &list.unshot,
         animated: &list.animated,
         pictures: &list.pictures,
+        slots: &slots,
     };
-    let captured = shot_side(shot);
+    let captured = shot_side(shot, &slots);
     let result = compare::compare_sides(
         name.platform(),
         &board,
@@ -680,17 +674,23 @@ fn keeps_shot(report: &Path, scene: &str) -> Result<bool, String> {
 /// What the before run's shot <base> says of the warnings of <pair>, whose
 /// shot is <shot> and whose board's picture is <board_picture>.
 fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot) -> SinceBase {
-    let board_unshot = left_out_of(&pair.board.list);
+    let slots = Slots::new(&pair.board.list.slots, pair.board.list.size).covered();
     let board = Side {
         elements: &pair.board.list.elements,
         picture: board_picture,
         scale: pair.board.list.scale,
-        unshot: &board_unshot,
+        unshot: &pair.board.list.unshot,
         animated: &pair.board.list.animated,
         pictures: &pair.board.list.pictures,
+        slots: &slots,
     };
-    fn matched<'a>(shot: &'a Shot, board: &Side, pair: &Checked) -> compare::Matched<'a> {
-        let side = shot_side(shot);
+    fn matched<'a>(
+        shot: &'a Shot,
+        slots: &'a [drawing::element_list::Bounds],
+        board: &Side,
+        pair: &Checked,
+    ) -> compare::Matched<'a> {
+        let side = shot_side(shot, slots);
         compare::Matched {
             pairs: compare::compare_sides(
                 pair.name.platform(),
@@ -709,8 +709,8 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         pair.name.platform(),
         &board,
         pair.board.list.window.as_ref(),
-        &matched(shot, &board, pair),
-        &matched(base, &board, pair),
+        &matched(shot, &slots, &board, pair),
+        &matched(base, &slots, &board, pair),
         &pair.analysis.warnings,
     )
 }

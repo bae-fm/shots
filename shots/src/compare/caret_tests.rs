@@ -24,6 +24,7 @@ fn carets_of(elements: &[Element], picture: &Picture, scale: f64) -> Vec<Bounds>
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     })
 }
 

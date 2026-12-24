@@ -524,9 +524,27 @@ pub(crate) struct Side<'a> {
     pub(crate) animated: &'a [Bounds],
     /// The board's picture boxes.
     pub(crate) pictures: &'a [Bounds],
+    /// The areas of this side's picture that its stand-ins cover
+    /// ([`Slots::covered`]), in the side's own frame.
+    pub(crate) slots: &'a [Bounds],
 }
 
 impl Side<'_> {
+    /// The colour of the picture's pixel at (`x`, `y`), when the comparison of
+    /// pictures reads it: the picture has it, and no stand-in covers its
+    /// middle, so that it is neither compared nor another pixel's neighbour.
+    fn pixel(&self, x: i64, y: i64) -> Option<colour::Rgb> {
+        let middle = |at: i64| (at as f64 + 0.5) / self.scale;
+        if self
+            .slots
+            .iter()
+            .any(|slot| slot.contains(middle(x), middle(y)))
+        {
+            return None;
+        }
+        colour::pixel(self.picture, x, y)
+    }
+
     fn size(&self) -> Size {
         Size {
             width: f64::from(self.picture.width) / self.scale,

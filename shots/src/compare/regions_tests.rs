@@ -2,6 +2,7 @@ use super::*;
 use crate::compare::caret::tests::{PINK, field as caret_field};
 use crate::compare::ink::tests::{FILL, at, painted};
 use crate::compare::normalize::tests::element;
+use crate::shots::Picture;
 use drawing::element_list::{Element, Role};
 
 fn regions(board: &Side, shot: &Side, placement: &Measured, mask: Option<&Mask>) -> Vec<Region> {
@@ -56,6 +57,7 @@ fn side<'a>(elements: &'a [Element], picture: &'a Picture, scale: f64) -> Side<'
         unshot: &[],
         animated: &[],
         pictures: &[],
+        slots: &[],
     }
 }
 
@@ -1203,4 +1205,27 @@ fn a_divider_of_low_contrast_added_at_a_scroll_view_s_edge_is_new_when_nothing_m
         &ALL_CELLS,
         [&board, &base, &now]
     ));
+}
+
+#[test]
+fn a_divider_beside_a_slot_marks_a_region() {
+    // gpui.component.import-window: the list's stand-in ends at x 420 with a
+    // dashed border, and the board alone draws the divider past it.
+    const DASH: [u8; 3] = [0x49, 0x49, 0x55];
+    let picture = |divider: bool| {
+        let mut shapes = vec![(at(0.0, 0.0, 448.0, 48.0), PANEL)];
+        shapes.extend((0..6).map(|dash| (at(419.0, f64::from(dash) * 8.0, 1.0, 4.0), DASH)));
+        if divider {
+            shapes.push((at(420.0, 0.0, 1.0, 48.0), HAIRLINE));
+        }
+        painted(448.0, 48.0, 2.0, &shapes)
+    };
+    let slots = [at(0.0, 0.0, 420.0, 48.0)];
+    let pictures = [picture(true), picture(false)];
+    let [board, shot] = pictures.each_ref().map(|picture| Side {
+        slots: &slots,
+        ..side(&[], picture, 2.0)
+    });
+    let found = regions(&board, &shot, &IN_PLACE, None);
+    assert_eq!(found.len(), 1, "{found:?}");
 }

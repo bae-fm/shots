@@ -48,6 +48,7 @@ impl Drawing {
             unshot: &[],
             animated: &[],
             pictures: &[],
+            slots: &[],
         }
     }
 }
