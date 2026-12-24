@@ -70,7 +70,7 @@ pub(crate) fn tolerances() -> Vec<String> {
         "words read a hyphen (U+2010) and a non-breaking hyphen (U+2011) as a hyphen-minus"
             .to_string(),
         format!(
-            "a region is alike when ink up to one pixel apart differs by no more than {} levels in a pixel and {} levels on average",
+            "a region is alike when ink up to one pixel apart differs by no more than {} levels in a pixel and {} levels on average, and no line of a cell stands out",
             regions::EDGE_LEVELS,
             regions::RESIDUAL_LEVELS
         ),

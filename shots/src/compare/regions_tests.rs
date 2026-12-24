@@ -586,10 +586,20 @@ fn new_since_in(
     now: &[(u32, u32, u32)],
 ) -> bool {
     let [board, base, now] = [board, base, now].map(|squares| picture(64, 64, squares));
+    differs_since(scroll_views, cells, [&board, &base, &now])
+}
+
+/// Whether the shot <now> differs from the board in the cells where the shot
+/// <base> did not, each picture at 2 pixels to the point.
+fn differs_since(
+    scroll_views: &[ScrollView],
+    cells: &[(usize, usize)],
+    [board, base, now]: [&Picture; 3],
+) -> bool {
     let (board, base, now) = (
-        side(&[], &board, 2.0),
-        side(&[], &base, 2.0),
-        side(&[], &now, 2.0),
+        side(&[], board, 2.0),
+        side(&[], base, 2.0),
+        side(&[], now, 2.0),
     );
     let mask = Mask::default();
     let placed = |shot| Placed::new(shot, Placement::Measured(&IN_PLACE), &mask);
@@ -1091,4 +1101,106 @@ fn a_divider_drawn_one_point_lower_marks_no_region() {
 fn a_divider_drawn_three_points_lower_marks_a_region() {
     let found = divider_regions(45.0);
     assert!(!found.is_empty(), "{found:?}");
+}
+
+/// A panel's background and a hairline on it, 23 levels apart: ΔE 7.4, and a
+/// mean of 1.4 levels over a cell that a line 1 pt thick crosses.
+const PANEL: [u8; 3] = [0x22, 0x22, 0x30];
+const HAIRLINE: [u8; 3] = [0x39, 0x39, 0x45];
+
+/// A 64 by 64 pt picture of the panel with a hairline 1 pt thick across it at
+/// each y of <lines>.
+fn hairlines(lines: &[f64]) -> Picture {
+    let mut shapes = vec![(at(0.0, 0.0, 64.0, 64.0), PANEL)];
+    shapes.extend(lines.iter().map(|&y| (at(0.0, y, 64.0, 1.0), HAIRLINE)));
+    painted(64.0, 64.0, 2.0, &shapes)
+}
+
+/// The regions of a board that draws hairlines at <board> and a shot that
+/// draws them at <shot>.
+fn hairline_regions(board: &[f64], shot: &[f64]) -> Vec<Region> {
+    regions(
+        &side(&[], &hairlines(board), 2.0),
+        &side(&[], &hairlines(shot), 2.0),
+        &IN_PLACE,
+        None,
+    )
+}
+
+#[test]
+fn a_divider_of_low_contrast_the_shot_does_not_draw_marks_a_region() {
+    let found = hairline_regions(&[42.0], &[]);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_divider_of_low_contrast_the_board_does_not_draw_marks_a_region() {
+    let found = hairline_regions(&[], &[42.0]);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// Whether the shot <now>'s hairlines differ from the board's in the row of
+/// cells that they cross where the base's did not.
+fn new_hairline(board: &[f64], base: &[f64], now: &[f64]) -> bool {
+    let [board, base, now] = [board, base, now].map(hairlines);
+    let cells = [(0, 2), (1, 2), (2, 2), (3, 2)];
+    differs_since(&[], &cells, [&board, &base, &now])
+}
+
+#[test]
+fn a_divider_of_low_contrast_that_the_branch_removes_is_new() {
+    assert!(new_hairline(&[42.0], &[42.0], &[]));
+}
+
+#[test]
+fn a_divider_of_low_contrast_that_the_branch_adds_is_new() {
+    assert!(new_hairline(&[], &[], &[42.0]));
+}
+
+#[test]
+fn a_divider_of_low_contrast_that_both_shots_draw_is_not_new() {
+    assert!(!new_hairline(&[], &[42.0], &[42.0]));
+}
+
+#[test]
+fn a_divider_of_low_contrast_that_moved_three_points_is_not_new() {
+    assert!(!new_hairline(&[], &[42.0], &[45.0]));
+}
+
+/// A 32 by 32 pt picture of the panel with a white square at y <square> and
+/// each of <lines> as a hairline 1 pt thick.
+fn scrolled(square: f64, lines: &[f64]) -> Picture {
+    let mut shapes = vec![
+        (at(0.0, 0.0, 32.0, 32.0), PANEL),
+        (at(10.0, square, 3.0, 3.0), WHITE),
+    ];
+    shapes.extend(lines.iter().map(|&y| (at(0.0, y, 32.0, 1.0), HAIRLINE)));
+    painted(32.0, 32.0, 2.0, &shapes)
+}
+
+#[test]
+fn a_divider_of_low_contrast_that_a_scroll_brings_into_view_is_not_new() {
+    // The square moved 2.5 pt up in the scroll view, and the hairline came
+    // from below its edge at y 20.
+    let board = painted(32.0, 32.0, 2.0, &[(at(0.0, 0.0, 32.0, 32.0), PANEL)]);
+    let (base, now) = (scrolled(12.0, &[]), scrolled(9.5, &[18.0]));
+    assert!(!differs_since(
+        &CLIPPED_AT_20,
+        &ALL_CELLS,
+        [&board, &base, &now]
+    ));
+}
+
+#[test]
+fn a_divider_of_low_contrast_added_at_a_scroll_view_s_edge_is_new_when_nothing_moved() {
+    let (board, base, now) = (
+        scrolled(12.0, &[]),
+        scrolled(12.0, &[]),
+        scrolled(12.0, &[18.0]),
+    );
+    assert!(differs_since(
+        &CLIPPED_AT_20,
+        &ALL_CELLS,
+        [&board, &base, &now]
+    ));
 }

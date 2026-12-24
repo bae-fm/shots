@@ -282,6 +282,9 @@ fn unheld(board: &Side, shot: &Side, [at, there]: [(i64, i64); 2], (a, b): (Rgb,
     from(a, shot, there).max(from(b, board, at))
 }
 
+/// The points along one side of a cell.
+const CELL_STEPS: usize = REGION_CELL as usize;
+
 /// One row or column of a cell's points: the sum of their differences, how
 /// many the pictures draw, and how many of those differ past the tolerance.
 #[derive(Debug, Clone, Copy, Default)]
@@ -291,91 +294,118 @@ struct Line {
     differing: u32,
 }
 
-/// How much the two pictures differ over the cell at (`x`, `y`) of the
-/// board's frame, sampled every point; the shot draws each point where
-/// `placement` puts it. It is the larger of the mean difference over the cell
-/// and how far the mean difference along any one row or column of its points
-/// that the pictures draw at least half of, and that differs past the
-/// tolerance at three of each four of those points, passes the mean over the
-/// cell's other points: a line 1 pt thick, such as a divider or a border in another
-/// colour, covers a sixteenth of the cell, and its difference would vanish in
-/// the cell's mean. A row or column reads each point's difference from what
-/// the other picture draws within the drawn-edge tolerance of it
-/// ([`unheld`]), so an edge that two renderers set that close makes no line, and a row of a picture
-/// that they scale differs at scattered points and about as much as the rows
-/// around it, so it stands out from none. In a window, the frame's outermost
-/// row and column of points make no line: the system draws the window's rim
+/// The rows and columns of a cell's points, with each point's difference, for
+/// finding a line in the cell.
+#[derive(Default)]
+struct CellLines {
+    rows: [Line; CELL_STEPS],
+    columns: [Line; CELL_STEPS],
+    total: f64,
+    count: u32,
+}
+
+impl CellLines {
+    /// How far the mean difference along any one row or column of the cell's
+    /// points that the pictures draw at least half of, and that differs past
+    /// the tolerance at three of each four of those points, passes the mean
+    /// over the cell's other points.
+    fn excess(&self) -> f64 {
+        self.rows
+            .iter()
+            .chain(&self.columns)
+            .filter(|line| {
+                line.points as usize * 2 >= CELL_STEPS && line.differing * 4 >= line.points * 3
+            })
+            .map(|line| {
+                let rest = self.count - line.points;
+                let rest_mean = if rest == 0 {
+                    0.0
+                } else {
+                    (self.total - line.sum) / f64::from(rest)
+                };
+                line.sum / f64::from(line.points) - rest_mean
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Whether the cell has a line that counts: one that stands out from the
+    /// rest of the cell past the tolerance.
+    fn counts(&self) -> bool {
+        self.excess() > DELTA_E_TOLERANCE
+    }
+}
+
+/// The lines of the cell (column and row of the grid), sampled every point:
+/// <difference> gives the difference at a point of the board's frame, none
+/// where the point is not compared. In a window, the frame's outermost row
+/// and column of points make no line: the system draws the window's rim
 /// there.
-fn cell_delta(board: &Side, placed: &Placed, x: f64, y: f64) -> Option<f64> {
-    let Placed {
-        shot,
-        placement,
-        mask,
-        ..
-    } = *placed;
-    let steps = REGION_CELL as usize;
+fn cell_lines(
+    board: &Side,
+    mask: &Mask,
+    (column, row): (usize, usize),
+    mut difference: impl FnMut((f64, f64)) -> Option<f64>,
+) -> CellLines {
+    let (x, y) = (column as f64 * REGION_CELL, row as f64 * REGION_CELL);
     let (last_column, last_row) = (
         f64::from(board.picture.width) / board.scale - 1.0,
         f64::from(board.picture.height) / board.scale - 1.0,
     );
     let rim = |at: f64, last: f64| mask.window.is_some() && (at < 1.0 || at >= last);
-    let (mut total, mut count) = (0.0, 0_u32);
-    let (mut held_total, mut rows, mut columns) = (
-        0.0,
-        vec![Line::default(); steps],
-        vec![Line::default(); steps],
-    );
-    for (dy, row) in rows.iter_mut().enumerate() {
-        for (dx, column) in columns.iter_mut().enumerate() {
+    let mut lines = CellLines::default();
+    for dy in 0..CELL_STEPS {
+        for dx in 0..CELL_STEPS {
             let point = (x + dx as f64 + 0.5, y + dy as f64 + 0.5);
-            let Some(pixels) = pixels_at(board, shot, placement, mask, point) else {
+            let Some(value) = difference(point) else {
                 continue;
             };
-            let Some(colours) = colours_of(board, shot, pixels) else {
-                continue;
-            };
-            let averaged = placed.picture_colours(board, point);
-            let delta = if glass_at(&mask.glass, pixels) {
-                0.0
-            } else {
-                let (a, b) = averaged.unwrap_or(colours);
-                delta_e(Lab::of(a), Lab::of(b))
-            };
-            let unheld = if delta == 0.0 || averaged.is_some() {
-                0.0
-            } else {
-                unheld(board, shot, pixels, colours)
-            };
-            total += delta;
-            held_total += unheld;
-            count += 1;
+            lines.total += value;
+            lines.count += 1;
             let (at_x, at_y) = (x + dx as f64, y + dy as f64);
-            let lines = [
-                (!rim(at_y, last_row)).then_some(&mut *row),
-                (!rim(at_x, last_column)).then_some(&mut *column),
+            let along = [
+                (!rim(at_y, last_row)).then_some(&mut lines.rows[dy]),
+                (!rim(at_x, last_column)).then_some(&mut lines.columns[dx]),
             ];
-            for line in lines.into_iter().flatten() {
-                line.sum += unheld;
+            for line in along.into_iter().flatten() {
+                line.sum += value;
                 line.points += 1;
-                line.differing += u32::from(unheld > DELTA_E_TOLERANCE);
+                line.differing += u32::from(value > DELTA_E_TOLERANCE);
             }
         }
     }
-    let line_excess = rows
-        .iter()
-        .chain(&columns)
-        .filter(|line| line.points as usize * 2 >= steps && line.differing * 4 >= line.points * 3)
-        .map(|line| {
-            let rest = count - line.points;
-            let rest_mean = if rest == 0 {
-                0.0
-            } else {
-                (held_total - line.sum) / f64::from(rest)
-            };
-            line.sum / f64::from(line.points) - rest_mean
-        })
-        .fold(0.0, f64::max);
-    (count > 0).then(|| (total / f64::from(count)).max(line_excess))
+    lines
+}
+
+/// How much the two pictures differ over the cell (column and row of the
+/// grid), sampled every point; the shot draws each point where `placed` puts
+/// it. It is the larger of the mean difference over the cell and how far a
+/// line stands out in it ([`CellLines::excess`]): a line 1 pt thick, such as
+/// a divider or a border in another colour, covers a sixteenth of the cell,
+/// and its difference would vanish in the cell's mean. A row or column reads
+/// each point's difference from what the other picture draws within the
+/// drawn-edge tolerance of it ([`unheld`]), so an edge that two renderers set
+/// that close makes no line, and a row of a picture that they scale differs
+/// at scattered points and about as much as the rows around it, so it stands
+/// out from none.
+fn cell_delta(board: &Side, placed: &Placed, cell: (usize, usize)) -> Option<f64> {
+    let (mut total, mut count) = (0.0, 0_u32);
+    let lines = cell_lines(board, placed.mask, cell, |point| {
+        let (delta, unheld) = placed.point_difference(board, point)?;
+        total += delta;
+        count += 1;
+        Some(unheld)
+    });
+    (count > 0).then(|| (total / f64::from(count)).max(lines.excess()))
+}
+
+/// Whether the pictures of the cell differ by a line that counts.
+fn differs_by_line(board: &Side, placed: &Placed, cell: (usize, usize)) -> bool {
+    cell_lines(board, placed.mask, cell, |point| {
+        placed
+            .point_difference(board, point)
+            .map(|(_, unheld)| unheld)
+    })
+    .counts()
 }
 
 /// How two pictures differ at a pixel of each, in each channel: the larger of
@@ -418,6 +448,23 @@ pub(super) struct Placed<'a> {
     pub(super) mask: &'a Mask,
     // The averages of each 4 pt block within each marked picture.
     pictures: RefCell<HashMap<PictureBlock, (Rgb, Rgb)>>,
+}
+
+/// A pixel of one shot, and the pixels of another that say what changed there:
+/// where the other draws the same point of the board's frame, where content
+/// that moved with its element is, and at the same place of its picture, where
+/// content that did not move is.
+struct Counterparts {
+    here: (i64, i64),
+    there: [Option<(i64, i64)>; 2],
+}
+
+/// The cells of a region, and those of them where the shot adds or removes a
+/// line (`adds_line`).
+#[derive(Clone, Copy)]
+struct Marked<'a> {
+    cells: &'a [(usize, usize)],
+    lines: &'a [(usize, usize)],
 }
 
 /// A scroll view of both shots: the box each shows its content in.
@@ -555,6 +602,28 @@ impl<'a> Placed<'a> {
         Some(colours)
     }
 
+    /// The colour difference of the two pictures at the point of the board's
+    /// frame, and how much of it the other picture does not draw within the
+    /// drawn-edge tolerance ([`unheld`]). None where the comparison reads no
+    /// pixel.
+    fn point_difference(&self, board: &Side, point: (f64, f64)) -> Option<(f64, f64)> {
+        let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
+        let colours = colours_of(board, self.shot, pixels)?;
+        let averaged = self.picture_colours(board, point);
+        let delta = if glass_at(&self.mask.glass, pixels) {
+            0.0
+        } else {
+            let (a, b) = averaged.unwrap_or(colours);
+            delta_e(Lab::of(a), Lab::of(b))
+        };
+        let unheld = if delta == 0.0 || averaged.is_some() {
+            0.0
+        } else {
+            unheld(board, self.shot, pixels, colours)
+        };
+        Some((delta, unheld))
+    }
+
     /// How the pictures differ at the point of the board's frame, in each
     /// channel: the larger of how far the board's value lies outside the
     /// shot's range within one point of the pixel it maps to, and how far the
@@ -581,19 +650,30 @@ impl<'a> Placed<'a> {
 
     /// How this shot differs from <other> at the point of the board's frame,
     /// as `difference` measures two pictures. Each channel takes the smaller
-    /// of two readings of <other>: where <other> draws the point of the
-    /// board's frame, where content that moved with its element is, and at
-    /// the same place of the picture, where content that did not move is.
+    /// of the readings of <other> (`counterparts`).
     fn change(&self, other: &Placed, board: &Side, point: (f64, f64)) -> Option<[u8; 3]> {
-        let [_, here] = pixels_at(board, self.shot, self.placement, self.mask, point)?;
-        let read = |placement| {
-            let [_, there] = pixels_at(board, other.shot, placement, other.mask, point)?;
-            apart((self.shot.picture, here), (other.shot.picture, there))
-        };
-        [read(other.placement), read(self.placement)]
+        let Counterparts { here, there } = self.counterparts(other, board, point)?;
+        there
             .into_iter()
             .flatten()
+            .filter_map(|there| apart((self.shot.picture, here), (other.shot.picture, there)))
             .reduce(|a, b| std::array::from_fn(|channel| a[channel].min(b[channel])))
+    }
+
+    /// The pixels that say how this shot differs from <other> at the point of
+    /// the board's frame.
+    fn counterparts(
+        &self,
+        other: &Placed,
+        board: &Side,
+        point: (f64, f64),
+    ) -> Option<Counterparts> {
+        let [_, here] = pixels_at(board, self.shot, self.placement, self.mask, point)?;
+        let there = [other.placement, self.placement].map(|placement| {
+            let [_, there] = pixels_at(board, other.shot, placement, other.mask, point)?;
+            Some(there)
+        });
+        Some(Counterparts { here, there })
     }
 }
 
@@ -642,11 +722,13 @@ fn alike(mut differences: impl Iterator<Item = [u8; 3]>) -> bool {
         && levels / f64::from(count) <= RESIDUAL_LEVELS
 }
 
-/// Whether the pictures of the cells differ only by a residual
-/// ([`alike`], `Placed::difference`). Compares every pixel of the board's
-/// picture in the cells.
+/// Whether the pictures of the cells differ only by a residual: every pixel
+/// of the board's picture in them is [`alike`] (`Placed::difference`), and no
+/// cell has a line that counts (`differs_by_line`), which covers too little of
+/// its cell to show in the mean.
 fn residual(board: &Side, shot: &Placed, cells: &[(usize, usize)]) -> bool {
     alike(points(board, cells).filter_map(|point| shot.difference(board, point)))
+        && !cells.iter().any(|&cell| differs_by_line(board, shot, cell))
 }
 
 /// Whether the shot <now> differs from the board in the cells where the shot
@@ -661,7 +743,9 @@ fn residual(board: &Side, shot: &Placed, cells: &[(usize, usize)]) -> bool {
 /// when their content only moved (`only_moved`). A pixel at a place of the
 /// window where the base's shot has the system's material, whose boxes are
 /// <base_materials>, was never compared there, so what <now> shows is seen for
-/// the first time and adds nothing.
+/// the first time and adds nothing. A cell also differs more when what the
+/// pixels add draws a line that counts (`adds_line`): a line the branch adds
+/// or removes is new, though its levels are too few to show otherwise.
 pub(super) fn differs_more(
     board: &Side,
     now: &Placed,
@@ -670,8 +754,81 @@ pub(super) fn differs_more(
     base_materials: &[Bounds],
     cells: &[(usize, usize)],
 ) -> bool {
-    differs_more_in_place(board, now, base, base_materials, cells)
-        && !only_moved(board, now, base, scroll_views, cells)
+    let lines: Vec<(usize, usize)> = cells
+        .iter()
+        .copied()
+        .filter(|&cell| {
+            adds_line(board, now, base, base_materials, cell, |point, here| {
+                now.counterparts(base, board, point)
+                    .into_iter()
+                    .flat_map(|counterparts| counterparts.there)
+                    .flatten()
+                    .filter_map(|there| between(now, base, here, there))
+                    .reduce(f64::min)
+                    // The base's shot draws nothing there.
+                    .unwrap_or(f64::MAX)
+            })
+        })
+        .collect();
+    (!lines.is_empty() || differs_more_in_place(board, now, base, base_materials, cells))
+        && !only_moved(
+            board,
+            now,
+            base,
+            scroll_views,
+            base_materials,
+            Marked {
+                cells,
+                lines: &lines,
+            },
+        )
+}
+
+/// Whether the place <at> of the board's frame is one where the base's shot has
+/// the system's material, whose boxes are <base_materials>.
+fn was_material(now: &Placed, base_materials: &[Bounds], at: (f64, f64)) -> bool {
+    let (x, y) = now.placement.shot_point(at);
+    base_materials.iter().any(|area| area.contains(x, y))
+}
+
+/// The difference of the pixel <here> of the shot <now> and the pixel <there>
+/// of the shot <base> that neither draws within the drawn-edge tolerance
+/// ([`unheld`]). None where a picture has no such pixel.
+fn between(now: &Placed, base: &Placed, here: (i64, i64), there: (i64, i64)) -> Option<f64> {
+    let colours = colours_of(now.shot, base.shot, [here, there])?;
+    Some(unheld(now.shot, base.shot, [here, there], colours))
+}
+
+/// Whether the cell has a line that counts among what the points of the shot
+/// <now> add to what the shot <base> drew. A point adds how much farther from
+/// the board <now> is there than <base> was, and no more than the two shots
+/// differ there, which <differ> gives from the point of the board's frame and
+/// the pixel of <now> there. Nothing is added where the base's shot had the
+/// system's material.
+fn adds_line(
+    board: &Side,
+    now: &Placed,
+    base: &Placed,
+    base_materials: &[Bounds],
+    cell: (usize, usize),
+    differ: impl Fn((f64, f64), (i64, i64)) -> f64,
+) -> bool {
+    cell_lines(board, now.mask, cell, |point| {
+        let (_, unheld) = now.point_difference(board, point)?;
+        if unheld == 0.0 || was_material(now, base_materials, point) {
+            return Some(0.0);
+        }
+        let had = base
+            .point_difference(board, point)
+            .map_or(0.0, |(_, unheld)| unheld);
+        let farther = (unheld - had).max(0.0);
+        if farther == 0.0 {
+            return Some(0.0);
+        }
+        let [_, here] = pixels_at(board, now.shot, now.placement, now.mask, point)?;
+        Some(farther.min(differ(point, here)))
+    })
+    .counts()
 }
 
 /// Whether the shots <now> and <base> draw the area <at> of the window alike
@@ -696,18 +853,32 @@ pub(super) fn drawn_alike(now: &Side, base: &Side, at: Bounds) -> bool {
 /// whose place at the shift is past that scroll view's box in the base's shot,
 /// where the base could draw none of the content.
 /// That holds only when some pixel of the cells shows the content moved by the
-/// shift.
+/// shift. The shift must also account for each line the shot adds or removes
+/// in the cells (`adds_line`): the shot draws there what the base
+/// drew at the same place or at the shift, and what the base drew there the
+/// shot draws at the same place or at the shift.
 fn only_moved(
     board: &Side,
     now: &Placed,
     base: &Placed,
     scroll_views: &[ScrollView],
-    cells: &[(usize, usize)],
+    base_materials: &[Bounds],
+    marked: Marked,
 ) -> bool {
     let reach = (SHIFT_POINTS * now.shot.scale) as i64;
     (1..=reach)
         .flat_map(|by| [(0, by), (0, -by), (by, 0), (-by, 0)])
-        .any(|shift| moved_by(board, now, base, scroll_views, cells, shift))
+        .any(|shift| {
+            moved_by(
+                board,
+                now,
+                base,
+                scroll_views,
+                base_materials,
+                marked,
+                shift,
+            )
+        })
 }
 
 /// `only_moved` for the one <shift>, in pixels from a place of <now> to the
@@ -717,7 +888,8 @@ fn moved_by(
     now: &Placed,
     base: &Placed,
     scroll_views: &[ScrollView],
-    cells: &[(usize, usize)],
+    base_materials: &[Bounds],
+    Marked { cells, lines }: Marked,
     (across, down): (i64, i64),
 ) -> bool {
     let scale = now.shot.scale;
@@ -729,6 +901,20 @@ fn moved_by(
     let holds = |clip: &Bounds, (x, y): (i64, i64)| {
         clip.contains((x as f64 + 0.5) / scale, (y as f64 + 0.5) / scale)
     };
+    // Whether a scroll view of the shot <now> shows at <here> what was past
+    // the box of the base's at <there>.
+    let brought_into_view = |here, there| {
+        scroll_views
+            .iter()
+            .any(|view| holds(&view.now, here) && !holds(&view.base, there))
+    };
+    // Whether what the base's scroll view shows at <here> is past the box of
+    // the shot's at <there>.
+    let taken_out_of_view = |here, there| {
+        scroll_views
+            .iter()
+            .any(|view| holds(&view.base, here) && !holds(&view.now, there))
+    };
     let content = points(board, cells).filter_map(|point| {
         let difference = now.difference(board, point)?;
         let [_, here] = pixels_at(board, now.shot, now.placement, now.mask, point)?;
@@ -739,11 +925,7 @@ fn moved_by(
         let there = (here.0 + across, here.1 + down);
         let stayed = read(here);
         let did_not_stay = stayed.is_none_or(|(_, change)| past(change));
-        if did_not_stay
-            && scroll_views
-                .iter()
-                .any(|view| holds(&view.now, here) && !holds(&view.base, there))
-        {
+        if did_not_stay && brought_into_view(here, there) {
             revealed = true;
             return None;
         }
@@ -774,7 +956,32 @@ fn moved_by(
         count += 1;
         Some(change)
     });
-    alike(content) && (moved || !revealed) && (differs - had) / f64::from(count) <= RESIDUAL_LEVELS
+    alike(content)
+        && (moved || !revealed)
+        && (differs - had) / f64::from(count) <= RESIDUAL_LEVELS
+        && !lines.iter().any(|&cell| {
+            adds_line(board, now, base, base_materials, cell, |_, here| {
+                let from = (here.0 + across, here.1 + down);
+                let to = (here.0 - across, here.1 - down);
+                let stayed = between(now, base, here, here);
+                let least =
+                    |shifted: Option<f64>| [stayed, shifted].into_iter().flatten().reduce(f64::min);
+                // What the shot draws here, the base drew here or at <from>.
+                let drawn = if moved && brought_into_view(here, from) {
+                    0.0
+                } else {
+                    least(between(now, base, here, from)).unwrap_or(f64::MAX)
+                };
+                // What the base drew here, the shot draws here or at <to>. A
+                // base with no pixel here drew nothing to keep.
+                let kept = if moved && taken_out_of_view(here, to) {
+                    0.0
+                } else {
+                    least(between(now, base, to, here)).unwrap_or(0.0)
+                };
+                drawn.max(kept)
+            })
+        })
 }
 
 /// `differs_more` for content judged where it is.
@@ -785,10 +992,6 @@ fn differs_more_in_place(
     base_materials: &[Bounds],
     cells: &[(usize, usize)],
 ) -> bool {
-    let was_material = |point: (f64, f64)| {
-        let (x, y) = now.placement.shot_point(point);
-        base_materials.iter().any(|at| at.contains(x, y))
-    };
     let (mut added, mut count) = (0.0, 0_u32);
     for point in points(board, cells) {
         let Some(difference) = now.difference(board, point) else {
@@ -796,7 +999,7 @@ fn differs_more_in_place(
         };
         count += 1;
         // Most pixels match the board, and add nothing.
-        if difference == [0; 3] || was_material(point) {
+        if difference == [0; 3] || was_material(now, base_materials, point) {
             continue;
         }
         let had = base.difference(board, point).unwrap_or([0; 3]);
@@ -856,7 +1059,7 @@ pub(super) fn regions(
             if left_out.iter().any(|b| meets(*b, x, y)) {
                 continue;
             }
-            *cell = cell_delta(board, &placed, x, y).filter(|d| *d > DELTA_E_TOLERANCE);
+            *cell = cell_delta(board, &placed, (column, row)).filter(|d| *d > DELTA_E_TOLERANCE);
         }
     }
 
