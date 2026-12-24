@@ -471,21 +471,23 @@ pub(super) struct ScrollView {
     pub(super) base: Bounds,
 }
 
+/// The area that the boxes <a> and <b> share.
+pub(crate) fn shared_area(a: &Bounds, b: &Bounds) -> f64 {
+    let across = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
+    let down = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
+    across.max(0.0) * down.max(0.0)
+}
+
 /// The scroll views of a shot, whose boxes are <now>, each with the box of the
 /// before shot's, among <base>, that shares the most of it. One that shares
 /// none of any is not the before shot's.
 pub(super) fn scroll_views(now: &[Bounds], base: &[Bounds]) -> Vec<ScrollView> {
-    let shared = |a: &Bounds, b: &Bounds| {
-        let across = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
-        let down = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
-        across.max(0.0) * down.max(0.0)
-    };
     now.iter()
         .filter_map(|now| {
             let base = base
                 .iter()
-                .filter(|base| shared(now, base) > 0.0)
-                .max_by(|a, b| shared(now, a).total_cmp(&shared(now, b)))?;
+                .filter(|base| shared_area(now, base) > 0.0)
+                .max_by(|a, b| shared_area(now, a).total_cmp(&shared_area(now, b)))?;
             Some(ScrollView {
                 now: *now,
                 base: *base,

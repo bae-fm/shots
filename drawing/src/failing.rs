@@ -28,6 +28,7 @@ pub enum WarningKind {
     TextColourUnavailable,
     Size,
     Region,
+    Slot,
     WindowCorners,
     WindowButtons,
 }

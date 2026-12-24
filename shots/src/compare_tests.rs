@@ -356,7 +356,7 @@ fn drawn_warnings(
         pictures: &[],
         slots: &[],
     };
-    let found = compare_sides(platform, &board, &shot, &[], false);
+    let found = compare_sides(platform, &board, &shot, false);
     warnings(platform, &board, &shot, None, &[], &found)
         .differences
         .iter()
@@ -797,7 +797,7 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
         pictures: &[],
         slots: &[],
     };
-    let without_slot = compare_sides(Platform::Android, &board, &shot, &[], false);
+    let without_slot = compare_sides(Platform::Android, &board, &shot, false);
     assert_eq!(
         without_slot
             .findings
@@ -809,7 +809,12 @@ fn a_shot_element_that_runs_past_a_preview_slot_is_left_out() {
             "Shot has the text “Track”, which the board does not",
         ],
     );
-    let found = compare_sides(Platform::Android, &board, &shot, &[slot], false);
+    let covered = Slots::new(&[slot], board.size()).covered();
+    let [board, shot] = [board, shot].map(|side| Side {
+        slots: &covered,
+        ..side
+    });
+    let found = compare_sides(Platform::Android, &board, &shot, false);
     assert!(found.findings.is_empty(), "{:?}", found.findings);
 }
 
@@ -1366,7 +1371,7 @@ fn menu_warnings_with_materials(
         pictures: &[],
         slots: &[],
     };
-    let found = compare_sides(platform, &board, &shot, &[], false);
+    let found = compare_sides(platform, &board, &shot, false);
     warnings(platform, &board, &shot, None, materials, &found)
 }
 
@@ -1552,7 +1557,7 @@ fn menu_with_moved_rows_warnings(
     };
     let board = side(&board_elements[..], &board_picture);
     let shot = side(&shot_elements[..], &shot_picture);
-    let found = compare_sides(Platform::Ios, &board, &shot, &[], false);
+    let found = compare_sides(Platform::Ios, &board, &shot, false);
     assert_eq!(found.pairs.len(), 2);
     warnings(Platform::Ios, &board, &shot, None, &[], &found).differences
 }
@@ -1864,7 +1869,7 @@ fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {
         pictures: &[],
         slots: &[],
     };
-    let compared = compare_sides(Platform::Mac, &board, &shot, &[], false);
+    let compared = compare_sides(Platform::Mac, &board, &shot, false);
     warnings(Platform::Mac, &board, &shot, None, &[], &compared)
         .differences
         .into_iter()

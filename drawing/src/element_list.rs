@@ -45,10 +45,10 @@ pub struct ElementList {
     /// The board's boxes of pictures compared in blocks (`shots-picture`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Bounds>,
-    /// The boxes of the board's preview slots (`shots-slot`), the
-    /// dashed stand-ins a container's preview holds for its content. The
-    /// comparison leaves out what each side draws inside them. Only boards
-    /// write it.
+    /// The boxes of the preview slots (`shots-slot`), the dashed stand-ins a
+    /// container's preview holds for its content: a board's, and in a shot
+    /// those the app drew. The comparison leaves out what each side draws
+    /// inside its own and warns when a pair of them differs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Bounds>,
     /// The window the board's page draws, with the shape of its corners: its

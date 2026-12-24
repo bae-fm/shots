@@ -552,6 +552,26 @@ fn a_measured_warning_holds_while_it_is_no_farther_from_the_board_than_the_befor
     assert!(!held(colour(60.0)));
 }
 
+/// A `slot` warning of the stand-in at (<x>, 0), whose right edge is <right>
+/// pt off the board's.
+fn stand_in(x: f64, right: f64) -> serde_json::Value {
+    serde_json::json!({"kind": "slot", "x": x, "y": 0.0, "width": 100.0, "height": 40.0,
+        "left": 0.0, "top": 0.0, "right": right, "bottom": 0.0})
+}
+
+#[test]
+fn a_slot_warning_that_the_base_has_too_is_not_new() {
+    let before = warned(serde_json::json!([stand_in(0.0, -2.0)]));
+    let held = |warning| {
+        before.against("s", &[], &[what(warning)], None) == Against::Held { old_board: false }
+    };
+    assert!(held(stand_in(0.0, -2.0)));
+    assert!(held(stand_in(0.0, -1.0)), "closer to the board");
+    assert!(!held(stand_in(0.0, -4.0)), "farther");
+    assert!(!held(stand_in(0.0, 2.0)), "to the other side");
+    assert!(!held(stand_in(200.0, -2.0)), "another stand-in");
+}
+
 #[test]
 fn a_foreground_colour_holds_for_the_same_side_and_a_colour_within_the_tolerance() {
     let before = warned(serde_json::json!([foreground("shot", "#808080")]));

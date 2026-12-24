@@ -13,6 +13,8 @@ mod families;
 pub(crate) mod geometry;
 mod glass;
 mod ink;
+#[cfg(test)]
+pub(crate) use ink::tests::{at, painted};
 mod labels;
 mod lines;
 pub(crate) mod normalize;
@@ -42,6 +44,11 @@ pub(crate) const INK_TOLERANCE: f64 = 1.5;
 pub(crate) const FONT_SIZE_TOLERANCE: f64 = 0.5;
 /// A CIEDE2000 difference past this warns.
 pub(crate) const DELTA_E_TOLERANCE: f64 = 3.0;
+/// An edge of a stand-in may differ by this many points before it warns. In
+/// CI's runs of bae, drawn stand-ins' edges agree or are 0.33 to 0.67 pt
+/// apart, where two renderers round them, and the other differences start at
+/// 1 pt.
+pub(crate) const SLOT_TOLERANCE: f64 = 0.75;
 /// The side of a cell of the region grid, in points.
 pub(crate) const REGION_CELL: f64 = 16.0;
 
@@ -61,6 +68,7 @@ pub(crate) fn tolerances() -> Vec<String> {
         format!("box edges {EDGE_TOLERANCE} pt"),
         format!("drawn edges {INK_TOLERANCE} pt"),
         format!("font size {FONT_SIZE_TOLERANCE} pt"),
+        format!("stand-in edges {SLOT_TOLERANCE} pt"),
         format!("colour ΔE {DELTA_E_TOLERANCE}"),
         format!(
             "foreground at least ΔE {} from the background",
@@ -161,11 +169,11 @@ pub(crate) struct Comparison {
     text_indices: [Vec<usize>; 2],
 }
 
-/// The board's preview slots: the boxes of its stand-ins (`shots-slot`),
-/// where the app draws its real content, and the board's frame. The real view
-/// can run past the frame (a pane that scrolls) and the shot lists what runs
-/// past, so a slot that reaches the frame's right or bottom edge goes on past
-/// it. This is the one place that decides what a slot covers.
+/// One side's preview slots, the boxes of its stand-ins (`shots-slot`), where
+/// the app draws its real content, and that side's frame. The real view can
+/// run past the frame (a pane that scrolls) and the shot lists what runs past,
+/// so a slot that reaches the frame's right or bottom edge goes on past it.
+/// This is the one place that decides what a slot covers.
 #[derive(Clone, Copy)]
 pub(crate) struct Slots<'a> {
     boxes: &'a [Bounds],
@@ -187,8 +195,13 @@ impl<'a> Slots<'a> {
         Self { boxes, frame }
     }
 
-    /// The areas the slots cover in the board's frame.
+    /// The areas the slots cover in their frame.
     pub(crate) fn covered(&self) -> Vec<Bounds> {
+        self.boxes.iter().map(|&b| self.cover(b)).collect()
+    }
+
+    /// The area the slot <b> covers in the frame.
+    fn cover(&self, b: Bounds) -> Bounds {
         let past = |start: f64, len: f64, edge: f64| {
             if start + len >= edge - EDGE_TOLERANCE {
                 f64::from(f32::MAX)
@@ -196,36 +209,131 @@ impl<'a> Slots<'a> {
                 len
             }
         };
-        self.boxes
+        Bounds {
+            width: past(b.x, b.width, self.frame.width),
+            height: past(b.y, b.height, self.frame.height),
+            ..b
+        }
+    }
+
+    /// The left, top, right and bottom edges of the slot <b>, cut to the
+    /// frame.
+    fn edges(&self, b: Bounds) -> [f64; 4] {
+        [
+            b.x.max(0.0),
+            b.y.max(0.0),
+            (b.x + b.width).min(self.frame.width),
+            (b.y + b.height).min(self.frame.height),
+        ]
+    }
+
+    /// These slots, the board's, paired with the <shot>'s one to one: of the
+    /// two not yet paired that share the most area first.
+    pub(crate) fn paired_with(self, shot: Slots<'a>) -> SlotPairs<'a> {
+        let mut shared: Vec<(f64, usize, usize)> = self
+            .boxes
             .iter()
-            .map(|b| Bounds {
-                width: past(b.x, b.width, self.frame.width),
-                height: past(b.y, b.height, self.frame.height),
-                ..*b
+            .enumerate()
+            .flat_map(|(at, board)| {
+                shot.boxes
+                    .iter()
+                    .enumerate()
+                    .map(move |(of, shot)| (regions::shared_area(board, shot), at, of))
             })
-            .collect()
+            .filter(|&(area, ..)| area > 0.0)
+            .collect();
+        shared.sort_by(|(a, ..), (b, ..)| b.total_cmp(a));
+        let mut paired: Vec<Option<Bounds>> = vec![None; self.boxes.len()];
+        let mut taken = vec![false; shot.boxes.len()];
+        for (_, at, of) in shared {
+            if paired[at].is_none() && !taken[of] {
+                paired[at] = Some(shot.boxes[of]);
+                taken[of] = true;
+            }
+        }
+        SlotPairs {
+            board: self,
+            shot,
+            paired,
+        }
     }
 }
 
-/// Compare both lists in their own picture, using the board's slots on both sides.
+/// A board's slots and a shot's, paired.
+pub(crate) struct SlotPairs<'a> {
+    board: Slots<'a>,
+    shot: Slots<'a>,
+    /// For each of the board's slots, the shot's that it pairs with.
+    paired: Vec<Option<Bounds>>,
+}
+
+impl SlotPairs<'_> {
+    /// The areas the comparison leaves out of the shot's side, in its frame:
+    /// for each of the board's slots, the box of the shot's that pairs with
+    /// it, and the board's own box where the shot states none, as a shot that
+    /// draws real content there does. A slot of the shot that pairs with none
+    /// is compared.
+    pub(crate) fn shot_covered(&self) -> Vec<Bounds> {
+        self.board
+            .boxes
+            .iter()
+            .zip(&self.paired)
+            .map(|(&board, shot)| match shot {
+                Some(shot) => self.shot.cover(*shot),
+                None => self.board.cover(board),
+            })
+            .collect()
+    }
+
+    /// A warning for each pair with an edge that differs by more than
+    /// [`SLOT_TOLERANCE`].
+    pub(crate) fn warnings(&self) -> impl Iterator<Item = Warning> {
+        self.board
+            .boxes
+            .iter()
+            .zip(&self.paired)
+            .filter_map(|(&board, shot)| {
+                let shot = self.shot.edges((*shot)?);
+                let board = self.board.edges(board);
+                let [left, top, right, bottom] = std::array::from_fn(|edge| {
+                    let by = shot[edge] - board[edge];
+                    if by.abs() > SLOT_TOLERANCE { by } else { 0.0 }
+                });
+                ([left, top, right, bottom] != [0.0; 4]).then_some(Warning::Slot {
+                    bounds: Bounds {
+                        x: board[0],
+                        y: board[1],
+                        width: board[2] - board[0],
+                        height: board[3] - board[1],
+                    },
+                    left,
+                    top,
+                    right,
+                    bottom,
+                })
+            })
+    }
+}
+
+/// Compare both lists in their own picture, leaving out of each what its
+/// side's slots cover.
 pub(crate) fn compare_sides(
     platform: Platform,
     board: &Side,
     shot: &Side,
-    slots: &[Bounds],
     board_states_selection: bool,
 ) -> Comparison {
     compare_in_frames(
         platform,
         board.elements,
         shot.elements,
-        Slots::new(slots, board.size()),
-        shot.size(),
+        [board.slots, shot.slots],
+        [board.size(), shot.size()],
         board_states_selection,
     )
 }
 
-/// Tests with a common frame for both lists.
+/// Tests with a common frame and common slots for both lists.
 #[cfg(test)]
 pub(crate) fn compare(
     platform: Platform,
@@ -234,21 +342,22 @@ pub(crate) fn compare(
     slots: Slots,
     board_states_selection: bool,
 ) -> Comparison {
+    let covered = slots.covered();
     compare_in_frames(
         platform,
         boards,
         shot,
-        slots,
-        slots.frame,
+        [&covered, &covered],
+        [slots.frame, slots.frame],
         board_states_selection,
     )
 }
 
-/// Compares the board's list with the shot's, leaving out what either draws
-/// inside a preview slot of the board. An element is inside a slot when the
-/// middle of its box lies in the slot's; that drops the slot's own element
-/// too. Each side's frame is its picture, so the shot's slots are where the
-/// board's are. This is the one place slots filter the element comparison.
+/// Compares the board's list with the shot's, leaving out what each draws
+/// inside its side's preview slots, <covered> (the board's and the shot's).
+/// An element is inside a slot when the middle of its box lies in the slot's;
+/// that drops the slot's own element too. Each side's frame, of <frames>, is
+/// its picture. This is the one place slots filter the element comparison.
 /// The shot's `platform` says how its tree reads several texts as one
 /// ([`fold_merged`]). A field's text selection is compared where the board
 /// states it (`board_states_selection`, `ElementList::states_selection`) and
@@ -257,8 +366,8 @@ fn compare_in_frames(
     platform: Platform,
     boards: &[Element],
     shot: &[Element],
-    slots: Slots,
-    shot_size: Size,
+    [board_covered, shot_covered]: [&[Bounds]; 2],
+    [board_size, shot_size]: [Size; 2],
     board_states_selection: bool,
 ) -> Comparison {
     let allowances = backend::of(platform).allowances();
@@ -274,21 +383,20 @@ fn compare_in_frames(
             && entry.words == "Cancel"
             && cover::dialog_layer(boards, entry.index).is_some())
     };
-    let covered = slots.covered();
-    let outside = |list: &[Element], mut entries: Vec<Entry>| {
+    let outside = |list: &[Element], mut entries: Vec<Entry>, covered: &[Bounds]| {
         entries.retain(|entry| {
             let at = entry.bounds(list);
             !covered.iter().any(|s| at.middle_within(*s))
         });
         entries
     };
-    let board = entries_in(boards, slots.frame);
+    let board = entries_in(boards, board_size);
     let shot_entries = entries_in(shot, shot_size);
     let text_indices = [
         normalize::text_indices(&board),
         normalize::text_indices(&shot_entries),
     ];
-    let mut board = outside(boards, board);
+    let mut board = outside(boards, board, board_covered);
     board.retain(without_cancel);
     compare_kept(
         platform,
@@ -296,7 +404,7 @@ fn compare_in_frames(
         reads_selection,
         boards,
         shot,
-        [board, outside(shot, shot_entries)],
+        [board, outside(shot, shot_entries, shot_covered)],
         text_indices,
     )
 }
@@ -670,6 +778,16 @@ pub(crate) enum Warning {
     },
     /// A region of the board's frame where the pictures differ.
     Region(regions::Region),
+    /// The app draws a stand-in elsewhere than the board does: the board's
+    /// box, and how far right of or below it each edge of the shot's is, zero
+    /// for an edge within [`SLOT_TOLERANCE`].
+    Slot {
+        bounds: Bounds,
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    },
     WindowCorners,
     /// The window buttons, in the same places on both sides, fill with
     /// other colours.
@@ -1115,9 +1233,11 @@ impl Warning {
             | Self::Colour { entry, .. }
             | Self::ForegroundColour { entry, .. }
             | Self::TextColourUnavailable { entry, .. } => Some(entry),
-            Self::Size { .. } | Self::Region(_) | Self::WindowCorners | Self::WindowButtons(_) => {
-                None
-            }
+            Self::Size { .. }
+            | Self::Region(_)
+            | Self::Slot { .. }
+            | Self::WindowCorners
+            | Self::WindowButtons(_) => None,
         }
     }
 
@@ -1177,11 +1297,7 @@ impl Warning {
                 let widths = |widths: &[f64]| {
                     let points: Vec<String> =
                         widths.iter().map(|w| format!("{}", w.round())).collect();
-                    match points.split_last() {
-                        Some((last, [])) => last.clone(),
-                        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-                        None => String::new(),
-                    }
+                    joined(&points)
                 };
                 let words = label
                     .as_ref()
@@ -1283,6 +1399,33 @@ impl Warning {
                 bounds.y,
                 move_words(*dx, *dy)
             ),
+            Self::Slot {
+                bounds,
+                left,
+                top,
+                right,
+                bottom,
+            } => {
+                let edges: Vec<String> = [
+                    ("left", *left, ["left of", "right of"]),
+                    ("top", *top, ["above", "below"]),
+                    ("right", *right, ["left of", "right of"]),
+                    ("bottom", *bottom, ["above", "below"]),
+                ]
+                .into_iter()
+                .filter(|&(_, by, _)| by != 0.0)
+                .map(|(edge, by, [before, past])| {
+                    let way = if by < 0.0 { before } else { past };
+                    format!("its {edge} edge {} {way} the board's", pt(by))
+                })
+                .collect();
+                format!(
+                    "The shot's stand-in at ({}, {}) has {}",
+                    bounds.x,
+                    bounds.y,
+                    joined(&edges)
+                )
+            }
             Self::WindowCorners => {
                 "The board and shot show different window corner shapes".to_string()
             }
@@ -1298,9 +1441,14 @@ impl Warning {
 /// "#FF5F57, #FEBC2E and #28C840": <colours> as hex, in a list.
 fn listed(colours: &[Rgb]) -> String {
     let hexes: Vec<String> = colours.iter().map(|c| hex(*c)).collect();
-    match hexes.split_last() {
+    joined(&hexes)
+}
+
+/// "a, b and c": <items> in a list.
+fn joined(items: &[String]) -> String {
+    match items.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => hexes.concat(),
+        _ => items.concat(),
     }
 }
 

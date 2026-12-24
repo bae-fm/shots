@@ -406,7 +406,9 @@ fn shot_side<'a>(shot: &'a Shot, slots: &'a [drawing::element_list::Bounds]) -> 
 }
 
 pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: &Shot) -> Analysis {
-    let slots = Slots::new(&list.slots, list.size).covered();
+    let slots = Slots::new(&list.slots, list.size);
+    let paired = slots.paired_with(Slots::new(&shot.list.slots, shot.list.size));
+    let [board_slots, shot_slots] = [slots.covered(), paired.shot_covered()];
     let board = Side {
         elements: &list.elements,
         picture,
@@ -414,20 +416,14 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         unshot: &list.unshot,
         animated: &list.animated,
         pictures: &list.pictures,
-        slots: &slots,
+        slots: &board_slots,
     };
-    let captured = shot_side(shot, &slots);
-    let result = compare::compare_sides(
-        name.platform(),
-        &board,
-        &captured,
-        &list.slots,
-        list.states_selection,
-    );
+    let captured = shot_side(shot, &shot_slots);
+    let result = compare::compare_sides(name.platform(), &board, &captured, list.states_selection);
     // A component that draws a whole window, such as an alert, has the
     // window's corners as a screen does; the shot's own corners say whether
     // its picture is a window or cut from inside one (corners.rs).
-    let warnings = compare::warnings(
+    let mut warnings = compare::warnings(
         name.platform(),
         &board,
         &captured,
@@ -435,6 +431,7 @@ pub(crate) fn analyze(name: &Name, list: &ElementList, picture: &Picture, shot: 
         &shot.list.materials,
         &result,
     );
+    warnings.differences.extend(paired.warnings());
     for note in &warnings.unread_glass {
         drawing::log::note(format_args!("{name} — {}", note.sentence()));
     }
@@ -674,7 +671,15 @@ fn keeps_shot(report: &Path, scene: &str) -> Result<bool, String> {
 /// What the before run's shot <base> says of the warnings of <pair>, whose
 /// shot is <shot> and whose board's picture is <board_picture>.
 fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot) -> SinceBase {
-    let slots = Slots::new(&pair.board.list.slots, pair.board.list.size).covered();
+    let slots = Slots::new(&pair.board.list.slots, pair.board.list.size);
+    let board_slots = slots.covered();
+    // Each shot's stand-ins are where its own app drew them.
+    let shot_slots = |shot: &Shot| {
+        slots
+            .paired_with(Slots::new(&shot.list.slots, shot.list.size))
+            .shot_covered()
+    };
+    let [now_slots, base_slots] = [shot_slots(shot), shot_slots(base)];
     let board = Side {
         elements: &pair.board.list.elements,
         picture: board_picture,
@@ -682,7 +687,7 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         unshot: &pair.board.list.unshot,
         animated: &pair.board.list.animated,
         pictures: &pair.board.list.pictures,
-        slots: &slots,
+        slots: &board_slots,
     };
     fn matched<'a>(
         shot: &'a Shot,
@@ -696,7 +701,6 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
                 pair.name.platform(),
                 board,
                 &side,
-                &pair.board.list.slots,
                 pair.board.list.states_selection,
             )
             .pairs,
@@ -709,8 +713,8 @@ fn since_base(base: &Shot, board_picture: &Picture, pair: &Checked, shot: &Shot)
         pair.name.platform(),
         &board,
         pair.board.list.window.as_ref(),
-        &matched(shot, &slots, &board, pair),
-        &matched(base, &slots, &board, pair),
+        &matched(shot, &now_slots, &board, pair),
+        &matched(base, &base_slots, &board, pair),
         &pair.analysis.warnings,
     )
 }

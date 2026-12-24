@@ -339,6 +339,18 @@ pub(crate) enum What {
         #[serde(flatten)]
         moved: Option<Shift>,
     },
+    /// The board's box of a stand-in, and how far right of or below it each
+    /// edge of the shot's is, zero for an edge that agrees.
+    Slot {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    },
     WindowCorners,
     /// The fills of the window buttons from left to right.
     WindowButtons {
@@ -373,6 +385,7 @@ impl What {
             Self::InkWeight { .. } => Some(WarningKind::InkWeight),
             Self::Size { .. } => Some(WarningKind::Size),
             Self::Region { .. } => Some(WarningKind::Region),
+            Self::Slot { .. } => Some(WarningKind::Slot),
             Self::WindowCorners => Some(WarningKind::WindowCorners),
             Self::WindowButtons { .. } => Some(WarningKind::WindowButtons),
         }
@@ -522,6 +535,22 @@ impl From<&Warning> for What {
                     dx: tenth(dx),
                     dy: tenth(dy),
                 }),
+            },
+            &Warning::Slot {
+                bounds,
+                left,
+                top,
+                right,
+                bottom,
+            } => Self::Slot {
+                x: tenth(bounds.x),
+                y: tenth(bounds.y),
+                width: tenth(bounds.width),
+                height: tenth(bounds.height),
+                left: tenth(left),
+                top: tenth(top),
+                right: tenth(right),
+                bottom: tenth(bottom),
             },
             Warning::WindowCorners => Self::WindowCorners,
             Warning::WindowButtons(fills) => Self::WindowButtons {

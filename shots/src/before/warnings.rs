@@ -5,15 +5,21 @@
 //! the board, within the comparison's own tolerance for that measure: a
 //! length is between the board's and the covering warning's, and a colour
 //! differs no more. A foreground colour is the covering one's colour. A region
-//! lies inside the covering region and differs no more.
+//! lies inside the covering region and differs no more. A `slot` warning is
+//! about the stand-in whose board box shares area with the covering one's, and
+//! each of its edges is measured as a length is.
 //!
 //! Each before warning covers one warning of the pair, so a second element
 //! with the same words shows as new. A region is an area of the picture and
 //! no element, so one before region covers every region inside it.
 
 use crate::compare::colour::{Lab, delta_e};
-use crate::compare::{DELTA_E_TOLERANCE, EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE};
+use crate::compare::regions::shared_area;
+use crate::compare::{
+    DELTA_E_TOLERANCE, EDGE_TOLERANCE, FONT_SIZE_TOLERANCE, INK_TOLERANCE, SLOT_TOLERANCE,
+};
 use crate::findings_file::{Element, What};
+use drawing::element_list::Bounds;
 
 /// Whether <now>, a signed difference of the shot from the board, is no
 /// farther from the board than <had> and on its side of the board, within
@@ -238,6 +244,47 @@ impl What {
                         .all(|((board, shot), (now_board, now_shot))| {
                             no_farther(now_shot - now_board, shot - board, INK_TOLERANCE)
                         })
+            }
+            (
+                Self::Slot {
+                    x,
+                    y,
+                    width,
+                    height,
+                    left,
+                    top,
+                    right,
+                    bottom,
+                },
+                Self::Slot {
+                    x: now_x,
+                    y: now_y,
+                    width: now_width,
+                    height: now_height,
+                    left: now_left,
+                    top: now_top,
+                    right: now_right,
+                    bottom: now_bottom,
+                },
+            ) => {
+                let board = |x: &f64, y: &f64, width: &f64, height: &f64| Bounds {
+                    x: *x,
+                    y: *y,
+                    width: *width,
+                    height: *height,
+                };
+                shared_area(
+                    &board(x, y, width, height),
+                    &board(now_x, now_y, now_width, now_height),
+                ) > 0.0
+                    && [
+                        (now_left, left),
+                        (now_top, top),
+                        (now_right, right),
+                        (now_bottom, bottom),
+                    ]
+                    .into_iter()
+                    .all(|(now, had)| no_farther(*now, *had, SLOT_TOLERANCE))
             }
             (Self::WindowCorners, Self::WindowCorners) => true,
             (
