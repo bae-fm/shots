@@ -29,16 +29,30 @@ final class ShotKeyboard {
         awaitsAutoFill: @escaping @MainActor () throws -> Bool
     ) {
         self.awaitsAutoFill = awaitsAutoFill
-        let watch = { (name: Notification.Name, up: Bool) in
-            center.addObserver(forName: name, object: nil, queue: .main) {
-                [weak self] _ in
-                MainActor.assumeIsolated { self?.isUp = up }
-            }
-        }
         observers = [
-            watch(UIResponder.keyboardDidShowNotification, true),
-            watch(UIResponder.keyboardWillHideNotification, false),
+            watch(
+                UIResponder.keyboardDidShowNotification,
+                from: center,
+                up: true
+            ),
+            watch(
+                UIResponder.keyboardWillHideNotification,
+                from: center,
+                up: false
+            ),
         ]
+    }
+
+    /// An observer that sets `isUp` to `up` each time `center` posts `name`.
+    private func watch(
+        _ name: Notification.Name,
+        from center: NotificationCenter,
+        up: Bool
+    ) -> any NSObjectProtocol {
+        center.addObserver(forName: name, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.isUp = up }
+        }
     }
 
     /// Returns once the keyboard is down.
