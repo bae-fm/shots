@@ -576,6 +576,106 @@ fn a_marked_picture_accepts_smoothing_and_reports_a_replacement_and_edge_change(
     assert!(!compare(&cropped).is_empty());
 }
 
+/// The board and the shot of mac.component.library-row.on-a-page-work, from the
+/// window's corner to 48 by 60 pt: a cover that Chrome and the app scaled with
+/// different filters.
+fn scaled_cover() -> [Picture; 2] {
+    [
+        include_bytes!("../../tests/fixtures/scaled-cover-board.png").as_slice(),
+        include_bytes!("../../tests/fixtures/scaled-cover-shot.png").as_slice(),
+    ]
+    .map(|png| Picture::decode(png).unwrap())
+}
+
+/// The box of the cover that `scaled_cover` draws.
+const COVER: Bounds = Bounds {
+    x: 4.0,
+    y: 10.0,
+    width: 40.0,
+    height: 40.0,
+};
+
+/// The regions of a shot <shot> of the board's cover, marked as a picture.
+fn cover_regions(shot: &Picture) -> Vec<Region> {
+    let [board_picture, _] = scaled_cover();
+    let board = Side {
+        pictures: &[COVER],
+        ..side(&[], &board_picture, 2.0)
+    };
+    regions(&board, &side(&[], shot, 2.0), &IN_PLACE, None)
+}
+
+/// <picture>, two pixels to the point, with its cover drawn in <to>, each
+/// pixel there the cover's nearest, and the page's colour around it.
+fn cover_drawn_in(picture: &Picture, to: Bounds) -> Picture {
+    let pixel = |x: f64, y: f64| {
+        let at = ((y * 2.0) as usize * picture.width as usize + (x * 2.0) as usize) * 4;
+        <[u8; 4]>::try_from(&picture.pixels[at..at + 4]).unwrap()
+    };
+    let page = pixel(0.0, 0.0);
+    let pixels = (0..picture.height)
+        .flat_map(|row| (0..picture.width).map(move |column| (column, row)))
+        .flat_map(|(column, row)| {
+            let (x, y) = (
+                (f64::from(column) + 0.5) / 2.0,
+                (f64::from(row) + 0.5) / 2.0,
+            );
+            if to.contains(x, y) {
+                pixel(
+                    COVER.x + (x - to.x) * COVER.width / to.width,
+                    COVER.y + (y - to.y) * COVER.height / to.height,
+                )
+            } else {
+                page
+            }
+        })
+        .collect();
+    Picture {
+        width: picture.width,
+        height: picture.height,
+        pixels,
+    }
+}
+
+#[test]
+fn a_marked_picture_scaled_with_another_filter_marks_no_region_at_its_edge() {
+    let [_, shot] = scaled_cover();
+    let found = cover_regions(&shot);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_marked_picture_two_points_to_the_right_marks_its_region() {
+    let [_, shot] = scaled_cover();
+    let moved = cover_drawn_in(&shot, COVER.moved((2.0, 0.0)));
+    assert!(!cover_regions(&moved).is_empty());
+}
+
+#[test]
+fn a_marked_picture_two_points_smaller_marks_its_region() {
+    let [_, shot] = scaled_cover();
+    let smaller = Bounds {
+        width: COVER.width - 2.0,
+        height: COVER.height - 2.0,
+        ..COVER
+    };
+    assert!(!cover_regions(&cover_drawn_in(&shot, smaller)).is_empty());
+}
+
+#[test]
+fn a_line_that_the_shot_alone_draws_along_a_marked_picture_s_edge_marks_its_region() {
+    let [_, mut shot] = scaled_cover();
+    let columns = shot.width as usize;
+    // The cover's right point.
+    for row in 20..100 {
+        for column in 86..88 {
+            let at = (row * columns + column) * 4;
+            shot.pixels[at..at + 3].copy_from_slice(&[230, 80, 80]);
+        }
+    }
+    assert!(!cover_regions(&shot).is_empty());
+}
+
 /// Whether a shot of <now> differs in <cells> from a board of <board> where a
 /// base shot of <base> did not, all of them 32 pt square at two pixels to the
 /// point, each given as its white squares, with the scroll views

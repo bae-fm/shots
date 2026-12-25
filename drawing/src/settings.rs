@@ -54,8 +54,8 @@
 //! - `shots-animated <selector>...`: the parts of a board that animate in
 //!   the app, such as a spinner inside a button. The checker leaves their
 //!   pixels out on both sides.
-//! - `shots-picture <selector>...`: the pictures whose interiors the
-//!   checker compares in 4 pt blocks.
+//! - `shots-picture <selector>...`: the pictures, such as a cover, that
+//!   the checker compares by the average colours of blocks of 4 pt or more.
 //!
 //! Six lines mark what the repo's design system draws that the checker must
 //! tell apart. A selector is the rest of its line, one CSS selector or a
