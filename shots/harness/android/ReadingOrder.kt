@@ -4,8 +4,11 @@ import android.content.Context
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.unit.toSize
 import androidx.test.core.app.ApplicationProvider
 import org.robolectric.Shadows
 
@@ -57,20 +60,33 @@ internal fun interface ReadingOrder {
             val childId = AccessibilityNodeInfo::class.java.getMethod("getChildId", Int::class.java)
 
             fun virtual(id: Long) = (id ushr ID_SHIFT).toInt()
+
+            fun info(id: Int) =
+                checkNotNull(provider.createAccessibilityNodeInfo(id)) {
+                    "Compose's node provider gives no node for $id, which it lists as a child"
+                }
             val children = mutableMapOf<Int, List<Int>>()
             val next = mutableMapOf<Int, Int>()
 
-            fun read(id: Int) {
-                if (id in children) return
-                val node =
-                    checkNotNull(provider.createAccessibilityNodeInfo(id)) {
-                        "Compose's node provider gives no node for $id, which it lists as a child"
-                    }
+            fun read(
+                id: Int,
+                node: AccessibilityNodeInfo,
+            ) {
                 // A child that is an Android view, not a node, has the host's id.
                 children[id] = (0 until node.childCount).map { virtual(childId.invoke(node, it) as Long) }.filter { it != HOST }
-                children.getValue(id).forEach(::read)
+                children.getValue(id).forEach { if (it !in children) read(it, info(it)) }
             }
-            read(HOST)
+            val host = info(HOST)
+            val root = (view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
+            val frame = Rect(Offset.Zero, root.size.toSize())
+            // With no node to order, the list would keep the order of composition and a test of the order would pass.
+            // The count includes the Android views, which are all a screen of embedded views has.
+            check(host.childCount > 0 || root.children.all { ElementList.hidden(it, frame) }) {
+                "Compose's accessibility provider lists none of the screen's nodes, so the element list would keep " +
+                    "the order of composition. Robolectric's legacy graphics cause this: give the test " +
+                    "@GraphicsMode(GraphicsMode.Mode.NATIVE)."
+            }
+            read(HOST, host)
             val delegate =
                 view.javaClass
                     .getDeclaredField("composeAccessibilityDelegate")
@@ -103,7 +119,7 @@ internal fun interface ReadingOrder {
             val full = ReadingOrder { parent -> children[parent]?.sortedBy(::earliest) }
             // A node of the screen keeps the order it has with no window up: a window is read apart from the screen.
             if (screen == null) return full
-            val windows = windowNodes((view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode)
+            val windows = windowNodes(root)
             return ReadingOrder { parent -> if (parent in windows) full.childrenOf(parent) else screen.childrenOf(parent) }
         }
 

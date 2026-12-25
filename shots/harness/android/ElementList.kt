@@ -185,7 +185,7 @@ internal object ElementList {
      * Whether the node has no area to show inside the shot's [frame] and its ancestors' clips.
      * [SemanticsNode.boundsInRoot] is the box with those clips applied, so a node cut away entirely has an empty one.
      */
-    private fun hidden(
+    fun hidden(
         node: SemanticsNode,
         frame: Rect,
     ): Boolean {

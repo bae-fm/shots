@@ -93,6 +93,10 @@ reaches in the scene's frame, in the order it reads them:
   progress bars report numeric values as strings.
 - On Android, the list gives a menu in a separate window before the screen's
   elements.
+- On Android, the harness reads the order from Compose, which lists no node in
+  Robolectric's legacy graphics. A test that reads an order there fails, and the
+  message names the annotation it needs,
+  `@GraphicsMode(GraphicsMode.Mode.NATIVE)`.
 - On iOS, the links inside a text, which VoiceOver reaches through the text's
   Links rotor, follow the text in the list.
 - On iOS, a container's elements come in the order that the container gives
