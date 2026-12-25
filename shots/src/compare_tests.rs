@@ -1851,6 +1851,34 @@ fn mac_alert_glass_allows_a_cover_behind_it_to_end_beside_its_edge() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// mac.playlists.delete: an album cover under the alert's bottom edge colours
+/// the rim in the middle of the edge and fades out toward both ends.
+#[test]
+fn mac_alert_glass_allows_a_rim_that_a_cover_behind_it_colours() {
+    use ink::tests::at;
+    let shot = menu_picture(
+        &(0..160)
+            .map(|column| {
+                let x = 8.0 + f64::from(column) / 2.0;
+                let part = 1.0 - ((x - 34.0).abs() / 26.0).min(1.0);
+                let shade = [97.0 + 45.0 * part, 97.0 + 10.0 * part, 102.0 - 30.0 * part];
+                (
+                    at(x, 71.0, 0.5, 1.0),
+                    shade.map(|level| level.round() as u8),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    let found = mac_alert_regions(&MENU_BOARD, &shot);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn mac_alert_glass_warns_of_a_line_drawn_on_its_rim() {
+    let shot = menu_picture(&[(ink::tests::at(16.0, 71.0, 16.0, 1.0), [142, 107, 72])]);
+    assert!(!mac_alert_regions(&MENU_BOARD, &shot).is_empty());
+}
+
 fn mac_alert_regions(board: &Picture, shot: &Picture) -> Vec<Warning> {
     let alert = placed(
         Role::Other,

@@ -251,7 +251,8 @@ struct Bare {
 
 impl Bare {
     /// A pixel is no foreground where its colour is none on the glass around it
-    /// ([`glass_around`]), or on the rim at the face's straight edge.
+    /// ([`glass_around`]), or on the rim at the face's straight edge
+    /// ([`along_rim`]).
     fn read(side: &Inked, bounds: Bounds, tint: Rgb, rims: &Rims) -> Self {
         let scale = side.side.scale;
         let rect = Rect::of(side.side.picture, scale, bounds);
@@ -262,24 +263,35 @@ impl Bare {
         let point = one_point(side.side);
         let around = glass_around(&shown, rect.width() as usize, point, tint);
         let columns = rect.width() as usize;
-        let pixels = shown
-            .iter()
-            .zip(around)
+        let on_rim: Vec<bool> = shown
+            .chunks(columns)
             .enumerate()
-            .map(|(at, (shown, around))| {
-                let Some(colour) = *shown else {
-                    return Shows::Foreground;
-                };
+            .flat_map(|(row, colours)| {
                 // Inside the face the rim's colour can also be an icon's or a
                 // separator's, even near a corner.
-                let from_top = ((rect.top + (at / columns) as i64) as f64 + 0.5) / scale - bounds.y;
+                let from_top = ((rect.top + row as i64) as f64 + 0.5) / scale - bounds.y;
                 let from_bottom = bounds.height - from_top;
                 let (distance, rim) = if from_top < from_bottom {
                     (from_top, &rims.top)
                 } else {
                     (from_bottom, &rims.bottom)
                 };
-                if distance <= 1.0 && !is_foreground(rim.edge, colour) {
+                if distance <= 1.0 {
+                    along_rim(colours, rim.edge, point)
+                } else {
+                    vec![false; columns]
+                }
+            })
+            .collect();
+        let pixels = shown
+            .iter()
+            .zip(around)
+            .zip(on_rim)
+            .map(|((shown, around), on_rim)| {
+                let Some(colour) = *shown else {
+                    return Shows::Foreground;
+                };
+                if on_rim {
                     return Shows::Glass;
                 }
                 match around {
@@ -311,6 +323,57 @@ impl Bare {
             Shows::Foreground
         }
     }
+}
+
+/// Which pixels of a row of a face's rim, whose pixels are <shown>, none where
+/// hidden, at <point> pixels to the point, are the rim: those that are no
+/// foreground on the rim's colour <edge>, and each run of [`gradual`] pixels
+/// that has one of those. The rim bends in light from past the face's edge, so
+/// a thing there colours it gradually along the edge, however far from <edge>,
+/// while a thing drawn on the rim ends at an edge of its own.
+fn along_rim(shown: &[Option<Rgb>], edge: Lab, point: i64) -> Vec<bool> {
+    let colours: Vec<Option<Lab>> = shown.iter().map(|rgb| rgb.map(Lab::of)).collect();
+    let mut rim: Vec<bool> = shown
+        .iter()
+        .map(|rgb| rgb.is_some_and(|rgb| !is_foreground(edge, rgb)))
+        .collect();
+    let gradual = gradual(&colours, shown.len(), point);
+    let along: Vec<usize> = (0..shown.len()).collect();
+    for run in along.chunk_by(|&a, &b| gradual[a] == gradual[b]) {
+        if gradual[run[0]] && run.iter().any(|&at| rim[at]) {
+            rim[run[0]..=run[run.len() - 1]].fill(true);
+        }
+    }
+    rim
+}
+
+/// The pixels <reach> pixels left and right of and above and below the pixel
+/// <at> in a picture <columns> by <rows> pixels, those that the picture has.
+fn beside((columns, rows): (usize, usize), at: usize, reach: i64) -> impl Iterator<Item = usize> {
+    let (x, y) = ((at % columns) as i64, (at / columns) as i64);
+    [(-reach, 0), (reach, 0), (0, -reach), (0, reach)]
+        .into_iter()
+        .map(move |(dx, dy)| (x + dx, y + dy))
+        .filter(move |(x, y)| (0..columns as i64).contains(x) && (0..rows as i64).contains(y))
+        .map(move |(x, y)| y as usize * columns + x as usize)
+}
+
+/// Which pixels of a picture <columns> wide, whose colours are <colours>, none
+/// where hidden, are gradual: the pixels one point (<point> pixels) from it,
+/// across and down, differ from it by at most [`DELTA_E_TOLERANCE`].
+fn gradual(colours: &[Option<Lab>], columns: usize, point: i64) -> Vec<bool> {
+    let size = (columns, colours.len() / columns);
+    colours
+        .iter()
+        .enumerate()
+        .map(|(at, colour)| {
+            colour.is_some_and(|colour| {
+                beside(size, at, point)
+                    .filter_map(|near| colours[near])
+                    .all(|near| delta_e(colour, near) <= DELTA_E_TOLERANCE)
+            })
+        })
+        .collect()
 }
 
 /// The pixels within one point (<point> pixels) outside the edges of the face
@@ -366,11 +429,9 @@ struct Around {
 ///
 /// Glass blurs what is behind it, so its colour changes gradually, however
 /// far from the tint it gets, while a label, a symbol, a separator or a fill
-/// drawn on the glass ends at an edge. A pixel is gradual when the pixels one
-/// point from it, across and down, differ from it by at most
-/// [`DELTA_E_TOLERANCE`]. So the glass is each group of gradual pixels that
-/// share edges and of which one is no foreground on the tint. Each other pixel
-/// has the glass at the nearest pixel of glass.
+/// drawn on the glass ends at an edge. So the glass is each group of
+/// [`gradual`] pixels that share edges and of which one is no foreground on the
+/// tint. Each other pixel has the glass at the nearest pixel of glass.
 ///
 /// The largest group is the face's own glass, and so is each group with a pixel
 /// within [`DELTA_E_TOLERANCE`] of the tint. The largest can be without one: the
@@ -387,25 +448,7 @@ fn glass_around(
 ) -> Vec<Option<Around>> {
     let rows = shown.len() / columns;
     let colours: Vec<Option<Lab>> = shown.iter().map(|rgb| rgb.map(Lab::of)).collect();
-    let beside = |at: usize, reach: i64| {
-        let (x, y) = ((at % columns) as i64, (at / columns) as i64);
-        [(-reach, 0), (reach, 0), (0, -reach), (0, reach)]
-            .into_iter()
-            .map(move |(dx, dy)| (x + dx, y + dy))
-            .filter(move |(x, y)| (0..columns as i64).contains(x) && (0..rows as i64).contains(y))
-            .map(move |(x, y)| y as usize * columns + x as usize)
-    };
-    let gradual: Vec<bool> = colours
-        .iter()
-        .enumerate()
-        .map(|(at, colour)| {
-            colour.is_some_and(|colour| {
-                beside(at, point)
-                    .filter_map(|near| colours[near])
-                    .all(|near| delta_e(colour, near) <= DELTA_E_TOLERANCE)
-            })
-        })
-        .collect();
+    let gradual = gradual(&colours, columns, point);
     let tint_lab = Lab::of(tint);
     let near_tint = |at: usize| shown[at].is_some_and(|rgb| !is_foreground(tint_lab, rgb));
     let at_tint =
@@ -425,7 +468,7 @@ fn glass_around(
             .filter(|&at| values[at].is_some())
             .collect();
         while let Some(at) = spreading.pop_front() {
-            for near in beside(at, 1) {
+            for near in beside((columns, rows), at, 1) {
                 if values[near].is_none() {
                     values[near] = values[at];
                     spreading.push_back(near);
