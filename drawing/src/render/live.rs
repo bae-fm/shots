@@ -19,7 +19,6 @@ use base64::Engine;
 use chromiumoxide::cdp::browser_protocol::fetch::{
     EnableParams, EventRequestPaused, FulfillRequestParams, HeaderEntry, RequestPattern,
 };
-use chromiumoxide::cdp::browser_protocol::page::AddScriptToEvaluateOnNewDocumentParams;
 use futures::StreamExt;
 use serde::Deserialize;
 use std::path::Path;
@@ -83,11 +82,7 @@ pub async fn load(
             .await
             .map_err(|e| e.to_string())?;
         if let Some(rules) = &sf_mono {
-            page.run(AddScriptToEvaluateOnNewDocumentParams::new(style_script(
-                rules,
-            )))
-            .await
-            .map_err(|e| e.to_string())?;
+            page.add_style(rules).await.map_err(|e| e.to_string())?;
         }
         page.goto(url).await.map_err(|e| e.to_string())?;
         // The watch script's promise settles when the ready selector matches
@@ -145,18 +140,6 @@ async fn run(page: &DrawPage, step: &Step) -> Result<(), String> {
             step.click
         ))
     }
-}
-
-/// The script that adds the style <rules> to each page as it is created.
-fn style_script(rules: &str) -> String {
-    let rules = serde_json::to_string(rules).expect("a string serializes");
-    format!(
-        "(() => {{ const style = document.createElement('style'); style.textContent = {rules}; \
-         const put = () => {{ if (!document.documentElement) return false; \
-         document.documentElement.prepend(style); return true; }}; \
-         if (!put()) {{ new MutationObserver((_, watching) => {{ \
-         if (put()) watching.disconnect(); }}).observe(document, {{ childList: true }}); }} }})();"
-    )
 }
 
 /// Runs <work> while <page>'s requests for fonts are answered from the

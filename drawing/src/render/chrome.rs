@@ -301,6 +301,18 @@ pub struct Chrome {
     closing: Option<tokio::sync::mpsc::UnboundedSender<BrowserContextId>>,
 }
 
+/// The script that adds the style <rules> to each page as it is created.
+fn style_script(rules: &str) -> String {
+    let rules = serde_json::to_string(rules).expect("a string serializes");
+    format!(
+        "(() => {{ const style = document.createElement('style'); style.textContent = {rules}; \
+         const put = () => {{ if (!document.documentElement) return false; \
+         document.documentElement.prepend(style); return true; }}; \
+         if (!put()) {{ new MutationObserver((_, watching) => {{ \
+         if (put()) watching.disconnect(); }}).observe(document, {{ childList: true }}); }} }})();"
+    )
+}
+
 /// A page, the slot it holds on the host, if its browser takes them (given back
 /// when the page is dropped or closed), and the CDP command it waits on. Each command a page runs goes
 /// through a method here, which names the command in its error and notes it as
@@ -361,6 +373,16 @@ impl DrawPage {
         self.run(AddScriptToEvaluateOnNewDocumentParams::new(script))
             .await
             .map(|_| ())
+    }
+
+    /// Gives each document the page loads the style <rules>, ahead of the
+    /// document's own styles.
+    pub(crate) async fn add_style(&self, rules: &str) -> Result<(), CommandError> {
+        self.run(AddScriptToEvaluateOnNewDocumentParams::new(style_script(
+            rules,
+        )))
+        .await
+        .map(|_| ())
     }
 
     /// The method of the command Chrome has not answered, if one waits.
