@@ -126,15 +126,18 @@ pub(super) fn covering_area(
 /// <entry>. The shot draws each at the same place, whether its list names the
 /// window or not.
 pub(super) fn windows_over(platform: Platform, list: &[Element], entry: &Entry) -> Vec<Bounds> {
-    let reading = backend::of(platform).reading();
     let draws_over = drawn_over(platform, list, entry);
     list.iter()
         .enumerate()
-        .filter(|(index, over)| {
-            over.parent.is_none() && (reading.hiding_role)(&over.native) && draws_over(*index)
-        })
+        .filter(|(index, over)| hides_page(platform, over) && draws_over(*index))
         .map(|(_, window)| window.bounds)
         .collect()
+}
+
+/// Whether <element> is a window that hides the page under its box: the root of
+/// a tree, with a role that `Reading::hiding_role` accepts.
+fn hides_page(platform: Platform, element: &Element) -> bool {
+    element.parent.is_none() && (backend::of(platform).reading().hiding_role)(&element.native)
 }
 
 /// Whether the element at an index of <list> draws after <entry> and is no part
@@ -166,15 +169,14 @@ pub(super) fn descends_from(list: &[Element], index: usize, parent: usize) -> bo
 
 /// GPUI reports overlays in paint order on each side. Other platforms
 /// use the board's windows to decide what the picture can show.
-/// The board lists a tree
-/// whose root's role hides the page under the window's box
-/// (`Reading::hiding_role`), the window's box holds the middle of the entry's
-/// box, and the entry lies outside the window. On the board, an entry lies
-/// outside a window when it lies outside the window's tree. A shot may list a
-/// window in a tree of its own or inside the page's tree, so the shot's window
-/// is the nearest element that holds the parents of each shot element that
-/// <pairs> match to one of the window's, or the trees that hold them when no
-/// one element does: the window draws the same on both sides.
+/// The board lists a window that hides the page ([`hides_page`]), the
+/// window's box holds the middle of the entry's box, and the entry lies
+/// outside the window. On the board, an entry lies outside a window when it
+/// lies outside the window's tree. A shot may list a window in a tree of its
+/// own or inside the page's tree, so the shot's window is the nearest element
+/// that holds the parents of each shot element that <pairs> match to one of
+/// the window's, or the trees that hold them when no one element does: the
+/// window draws the same on both sides.
 pub(crate) fn under_window(
     platform: Platform,
     board: &[Element],
@@ -183,14 +185,10 @@ pub(crate) fn under_window(
     pairs: &[(Entry, Entry)],
     entry: &Entry,
 ) -> Option<usize> {
-    let reading = backend::of(platform).reading();
     let at = entry.bounds(list);
     if drawing::backend::of(platform).window_order == WindowOrder::AfterPage {
-        return (entry.index + 1..list.len()).find(|&i| {
-            list[i].parent.is_none()
-                && (reading.hiding_role)(&list[i].native)
-                && at.middle_within(list[i].bounds)
-        });
+        return (entry.index + 1..list.len())
+            .find(|&i| hides_page(platform, &list[i]) && at.middle_within(list[i].bounds));
     }
     let outside = |window: usize| match side {
         PictureSide::Board => root(list, entry.index) != window,
@@ -218,9 +216,7 @@ pub(crate) fn under_window(
         }
     };
     (0..board.len())
-        .filter(|&window| {
-            board[window].parent.is_none() && (reading.hiding_role)(&board[window].native)
-        })
+        .filter(|&window| hides_page(platform, &board[window]))
         .find(|&window| at.middle_within(board[window].bounds) && outside(window))
 }
 
