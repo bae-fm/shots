@@ -83,6 +83,7 @@ struct ShotElementList: Encodable {
 
     /// The list of the elements of the app's tree `host`, the snapshot of
     /// the shots host app, inside `frame` (`elements`).
+    @MainActor
     static func read(
         board: String,
         host: XCUIElementSnapshot,
@@ -116,6 +117,7 @@ struct ShotElementList: Encodable {
     /// frame on the screen, boxed in points from its top-left, which is the
     /// shot's top-left, of those VoiceOver reaches, whose frames on the
     /// screen are `reached`. A tree with no window of the scene fails.
+    @MainActor
     static func elements(
         board: String,
         host: XCUIElementSnapshot,
@@ -161,6 +163,7 @@ struct ShotElementList: Encodable {
     /// boards list them. A node but the window whose frame is
     /// none of `reached`, the frames of what VoiceOver reaches, and that
     /// holds no node the list keeps, is left out: VoiceOver skips it.
+    @MainActor
     private static func add(
         _ node: XCUIElementSnapshot,
         holder: Holder?,
@@ -239,6 +242,7 @@ struct ShotElementList: Encodable {
     /// element labelled "Vertical scroll bar, 1 page" in the simulator's
     /// English. The indicator is the platform's: it shows on the screen only
     /// while the person scrolls, and a board draws none.
+    @MainActor
     private static func isScrollIndicator(_ node: XCUIElementSnapshot) -> Bool {
         node.elementType == .scrollBar
             || (node.elementType == .other
@@ -263,6 +267,7 @@ extension ShotElementList.Element {
     /// The element a tree node is, boxed from `origin`: its role from the
     /// platform's own type and that of its `holder`, its words and value as
     /// the tree gives them.
+    @MainActor
     init(
         node: XCUIElementSnapshot,
         holder: ShotElementList.Holder?,
@@ -275,7 +280,7 @@ extension ShotElementList.Element {
             label: node.label.isEmpty ? nil : node.label,
             value: role == "text" || role == "radio" || role == "stepper"
                 ? nil
-                : try Self.valueText(
+                : Self.valueText(
                     node.value,
                     of: node.elementType,
                     role: role
