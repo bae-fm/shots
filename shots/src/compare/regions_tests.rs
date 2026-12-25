@@ -589,10 +589,10 @@ fn scaled_cover() -> [Picture; 2] {
 
 /// The box of the cover that `scaled_cover` draws.
 const COVER: Bounds = Bounds {
-    x: 4.0,
-    y: 10.0,
-    width: 40.0,
-    height: 40.0,
+    x: 0.0,
+    y: 8.0,
+    width: 44.0,
+    height: 44.0,
 };
 
 /// The regions of a shot <shot> of the board's cover, marked as a picture.
