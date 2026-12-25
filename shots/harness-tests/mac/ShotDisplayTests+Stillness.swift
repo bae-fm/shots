@@ -55,7 +55,7 @@ private final class StandInPointer: MacPointer {
 extension ShotDisplayTests {
     /// The person can leave the pointer on the shot display, where macOS says
     /// it is over the scene's window and over each sheet and panel there. It
-    /// is on a display the person sees before the scene is built.
+    /// is on the main display before the scene is built.
     @Test
     func aSceneIsDrawnWithThePointerOffItsDisplay() async throws {
         let display = try ShotDisplay.leased()
@@ -73,12 +73,44 @@ extension ShotDisplayTests {
         }
         _ = try await render(scene, on: display, pointer: pointer)
         let place = try #require(whileBuilt)
-        let holder = try #require(
-            NSScreen.screens.compactMap(\.shotDisplayNumber)
-                .first { CGDisplayBounds($0).contains(place) }
-        )
-        #expect(!ShotDisplay.isVirtual(holder))
+        #expect(CGDisplayBounds(CGMainDisplayID()).contains(place))
         #expect(pointer.moves == 1)
+    }
+
+    @Test
+    func aPointerOnTheShotDisplayMovesToTheMainDisplay() throws {
+        let display = try ShotDisplay.leased()
+        let bounds = CGDisplayBounds(display.id)
+        let pointer = StandInPointer(
+            at: CGPoint(x: bounds.midX, y: bounds.midY)
+        )
+        // Another of the Mac's displays stands in for the main one.
+        let main = try #require(
+            NSScreen.screens.compactMap(\.shotDisplayNumber)
+                .first { $0 != display.id }
+        )
+        try display.moveAway(pointer, to: main)
+        let other = CGDisplayBounds(main)
+        #expect(pointer.location == CGPoint(x: other.midX, y: other.midY))
+    }
+
+    /// The pointer has no other display to go to, so no scene is drawn under
+    /// it.
+    @Test
+    func aShotDisplayThatIsMainFailsTheScene() throws {
+        let display = try ShotDisplay.leased()
+        let bounds = CGDisplayBounds(display.id)
+        let pointer = StandInPointer(
+            at: CGPoint(x: bounds.midX, y: bounds.midY)
+        )
+        let error = #expect(throws: ShotError.self) {
+            try display.moveAway(pointer, to: display.id)
+        }
+        guard case .shotDisplayIsMain = error else {
+            Issue.record("\(String(describing: error))")
+            return
+        }
+        #expect(pointer.moves == 0)
     }
 
     /// The person may be looking at the pointer on another display.

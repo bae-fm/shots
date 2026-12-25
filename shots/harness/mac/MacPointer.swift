@@ -31,17 +31,9 @@ struct SystemPointer: MacPointer {
 }
 
 extension ShotDisplay {
-    /// The vendor number of each virtual display that builds makes.
-    private static let vendor: UInt32 = 0xB11D
-
-    /// Whether builds made the display `id`, which no person sees.
-    static func isVirtual(_ id: CGDirectDisplayID) -> Bool {
-        CGDisplayVendorNumber(id) == vendor
-    }
-
-    /// Moves `pointer` from this display to the middle of one the person
-    /// sees, the one with the menu bar if it can. A pointer on another display
-    /// stays where it is, since the person may be using it.
+    /// Moves `pointer` from this display to the middle of `main`, the Mac's
+    /// main display, which builds leases to no test. A pointer on another
+    /// display stays where it is, since the person may be using it.
     ///
     /// SwiftUI asks a window where the pointer is after an update and hovers
     /// the view under it, with no event that `PersonInputDrop` could drop. No
@@ -50,13 +42,13 @@ extension ShotDisplay {
     /// app's. builds runs a window test only while nobody uses the Mac, and
     /// runs it again when the person's input reached it, so the pointer stays
     /// away while a scene is drawn.
-    func moveAway(_ pointer: some MacPointer) throws {
+    func moveAway(
+        _ pointer: some MacPointer,
+        to main: CGDirectDisplayID = CGMainDisplayID()
+    ) throws {
         guard CGDisplayBounds(id).contains(try pointer.location) else { return }
-        // AppKit lists the screen with the menu bar first.
-        let seen = NSScreen.screens.compactMap(\.shotDisplayNumber)
-            .first { !Self.isVirtual($0) }
-        guard let seen else { throw ShotError.noDisplayForPointer }
-        let bounds = CGDisplayBounds(seen)
+        guard main != id else { throw ShotError.shotDisplayIsMain }
+        let bounds = CGDisplayBounds(main)
         try pointer.move(to: CGPoint(x: bounds.midX, y: bounds.midY))
     }
 }

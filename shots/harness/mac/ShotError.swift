@@ -95,9 +95,9 @@ enum ShotError: Error, CustomStringConvertible {
     case pointerNotRead
     /// CoreGraphics refused to move the Mac's pointer off the shot display.
     case pointerNotMoved(CGError)
-    /// The Mac's pointer is on the shot display, and builds made each display
-    /// the Mac has.
-    case noDisplayForPointer
+    /// The Mac's pointer is on the shot display, which is the Mac's main
+    /// display, so there is no other display to move it to.
+    case shotDisplayIsMain
     case noContentView(String)
     case noFrameView(String)
     case windowTooLarge(
@@ -223,10 +223,10 @@ enum ShotError: Error, CustomStringConvertible {
             "CoreGraphics refused to move the Mac's pointer off the shot "
                 + "display (error \(error.rawValue)), so a scene could draw "
                 + "the hover of the view under it"
-        case .noDisplayForPointer:
-            "the Mac's pointer is on the shot display, and the Mac has no "
-                + "display of its own to move it to: open its lid or connect "
-                + "a display"
+        case .shotDisplayIsMain:
+            "the Mac's pointer is on the shot display, which is the Mac's "
+                + "main display. builds leases no main display to a test: read "
+                + "builds-displays.log on this Mac"
         case .noContentView(let id):
             "scene \(id)'s window has no content view"
         case .noFrameView(let id):
