@@ -1761,3 +1761,51 @@ fn a_menu_s_edge_beside_a_text_is_no_part_of_the_text_on_either_side() {
         Vec::<String>::new()
     );
 }
+
+/// gpui.library.person.scrolled: three rows of a list from <y> down, the first
+/// one selected and filled with <fill>, each drawing a picture and a name on
+/// the page.
+fn list_rows(y: f64, fill: [u8; 3], name_width: f64) -> Drawing {
+    let row =
+        |label: &str, index: f64| boxed(Role::Button, label, 8.0, y + index * 60.0, 304.0, 60.0);
+    let elements = vec![
+        row("Juno Vale", 0.0),
+        row("Mara Quill", 1.0),
+        row("Northlight String Quartet", 2.0),
+    ];
+    let mut shapes = vec![
+        (at(0.0, 0.0, 420.0, 320.0), [17, 17, 27]),
+        (at(8.0, (y * SCALE).round() / SCALE, 304.0, 60.0), fill),
+    ];
+    for row in &elements {
+        shapes.extend([
+            (at(16.0, row.bounds.y + 8.0, 44.0, 44.0), WHITE),
+            (at(72.0, row.bounds.y + 24.0, name_width, 12.0), WHITE),
+        ]);
+    }
+    Drawing {
+        elements,
+        picture: painted(420.0, 320.0, SCALE, &shapes),
+    }
+}
+
+#[test]
+fn a_row_below_the_selected_one_is_measured_against_the_page_on_both_sides() {
+    let board = list_rows(7.0234375, [48, 35, 50], 62.0);
+    let shot = list_rows(6.5, [49, 36, 50], 62.0);
+    assert_eq!(
+        warnings_on(Platform::Gpui, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_row_below_the_selected_one_that_draws_wider_warns() {
+    let board = list_rows(7.0234375, [48, 35, 50], 62.0);
+    let shot = list_rows(6.5, [49, 36, 50], 72.0);
+    let found = warnings_on(Platform::Gpui, &board, &shot, 0.0, false);
+    assert!(
+        found.contains(&"“Mara Quill” is 10 pt wider in the shot".to_owned()),
+        "{found:?}"
+    );
+}

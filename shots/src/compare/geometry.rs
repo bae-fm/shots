@@ -460,9 +460,9 @@ pub(crate) fn drawn_places(
             (&board_measure, &shot_measure),
             &cover::windows_over(platform, board.elements, b),
         );
-        let board_ink = board_ink.hiding(board_hidden);
-        let shot_ink = shot_ink.hiding(shot_hidden);
         let (board_area, shot_area) = (board_measure.area, shot_measure.area);
+        let board_ink = board_ink.hiding_inside(board_area, board_hidden);
+        let shot_ink = shot_ink.hiding_inside(shot_area, shot_hidden);
         let board_background = Background::for_role(b, platform);
         let shot_background = Background::for_role(s, platform);
         let (from, to) = match (

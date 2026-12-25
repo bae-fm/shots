@@ -87,6 +87,16 @@ impl Rect {
         self.bottom - self.top
     }
 
+    /// The part of this rectangle that lies in <other>.
+    fn inside(&self, other: Self) -> Self {
+        Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        }
+    }
+
     pub(super) fn holds(&self, x: i64, y: i64) -> bool {
         (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
     }
@@ -217,12 +227,34 @@ impl<'a> Inked<'a> {
     /// This picture with the areas <also>, in its own frame, left out as
     /// well.
     pub(crate) fn hiding(&self, also: impl IntoIterator<Item = Bounds>) -> Inked<'a> {
-        let mut hidden = self.hidden.clone();
-        hidden.extend(
+        self.hiding_pixels(also.into_iter().map(|area| self.covered_by(area)))
+    }
+
+    /// This picture with the parts <also> of <area>, in its own frame, left out
+    /// as well. A part's outermost pixels can lie past the area's edge, in the
+    /// ring that gives the area's background ([`Inked::read`]), and those stay.
+    pub(crate) fn hiding_inside(
+        &self,
+        area: Bounds,
+        also: impl IntoIterator<Item = Bounds>,
+    ) -> Inked<'a> {
+        let area = Rect::of(self.side.picture, self.side.scale, area);
+        self.hiding_pixels(
             also.into_iter()
-                .map(|area| Rect::covered_by(self.side.picture, self.side.scale, area))
-                .filter(|rect| !rect.is_empty()),
-        );
+                .map(|part| self.covered_by(part).inside(area)),
+        )
+    }
+
+    /// The pixels of this picture that <area>, in its own frame, covers any
+    /// part of.
+    fn covered_by(&self, area: Bounds) -> Rect {
+        Rect::covered_by(self.side.picture, self.side.scale, area)
+    }
+
+    /// This picture with the pixels <also> left out as well.
+    fn hiding_pixels(&self, also: impl Iterator<Item = Rect>) -> Inked<'a> {
+        let mut hidden = self.hidden.clone();
+        hidden.extend(also.filter(|rect| !rect.is_empty()));
         Inked {
             side: self.side,
             hidden,
