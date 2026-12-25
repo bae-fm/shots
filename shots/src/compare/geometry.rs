@@ -320,22 +320,28 @@ fn outside(area: Bounds, own: Bounds) -> impl Iterator<Item = Bounds> {
 /// and of the shot, in the lists <lists>: what the other elements of <pairs>
 /// draw in each side's area, outside the box in which a neighbour is read,
 /// such as a glyph or the fill of a selected radio, is no part of the pair's
-/// drawing. Two kinds of element are left as they are, on both sides when
-/// either side's list shows one of them. An element inside the measured one or
-/// around it draws part of it, as a control's knob does, or draws around it,
-/// as its container does. An element whose box holds the measured one's, such
-/// as the sentence of a link, draws around it too, and the measured element
-/// can draw past its own box into that box.
+/// drawing. Nor is what the windows <over> draw there, the boxes that the board
+/// draws over the pair ([`cover::windows_over`]): one side's box of the pair
+/// can run under a menu that the other side's ends beside. Two kinds of element
+/// are left as they are, on both sides when either side's list shows one of
+/// them. An element inside the measured one or around it draws part of it, as a
+/// control's knob does, or draws around it, as its container does. An element
+/// whose box holds the measured one's, such as the sentence of a link, draws
+/// around it too, and the measured element can draw past its own box into that
+/// box.
 fn beside(
     lists: (&[Element], &[Element]),
     pairs: &[(Entry, Entry)],
     measured: (&Entry, &Entry),
     measures: (&Measure, &Measure),
+    over: &[Bounds],
 ) -> (Vec<Bounds>, Vec<Bounds>) {
     let around = |list: &[Element], measured: &Entry, other: &Entry| {
         nested(list, measured, other) || holds(other.bounds(list), measured.bounds(list))
     };
-    let (mut board, mut shot) = (Vec::new(), Vec::new());
+    let hidden = |measure: &Measure| over.iter().flat_map(|at| measure.hidden(*at)).collect();
+    let (mut board, mut shot): (Vec<Bounds>, Vec<Bounds>) =
+        (hidden(measures.0), hidden(measures.1));
     for (b, s) in pairs {
         if b.index == measured.0.index
             || around(lists.0, measured.0, b)
@@ -452,6 +458,7 @@ pub(crate) fn drawn_places(
             pairs,
             (b, s),
             (&board_measure, &shot_measure),
+            &cover::windows_over(platform, board.elements, b),
         );
         let board_ink = board_ink.hiding(board_hidden);
         let shot_ink = shot_ink.hiding(shot_hidden);

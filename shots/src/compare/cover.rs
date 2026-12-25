@@ -108,27 +108,55 @@ pub(super) fn covering_area(
     at: Bounds,
     tolerance: f64,
 ) -> Option<usize> {
-    let reading = backend::of(platform).reading();
-    if side == PictureSide::Shot && !reading.shot_lists_windows {
+    if side == PictureSide::Shot && !backend::of(platform).reading().shot_lists_windows {
         return None;
     }
-    let own = |index: usize| index == entry.index || entry.folded.contains(&index);
-    let last = entry
-        .folded
-        .iter()
-        .fold(entry.index, |last, i| last.max(*i));
-    let part_of_entry = |index: usize| chain(list, Some(index)).into_iter().any(own);
-    let (window, _) = draw_order(platform, list, entry.index);
+    let draws_over = drawn_over(platform, list, entry);
     (0..list.len()).find(|&index| {
         let over = list[index].bounds;
         over.x + over.width > at.x + tolerance
             && over.x < at.x + at.width - tolerance
             && over.y + over.height > at.y + tolerance
             && over.y < at.y + at.height - tolerance
-            && !(reading.draws_over_nothing)(&list[index])
+            && draws_over(index)
+    })
+}
+
+/// The boxes of the windows, such as a menu, that the board <list> draws over
+/// <entry>. The shot draws each at the same place, whether its list names the
+/// window or not.
+pub(super) fn windows_over(platform: Platform, list: &[Element], entry: &Entry) -> Vec<Bounds> {
+    let reading = backend::of(platform).reading();
+    let draws_over = drawn_over(platform, list, entry);
+    list.iter()
+        .enumerate()
+        .filter(|(index, over)| {
+            over.parent.is_none() && (reading.hiding_role)(&over.native) && draws_over(*index)
+        })
+        .map(|(_, window)| window.bounds)
+        .collect()
+}
+
+/// Whether the element at an index of <list> draws after <entry> and is no part
+/// of it, wherever its box is.
+fn drawn_over<'a>(
+    platform: Platform,
+    list: &'a [Element],
+    entry: &'a Entry,
+) -> impl Fn(usize) -> bool + 'a {
+    let reading = backend::of(platform).reading();
+    let own = move |index: usize| index == entry.index || entry.folded.contains(&index);
+    let last = entry
+        .folded
+        .iter()
+        .fold(entry.index, |last, i| last.max(*i));
+    let part_of_entry = move |index: usize| chain(list, Some(index)).into_iter().any(own);
+    let (window, _) = draw_order(platform, list, entry.index);
+    move |index| {
+        !(reading.draws_over_nothing)(&list[index])
             && draw_order(platform, list, index) > (window, last)
             && !part_of_entry(index)
-    })
+    }
 }
 
 /// Whether the element at <index> descends from <parent> in the element list.

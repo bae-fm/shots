@@ -1717,3 +1717,47 @@ fn an_element_inside_the_measured_one_on_one_side_hides_nothing_on_either() {
     shot.elements.swap(0, 1);
     assert_eq!(warnings(&board, &shot), Vec::<String>::new());
 }
+
+#[test]
+fn a_menu_s_edge_beside_a_text_is_no_part_of_the_text_on_either_side() {
+    // gpui.history.page.track-menu: the shot's box of the duration runs under
+    // the open menu, and the board's hugs the digits beside it. The board's box
+    // of the names under the menu runs on below the digits, and the shot's ends
+    // under the menu. The fixtures are the board and the shot from (1000, 424),
+    // 128 by 40 pt.
+    let texts = |names_width, duration: Bounds| {
+        let names = "The Cold Assassins, Paper Lanterns";
+        vec![
+            boxed(Role::Text, names, -92.0, 22.0, names_width, 14.0),
+            Element {
+                bounds: duration,
+                ..element(Role::Text, Some("5:01"), None)
+            },
+        ]
+    };
+    let mut on_board = texts(195.984375, at(88.5390625, 13.0, 25.4609375, 14.0));
+    on_board[0].cover = Cover::Covered;
+    on_board.push(Element {
+        native: "menu".to_string(),
+        bounds: at(-80.0, -194.0, 167.296875, 226.0),
+        ..element(Role::Other, None, None)
+    });
+    let board = Drawing {
+        elements: on_board,
+        picture: Picture::decode(include_bytes!(
+            "../../tests/fixtures/text-beside-menu-board.png"
+        ))
+        .unwrap(),
+    };
+    let shot = Drawing {
+        elements: texts(104.5, at(82.0, 13.0, 32.0, 14.0)),
+        picture: Picture::decode(include_bytes!(
+            "../../tests/fixtures/text-beside-menu-shot.png"
+        ))
+        .unwrap(),
+    };
+    assert_eq!(
+        warnings_on(Platform::Gpui, &board, &shot, 0.0, false),
+        Vec::<String>::new()
+    );
+}
