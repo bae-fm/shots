@@ -41,42 +41,34 @@ async fn draw(content: &str, beside: &str, script: &str) -> Result<(Vec<u8>, Str
 
 /// As `draw`, for a board whose whole page is <page>.
 async fn draw_page(page: &str, beside: &str, script: &str) -> Result<(Vec<u8>, String), String> {
-    draw_page_of("mac", page, beside, script).await
-}
-
-/// As `draw_page`, for the boards `<platform>.a.b` and `<platform>.a.c`.
-async fn draw_page_of(
-    platform: &str,
-    page: &str,
-    beside: &str,
-    script: &str,
-) -> Result<(Vec<u8>, String), String> {
     let beside = format!(
         r#"<x-dc><x-import component-from-global-scope="Demo.{beside}"></x-import></x-dc>"#
     );
-    let boards = ["b", "c"].map(|state| format!("{platform}.a.{state}"));
-    let pages = [
-        (boards[0].as_str(), page),
-        (boards[1].as_str(), beside.as_str()),
-    ];
-    let root = fixture::tree(&pages);
-    let size = r#"{"w":200,"h":100}"#;
+    draw_boards(&[("mac.a.b", page), ("mac.a.c", &beside)], script).await
+}
+
+/// Draws <boards>, each a board's name and its whole page, with the components
+/// of <script>. Returns the picture and the element list of the first.
+async fn draw_boards(boards: &[(&str, &str)], script: &str) -> Result<(Vec<u8>, String), String> {
+    let root = fixture::tree(boards);
+    let sizes: Vec<String> = boards
+        .iter()
+        .map(|(name, _)| format!(r#""{name}.dc.html":{{"w":200,"h":100}}"#))
+        .collect();
     fixture::write(
         root.path(),
         "design/mocks/canvas.json",
-        &format!(
-            r#"{{"boards":{{"{}.dc.html":{size},"{}.dc.html":{size}}}}}"#,
-            boards[0], boards[1]
-        ),
+        &format!(r#"{{"boards":{{{}}}}}"#, sizes.join(",")),
     );
     let design = DesignSystem {
         bundle_js: script.to_string(),
         bundle_css: STYLES.to_string(),
         ..fixture::design()
     };
-    let names = boards
-        .each_ref()
-        .map(|name| Name::parse(name, &Apps::default()).unwrap());
+    let names: Vec<Name> = boards
+        .iter()
+        .map(|(name, _)| Name::parse(name, &Apps::default()).unwrap())
+        .collect();
     let out = tempfile::tempdir().unwrap();
     let folders = fixture::folders();
     let drawer = Drawer {
@@ -93,7 +85,7 @@ async fn draw_page_of(
         },
     };
     let sources = Sources::of(&design);
-    let names = names.each_ref();
+    let names: Vec<&Name> = names.iter().collect();
     let loaded = drawer.loaded(&sources, &names)?;
     fixture::with_design(root.path(), &loaded, async |server, chrome| {
         drawer
@@ -101,8 +93,9 @@ async fn draw_page_of(
             .await
     })
     .await?;
-    let list = std::fs::read_to_string(out.path().join(format!("{}.json", boards[0]))).unwrap();
-    let picture = std::fs::read(out.path().join(format!("{}.png", boards[0]))).unwrap();
+    let (first, _) = boards[0];
+    let list = std::fs::read_to_string(out.path().join(format!("{first}.json"))).unwrap();
+    let picture = std::fs::read(out.path().join(format!("{first}.png"))).unwrap();
     Ok((picture, list))
 }
 
@@ -115,9 +108,7 @@ const ROW: &str = r#"<x-import component-from-global-scope="Demo.Row" value="a r
 async fn an_iphone_board_draws_its_text_at_its_outlines_weight() {
     let content =
         r#"<x-dc><x-import component-from-global-scope="Demo.Smoothing"></x-import></x-dc>"#;
-    let (_, list) = draw_page_of("ios", content, "BigRow", SCRIPT)
-        .await
-        .unwrap();
+    let (_, list) = draw_boards(&[("ios.a.b", content)], SCRIPT).await.unwrap();
     assert!(list.contains("smoothing antialiased"), "{list}");
 }
 
