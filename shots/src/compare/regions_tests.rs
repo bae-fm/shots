@@ -676,6 +676,47 @@ fn a_line_that_the_shot_alone_draws_along_a_marked_picture_s_edge_marks_its_regi
     assert!(!cover_regions(&shot).is_empty());
 }
 
+#[test]
+fn a_faint_line_one_pixel_high_along_a_marked_picture_s_edge_marks_its_region() {
+    let cover = at(8.0, 8.0, 80.0, 40.0);
+    let dark = [25, 21, 48];
+    let plain = painted(96.0, 64.0, 2.0, &[(cover, dark)]);
+    // The colours of gpui.album.lightbox, whose shot drew the pixels of another
+    // picture along the cover's bottom.
+    let line = (at(8.0, 47.5, 80.0, 0.5), [79, 71, 86]);
+    let lined = painted(96.0, 64.0, 2.0, &[(cover, dark), line]);
+    let board = Side {
+        pictures: &[cover],
+        ..side(&[], &plain, 2.0)
+    };
+    assert!(!regions(&board, &side(&[], &lined, 2.0), &IN_PLACE, None).is_empty());
+}
+
+#[test]
+fn a_marked_picture_that_starts_between_two_points_marks_no_region_at_its_edge() {
+    // The box of ios.component.lightbox.spread-shown's picture starts at half a
+    // point, which the board and the shot round to different pixels.
+    let light = [140, 140, 143];
+    let board_picture = painted(
+        96.0,
+        64.0,
+        3.0,
+        &[(at(0.0, 16.0 - 1.0 / 3.0, 96.0, 32.0), light)],
+    );
+    let shot = painted(
+        96.0,
+        64.0,
+        3.0,
+        &[(at(0.0, 16.0 - 2.0 / 3.0, 96.0, 32.0), light)],
+    );
+    let board = Side {
+        pictures: &[at(0.0, 15.5, 96.0, 32.0)],
+        ..side(&[], &board_picture, 3.0)
+    };
+    let found = regions(&board, &side(&[], &shot, 3.0), &IN_PLACE, None);
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// Whether a shot of <now> differs in <cells> from a board of <board> where a
 /// base shot of <base> did not, all of them 32 pt square at two pixels to the
 /// point, each given as its white squares, with the scroll views

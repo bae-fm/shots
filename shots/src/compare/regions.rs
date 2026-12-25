@@ -429,58 +429,12 @@ fn apart_within(
     std::array::from_fn(|channel| first_outside[channel].max(second_outside[channel]))
 }
 
-/// A block of a marked picture: the picture's index, and the block's column and
-/// row in it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// A block of a marked picture, in the board's frame.
+#[derive(PartialEq, Eq, Hash)]
 struct PictureBlock {
     picture: usize,
-    column: usize,
-    row: usize,
-}
-
-impl PictureBlock {
-    /// The block of the picture <picture>, whose box is <area>, that holds the
-    /// point (<x>, <y>) of the box. The blocks start inside the box's edge
-    /// ([`PICTURE_EDGE`]), and the last one of each axis takes what is left
-    /// there. The edge belongs to the blocks beside it, so that its colours
-    /// are averaged with [`PICTURE_BLOCK`] or more of the picture.
-    fn of(picture: usize, area: &Bounds, (x, y): (f64, f64)) -> Self {
-        let along = |from_start: f64, length: f64| {
-            let blocks = |points: f64| (points / PICTURE_BLOCK) as usize;
-            let last = blocks(length - 2.0 * PICTURE_EDGE).saturating_sub(1);
-            blocks(from_start - PICTURE_EDGE).min(last)
-        };
-        Self {
-            picture,
-            column: along(x - area.x, area.width),
-            row: along(y - area.y, area.height),
-        }
-    }
-
-    /// The middles of the whole points of the board's frame that the block of
-    /// the picture's box <area> holds.
-    fn points(self, area: &Bounds) -> impl Iterator<Item = (f64, f64)> {
-        let middles = |start: f64, index: usize| {
-            let first = (start + index as f64 * PICTURE_BLOCK).floor();
-            // The last block takes less than one more, and an edge at each end.
-            let most = 2.0 * (PICTURE_BLOCK + PICTURE_EDGE);
-            (0..=most as usize).map(move |step| first + step as f64 + 0.5)
-        };
-        let area = *area;
-        middles(area.y, self.row)
-            .flat_map(move |y| middles(area.x, self.column).map(move |x| (x, y)))
-            .filter(move |&point| {
-                area.contains(point.0, point.1) && Self::of(self.picture, &area, point) == self
-            })
-    }
-}
-
-/// The two pictures' average colours, the board's first, over a block of a
-/// marked picture.
-#[derive(Clone, Copy)]
-struct BlockColours {
-    board: Rgb,
-    shot: Rgb,
+    left: i64,
+    top: i64,
 }
 
 /// A shot placed against the board: `placement` says where it draws each
@@ -489,8 +443,8 @@ pub(super) struct Placed<'a> {
     pub(super) shot: &'a Side<'a>,
     pub(super) placement: Placement<'a>,
     pub(super) mask: &'a Mask,
-    // The averages of each block of each marked picture.
-    pictures: RefCell<HashMap<PictureBlock, BlockColours>>,
+    // The averages of each 4 pt block within each marked picture.
+    pictures: RefCell<HashMap<PictureBlock, (Rgb, Rgb)>>,
 }
 
 /// A pixel of one shot, and the pixels of another that say what changed there:
@@ -540,11 +494,11 @@ pub(super) fn scroll_views(now: &[Bounds], base: &[Bounds]) -> Vec<ScrollView> {
         .collect()
 }
 
-/// The width and height, in points, of a block of a marked picture.
-const PICTURE_BLOCK: f64 = 4.0;
+/// The width and height of a block compared inside a marked picture.
+const PICTURE_BLOCK: i64 = 4;
 
-/// How deep, in points, a picture's edge is, where a border or the page beside
-/// a picture at another place shows as a line.
+/// How deep, in points, the edge of a marked picture is, where a border or the
+/// page beside a picture at another place shows as a line.
 const PICTURE_EDGE: f64 = 1.0;
 
 #[derive(Default)]
@@ -589,6 +543,19 @@ fn point_colour(side: &Side, (x, y): (f64, f64)) -> Option<Rgb> {
     average.colour()
 }
 
+/// The way from <at>, a place along one axis, to the inside of a picture's box,
+/// which starts at <start> and is <length> long there: 1 or -1 on the box's
+/// edge ([`PICTURE_EDGE`]) or before it, and 0 inside.
+fn inward(start: f64, length: f64, at: f64) -> f64 {
+    if at < start + PICTURE_EDGE {
+        1.0
+    } else if at >= start + length - PICTURE_EDGE {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 impl<'a> Placed<'a> {
     pub(super) fn new(shot: &'a Side<'a>, placement: Placement<'a>, mask: &'a Mask) -> Self {
         Self {
@@ -599,76 +566,123 @@ impl<'a> Placed<'a> {
         }
     }
 
-    /// The average colours of the marked picture's block that holds the point,
-    /// and whether the point lies on the picture's edge ([`PICTURE_EDGE`]).
-    /// Both frames must show the point inside the picture's box. Two filters
-    /// that scale one picture put its detail in other pixels, up to its edge,
-    /// and leave a block's average as it is.
-    fn picture_colours(&self, board: &Side, point: (f64, f64)) -> Option<(BlockColours, bool)> {
+    /// The two averages for the point's 4 pt block inside one picture box.
+    /// Both frames must show a point inside that box's edge ([`PICTURE_EDGE`]).
+    fn picture_colours(&self, board: &Side, point: (f64, f64)) -> Option<(Rgb, Rgb)> {
         let there = self.placement.shot_point(point);
-        let holds = |area: &Bounds, (x, y): (f64, f64)| area.contains(x, y);
+        let interior = |area: &Bounds, (x, y): (f64, f64)| {
+            inward(area.x, area.width, x) == 0.0 && inward(area.y, area.height, y) == 0.0
+        };
         let (index, area) = board
             .pictures
             .iter()
             .enumerate()
-            .find(|(_, area)| holds(area, point) && holds(area, there))?;
-        let at_edge = |(x, y): (f64, f64)| {
-            x < area.x + PICTURE_EDGE
-                || x >= area.x + area.width - PICTURE_EDGE
-                || y < area.y + PICTURE_EDGE
-                || y >= area.y + area.height - PICTURE_EDGE
+            .find(|(_, area)| interior(area, point) && interior(area, there))?;
+        let start = |at: f64| (at.floor() as i64).div_euclid(PICTURE_BLOCK) * PICTURE_BLOCK;
+        let (left, top) = (start(point.0), start(point.1));
+        let key = PictureBlock {
+            picture: index,
+            left,
+            top,
         };
-        let on_edge = at_edge(point) || at_edge(there);
-        let block = PictureBlock::of(index, area, point);
-        if let Some(colours) = self.pictures.borrow().get(&block) {
-            return Some((*colours, on_edge));
+        if let Some(colours) = self.pictures.borrow().get(&key) {
+            return Some(*colours);
         }
         let mut board_average = AverageColour::default();
         let mut shot_average = AverageColour::default();
-        for here in block.points(area) {
-            let there = self.placement.shot_point(here);
-            if !holds(area, there)
-                || pixels_at(board, self.shot, self.placement, self.mask, here).is_none()
-            {
-                continue;
+        for y in top..top + PICTURE_BLOCK {
+            for x in left..left + PICTURE_BLOCK {
+                let here = (x as f64 + 0.5, y as f64 + 0.5);
+                let there = self.placement.shot_point(here);
+                if !interior(area, here)
+                    || !interior(area, there)
+                    || pixels_at(board, self.shot, self.placement, self.mask, here).is_none()
+                {
+                    continue;
+                }
+                if let (Some(a), Some(b)) =
+                    (point_colour(board, here), point_colour(self.shot, there))
+                {
+                    board_average.add(a);
+                    shot_average.add(b);
+                }
             }
-            if let (Some(a), Some(b)) = (point_colour(board, here), point_colour(self.shot, there))
+        }
+        let colours = (board_average.colour()?, shot_average.colour()?);
+        self.pictures.borrow_mut().insert(key, colours);
+        Some(colours)
+    }
+
+    /// How far apart the two pictures' average colours are at the point on a
+    /// marked picture's edge, over the edge and as deep again inside it, and
+    /// [`PICTURE_BLOCK`] along it. Two filters that scale one picture move its
+    /// detail by up to a point, which leaves this average as it is, while a line
+    /// that one side draws there alone changes it. None where the box of no
+    /// marked picture holds the point in both frames.
+    fn edge_difference(&self, board: &Side, point: (f64, f64)) -> Option<f64> {
+        let held = |area: &Bounds, here: (f64, f64)| {
+            let there = self.placement.shot_point(here);
+            area.contains(here.0, here.1) && area.contains(there.0, there.1)
+        };
+        let area = board.pictures.iter().find(|area| held(area, point))?;
+        let along = |at: f64| {
+            let start = (at.floor() as i64).div_euclid(PICTURE_BLOCK) * PICTURE_BLOCK;
+            (start..start + PICTURE_BLOCK).map(|step| step as f64 + 0.5)
+        };
+        let (x, y) = point;
+        let across = inward(area.x, area.width, x);
+        let strip: Vec<(f64, f64)> = if across == 0.0 {
+            let deeper = y + inward(area.y, area.height, y) * PICTURE_EDGE;
+            along(x).flat_map(|x| [(x, y), (x, deeper)]).collect()
+        } else {
+            let deeper = x + across * PICTURE_EDGE;
+            along(y).flat_map(|y| [(x, y), (deeper, y)]).collect()
+        };
+        let mut board_average = AverageColour::default();
+        let mut shot_average = AverageColour::default();
+        for here in strip {
+            if held(area, here)
+                && pixels_at(board, self.shot, self.placement, self.mask, here).is_some()
+                && let (Some(a), Some(b)) = (
+                    point_colour(board, here),
+                    point_colour(self.shot, self.placement.shot_point(here)),
+                )
             {
                 board_average.add(a);
                 shot_average.add(b);
             }
         }
-        let colours = BlockColours {
-            board: board_average.colour()?,
-            shot: shot_average.colour()?,
-        };
-        self.pictures.borrow_mut().insert(block, colours);
-        Some((colours, on_edge))
+        Some(delta_e(
+            Lab::of(board_average.colour()?),
+            Lab::of(shot_average.colour()?),
+        ))
     }
 
     /// The colour difference of the two pictures at the point of the board's
     /// frame, and how much of it the other picture does not draw within the
-    /// drawn-edge tolerance ([`unheld`]): none inside a marked picture, and the
-    /// difference of the block's averages on its edge, where a border that one
-    /// side lacks, or the page beside a picture at another place, is a line.
+    /// drawn-edge tolerance ([`unheld`]). On a marked picture's edge, the second
+    /// is at most what the averages there differ by ([`Self::edge_difference`]).
     /// None where the comparison reads no pixel.
     fn point_difference(&self, board: &Side, point: (f64, f64)) -> Option<(f64, f64)> {
         let pixels = pixels_at(board, self.shot, self.placement, self.mask, point)?;
         let colours = colours_of(board, self.shot, pixels)?;
-        if glass_at(&self.mask.glass, pixels) {
-            return Some((0.0, 0.0));
-        }
-        let delta = |a, b| delta_e(Lab::of(a), Lab::of(b));
-        Some(match self.picture_colours(board, point) {
-            Some((block, on_edge)) => {
-                let delta = delta(block.board, block.shot);
-                (delta, if on_edge { delta } else { 0.0 })
+        let averaged = self.picture_colours(board, point);
+        let delta = if glass_at(&self.mask.glass, pixels) {
+            0.0
+        } else {
+            let (a, b) = averaged.unwrap_or(colours);
+            delta_e(Lab::of(a), Lab::of(b))
+        };
+        let unheld = if delta == 0.0 || averaged.is_some() {
+            0.0
+        } else {
+            let unheld = unheld(board, self.shot, pixels, colours);
+            match self.edge_difference(board, point) {
+                Some(averaged) if unheld > 0.0 => unheld.min(averaged),
+                _ => unheld,
             }
-            None => match delta(colours.0, colours.1) {
-                0.0 => (0.0, 0.0),
-                delta => (delta, unheld(board, self.shot, pixels, colours)),
-            },
-        })
+        };
+        Some((delta, unheld))
     }
 
     /// How the pictures differ at the point of the board's frame, in each
@@ -682,9 +696,9 @@ impl<'a> Placed<'a> {
         if glass_at(&self.mask.glass, pixels) {
             return Some([0; 3]);
         }
-        if let Some((block, _)) = self.picture_colours(board, point) {
+        if let Some((a, b)) = self.picture_colours(board, point) {
             return Some(std::array::from_fn(|channel| {
-                block.board[channel].abs_diff(block.shot[channel])
+                a[channel].abs_diff(b[channel])
             }));
         }
         let [board_pixel, shot_pixel] = pixels;
