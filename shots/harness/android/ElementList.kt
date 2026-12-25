@@ -55,7 +55,7 @@ internal object ElementList {
     ): JSONObject {
         val density = root.layoutInfo.density.density
         val listed = mutableListOf<Listed>()
-        val frame = Rect(Offset.Zero, root.size.toSize())
+        val frame = frameOf(root)
 
         fun inReadingOrder(
             parent: SemanticsNode,
@@ -180,6 +180,9 @@ internal object ElementList {
         }
         screen.put("elements", foreground)
     }
+
+    /** The shot's frame in the coordinates of [root], the root of a semantics tree. */
+    fun frameOf(root: SemanticsNode): Rect = Rect(Offset.Zero, root.size.toSize())
 
     /**
      * Whether the node has no area to show inside the shot's [frame] and its ancestors' clips.

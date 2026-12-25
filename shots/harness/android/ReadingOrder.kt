@@ -4,11 +4,8 @@ import android.content.Context
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.unit.toSize
 import androidx.test.core.app.ApplicationProvider
 import org.robolectric.Shadows
 
@@ -78,7 +75,7 @@ internal fun interface ReadingOrder {
             }
             val host = info(HOST)
             val root = (view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
-            val frame = Rect(Offset.Zero, root.size.toSize())
+            val frame = ElementList.frameOf(root)
             // With no node to order, the list would keep the order of composition and a test of the order would pass.
             // The count includes the Android views, which are all a screen of embedded views has.
             check(host.childCount > 0 || root.children.all { ElementList.hidden(it, frame) }) {
