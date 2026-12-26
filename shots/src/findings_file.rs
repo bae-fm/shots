@@ -645,17 +645,11 @@ pub(crate) fn differences(
 ) -> Vec<Difference> {
     records_of(scene, analysis, board, failing, |_| false)
         .into_iter()
-        .map(|record| {
-            let what = serde_json::to_value(&record.what).expect("a record serializes");
-            Difference {
-                level: record.level,
-                kind: what["kind"]
-                    .as_str()
-                    .expect("a record's kind is the tag it serializes")
-                    .to_string(),
-                component: record.component,
-                sentence: record.sentence,
-            }
+        .map(|record| Difference {
+            level: record.level,
+            kind: record.what.kind(),
+            component: record.component,
+            sentence: record.sentence,
         })
         .collect()
 }
