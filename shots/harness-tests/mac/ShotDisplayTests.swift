@@ -425,7 +425,7 @@ private final class OtherApp {
         )
         if !witness.isVisible {
             witness.setFrame(beside, display: false)
-            witness.orderFront(nil)
+            witness.orderFrontRegardless()
         }
         else if process.processIdentifier == 0 {
             guard witness.occlusionState.contains(.visible) else {

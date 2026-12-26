@@ -8,7 +8,7 @@ private let logger = ShotLog("ShotRenderer")
 /// displays hold, which only the main actor reads.
 struct WindowNotDrawn: Error {
     /// The check that found it.
-    enum Check: Sendable, Equatable {
+    enum Check: Sendable {
         /// The capture's time ran out before macOS marked the window with
         /// this AppKit frame as visible.
         case notVisible(CGRect)
