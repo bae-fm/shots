@@ -3,14 +3,25 @@ import os
 
 private let logger = ShotLog("ShotRenderer")
 
-/// A scene's window the window server does not show. `capture` turns it into
+/// A scene's window the window server did not show. `capture` turns it into
 /// `ShotError.windowNotDrawn` with the state the window server and the
 /// displays hold, which only the main actor reads.
 struct WindowNotDrawn: Error {
+    /// The check that found it.
+    enum Check: Sendable, Equatable {
+        /// The capture's time ran out before macOS marked the window with
+        /// this AppKit frame as visible.
+        case notVisible(CGRect)
+        /// The capture's time ran out in the wait for macOS to mark the
+        /// windows as visible, and each one then read as visible.
+        case visibleLate
+        /// The window server lists the window, with this frame in its
+        /// coordinates, off the screen or with an empty frame.
+        case offScreen(CGRect)
+    }
+
     let sceneId: String
-    /// The frame of the window that is not shown; nil when the wait for the
-    /// windows ran out and each one then read as shown.
-    let frame: CGRect?
+    let check: Check
 }
 
 extension ShotRenderer {
@@ -33,8 +44,8 @@ extension ShotRenderer {
     }
 
     /// The part of `screen` that `scene`'s window goes in: a window with a
-    /// title bar stays below the menu bar, and a view's panel, which is above
-    /// the menu bar, can take the whole screen.
+    /// title bar stays below the menu bar, and a view's panel can take the
+    /// whole screen, over the menu bar.
     private static func room(for scene: ShotScene, on screen: NSScreen)
         -> CGRect
     {
@@ -528,7 +539,7 @@ extension ShotRenderer {
             let panels = dressing.overlays.map(\.panel)
             for panel in panels {
                 panel.hidesOnDeactivate = false
-                // The app's level for its panel is below a view's panel.
+                // The app's level for its panel is below the scene's window.
                 if panel.level.rawValue < window.level.rawValue {
                     panel.level = window.level
                 }
@@ -574,10 +585,12 @@ extension ShotRenderer {
             }
         }
         catch is Wait.TimedOut {
-            throw WindowNotDrawn(
-                sceneId: scene.id,
-                frame: windows.first { !shown($0) }?.frame
-            )
+            let check: WindowNotDrawn.Check =
+                if let hidden = windows.first(where: { !shown($0) }) {
+                    .notVisible(hidden.frame)
+                }
+                else { .visibleLate }
+            throw WindowNotDrawn(sceneId: scene.id, check: check)
         }
     }
 
@@ -753,7 +766,7 @@ extension ShotRenderer {
         catch let missing as WindowNotDrawn {
             throw ShotError.windowNotDrawn(
                 missing.sceneId,
-                missing.frame,
+                missing.check,
                 .read(
                     windowIDs: shown.map { CGWindowID($0.windowNumber) },
                     on: display
@@ -1069,7 +1082,7 @@ private func shownFrame(of id: CGWindowID, sceneId: String) throws -> CGRect {
     guard let entry = listed?.first.flatMap(ShotWindowState.entry(from:))
     else { throw ShotError.windowNotListed(sceneId) }
     guard entry.onScreen, !entry.frame.isEmpty else {
-        throw WindowNotDrawn(sceneId: sceneId, frame: entry.frame)
+        throw WindowNotDrawn(sceneId: sceneId, check: .offScreen(entry.frame))
     }
     return entry.frame
 }

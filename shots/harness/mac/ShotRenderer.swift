@@ -429,14 +429,16 @@ enum ShotRenderer {
                 style: .borderless,
                 on: display
             )
-            // Above the menu bar, so that a view as tall as the display shows
-            // whole.
-            window.level = .statusBar
             window.animationBehavior = .none
             window.contentView = hosting
             sizeWindow(window, for: scene)
             host = hosting
         }
+        // Above the normal level, where other apps' windows are, since macOS
+        // marks a window that one covers whole as occluded and AppKit stops
+        // its frames. Above the menu bar too, so that a view as tall as the
+        // display shows whole.
+        window.level = .statusBar
         // Whole on the shot display before the run loop turns, which can
         // begin a sheet that AppKit moves the window to the Mac's own display
         // for, and back from when the sheet ends.

@@ -62,11 +62,10 @@ enum ShotError: Error, CustomStringConvertible {
     case backdropCovered(String, CGRect)
     /// The window server gives no frame for the scene's window.
     case windowNotListed(String)
-    /// The window server did not show a window of the scene in time: that
-    /// window's frame there, or nil when each window read as shown once the
-    /// wait had run out, and what the window server and the displays held
+    /// The window server did not show a window of the scene in time: the
+    /// check that found it, and what the window server and the displays held
     /// then.
-    case windowNotDrawn(String, CGRect?, ShotWindowState)
+    case windowNotDrawn(String, WindowNotDrawn.Check, ShotWindowState)
     /// The window of a scene that needs the key focus never became key;
     /// `focus` is the app macOS named as the front app when the wait ended.
     case windowNotKey(String, focus: FocusHolder)
@@ -170,10 +169,14 @@ enum ShotError: Error, CustomStringConvertible {
                 + "capture reads its backdrop"
         case .windowNotListed(let id):
             "the window server gives no frame for scene \(id)'s window"
-        case .windowNotDrawn(let id, .some(let frame), let state):
+        case .windowNotDrawn(let id, .notVisible(let frame), let state):
+            "macOS did not mark scene \(id)'s window with AppKit frame "
+                + "\(frame) as visible before the capture's time ran out. "
+                + "\(state.description)"
+        case .windowNotDrawn(let id, .offScreen(let frame), let state):
             "the window server shows scene \(id)'s window with frame "
                 + "\(frame), off the screen or empty. \(state.description)"
-        case .windowNotDrawn(let id, nil, let state):
+        case .windowNotDrawn(let id, .visibleLate, let state):
             "the wait for the window server to show scene \(id)'s windows "
                 + "ran out, and each of them read as visible after it. "
                 + "\(state.description)"

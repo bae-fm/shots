@@ -375,6 +375,89 @@ private struct CoverDressing: ShotDressing {
     func undress() { cover.takeDown() }
 }
 
+/// A JXA script that opens a window in the AppKit frame its arguments give,
+/// at the normal level, and runs until it is killed.
+private let otherAppsWindow = """
+    ObjC.import("Cocoa");
+    function run(argv) {
+      var app = $.NSApplication.sharedApplication;
+      app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+      var frame = argv.map(Number);
+      var window = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+        $.NSMakeRect(frame[0], frame[1], frame[2], frame[3]),
+        0, $.NSBackingStoreBuffered, false);
+      window.animationBehavior = $.NSWindowAnimationBehaviorNone;
+      window.orderFrontRegardless;
+      app.run;
+    }
+    """
+
+/// A window of another process that opens where a scene's window is. A small
+/// window of this process beside the scene's, at the normal level, is under it
+/// too: the window server lists the other process's window before macOS marks
+/// what that window covers, and the mark on the small one says it has.
+@MainActor
+private final class OtherApp {
+    private let witness = NSWindow(
+        contentRect: .zero,
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    private let process = Process()
+    private var covered = false
+
+    init() {
+        witness.isReleasedWhenClosed = false
+        witness.animationBehavior = .none
+    }
+
+    /// Takes the next step towards covering `window`, and returns whether
+    /// macOS has marked the small window beside it as occluded, which closes
+    /// that window.
+    func covers(_ window: NSWindow) -> Bool {
+        if covered { return true }
+        let beside = CGRect(
+            x: window.frame.maxX + 40,
+            y: window.frame.minY,
+            width: 40,
+            height: 40
+        )
+        if !witness.isVisible {
+            witness.setFrame(beside, display: false)
+            witness.orderFront(nil)
+        }
+        else if process.processIdentifier == 0 {
+            guard witness.occlusionState.contains(.visible) else {
+                return false
+            }
+            let frame = window.frame.union(beside).insetBy(dx: -20, dy: -20)
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments =
+                ["-l", "JavaScript", "-e", otherAppsWindow]
+                + [frame.minX, frame.minY, frame.width, frame.height]
+                .map { "\($0)" }
+            do { try process.run() }
+            catch {
+                Issue.record(error, "osascript did not start")
+                covered = true
+            }
+        }
+        else if !witness.occlusionState.contains(.visible) {
+            witness.close()
+            covered = true
+        }
+        return covered
+    }
+
+    func end() {
+        witness.close()
+        guard process.isRunning else { return }
+        process.terminate()
+        process.waitUntilExit()
+    }
+}
+
 /// Whether a sheet's window drew as the key window the last time the view
 /// drew in it.
 @MainActor
@@ -614,7 +697,7 @@ struct ShotDisplayTests {
             windowIDs: [number, 0xFFFF_FFF0],
             on: display
         )
-        guard case .read(let listings, _) = state.windows else {
+        guard case .read(let listings, _, _) = state.windows else {
             Issue.record("the window server gave no list: \(state)")
             return
         }
@@ -1587,6 +1670,42 @@ struct ShotDisplayTests {
         )
         #expect(middle.redComponent > 0.8, "\(middle)")
         #expect(middle.greenComponent < 0.5, "\(middle)")
+    }
+
+    /// A scene's window and its sheet stay above another app's window that
+    /// opens where they are, so macOS marks neither as occluded and the scene
+    /// is captured.
+    @Test
+    func aSceneIsShotUnderAnotherAppsWindow() async throws {
+        let other = OtherApp()
+        defer { other.end() }
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        sheet.isReleasedWhenClosed = false
+        sheet.animationBehavior = .none
+        sheet.contentView = NSHostingView(rootView: Color.red)
+        let scene = ShotScene(
+            id: "a sheet under another app's window",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear,
+                isDrawn: { host in
+                    guard let window = host.window else { return false }
+                    guard window.attachedSheet != nil else {
+                        window.beginSheet(sheet)
+                        return false
+                    }
+                    return other.covers(window)
+                }
+            )
+        }
+        _ = try await render(scene, on: try ShotDisplay.leased())
     }
 
     /// A panel that leaves nothing of the display beside it, where the capture
