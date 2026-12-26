@@ -58,7 +58,9 @@ pub(crate) fn problems(
     declared
         .iter()
         .filter_map(|d| {
-            no_board(root, calls, previews, &d.name).map(|why| Problem {
+            // A board file that cannot be read is a problem too.
+            let why = no_board(root, calls, previews, &d.name).unwrap_or_else(Some)?;
+            Some(Problem {
                 name: d.name.to_string(),
                 sentence: format!("shot '{}' has no board: {why}", d.name),
             })
@@ -69,18 +71,25 @@ pub(crate) fn problems(
 /// Whether <name> has a board to draw, as `problems` judges it with <calls>
 /// and <previews>.
 pub(crate) fn has_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> bool {
-    no_board(root, calls, previews, name).is_none()
+    matches!(no_board(root, calls, previews, name), Ok(None))
 }
 
-/// Why `name` has no board, when it has none.
-fn no_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> Option<String> {
+/// Why `name` has no board, when it has none. An error says why a file that
+/// would tell cannot be read.
+pub(crate) fn no_board(
+    root: &Path,
+    calls: &[String],
+    previews: &Previews,
+    name: &Name,
+) -> Result<Option<String>, String> {
     match name {
         Name::Screen(_) => {
             let name = name.to_string();
+            let path = boards::board_path(&name);
             match board_is_file(root, &name) {
-                Ok(true) => None,
-                Ok(false) => Some(format!("{} is not a file", boards::board_path(&name))),
-                Err(error) => Some(unreadable(Path::new(&boards::board_path(&name)), &error)),
+                Ok(true) => Ok(None),
+                Ok(false) => Ok(Some(format!("{path} is not a file"))),
+                Err(error) => missing(Path::new(&path), &error),
             }
         }
         Name::Component(c) => {
@@ -88,21 +97,22 @@ fn no_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> 
             let preview = std::path::PathBuf::from(boards::preview::preview_path(&component));
             let html = match std::fs::read_to_string(root.join(&preview)) {
                 Ok(html) => html,
-                Err(error) => return Some(unreadable(&preview, &error)),
+                Err(error) => return missing(&preview, &error),
             };
             let states = rows(&html, calls);
-            (!states.iter().any(|s| s == c.state()))
-                .then(|| format!("{component} has the states {}", states.join(", ")))
+            Ok((!states.iter().any(|s| s == c.state()))
+                .then(|| format!("{component} has the states {}", states.join(", "))))
         }
     }
 }
 
-/// Why <path> gave no board: it is missing, or reading it failed.
-fn unreadable(path: &Path, error: &std::io::Error) -> String {
+/// A missing file <path> leaves its shot with no board. Another error leaves
+/// that unknown.
+fn missing(path: &Path, error: &std::io::Error) -> Result<Option<String>, String> {
     if error.kind() == std::io::ErrorKind::NotFound {
-        format!("{} is missing", path.display())
+        Ok(Some(format!("{} is missing", path.display())))
     } else {
-        format!("cannot read {}: {error}", path.display())
+        Err(format!("cannot read {}: {error}", path.display()))
     }
 }
 

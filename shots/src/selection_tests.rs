@@ -112,6 +112,21 @@ fn a_scene_with_no_board_is_selected_and_no_drawing_covers_it() {
 }
 
 #[test]
+fn a_board_file_that_cannot_be_read_fails_the_selection() {
+    let repo = repo();
+    let preview = repo
+        .path()
+        .join("design/system/components/MacCheckbox/preview.html");
+    std::fs::remove_file(&preview).unwrap();
+    std::fs::create_dir(&preview).unwrap();
+    let error = selected(repo.path(), false, &["=mac.component.checkbox.on"]).unwrap_err();
+    assert!(
+        error.starts_with("cannot read design/system/components/MacCheckbox/preview.html: "),
+        "{error}"
+    );
+}
+
+#[test]
 fn one_scene_brings_the_boards_of_its_screen() {
     let repo = repo();
     let selected = selected(repo.path(), false, &["=mac.component.checkbox.on"]).unwrap();

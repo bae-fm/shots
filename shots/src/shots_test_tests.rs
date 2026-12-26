@@ -122,10 +122,6 @@ fn marked() -> Vec<u8> {
     })
 }
 
-fn digest_of(bytes: &[u8]) -> String {
-    format!("{}-{}", hex(&Sha256::digest(bytes)), bytes.len())
-}
-
 /// `png(800, 380)` with the colour profile <profile>.
 fn with_profile(profile: &[u8]) -> Vec<u8> {
     let image = image::load_from_memory(&png(800, 380)).unwrap().to_rgba8();
@@ -153,14 +149,12 @@ fn a_run_whose_scenes_are_alike_or_differ_passes_and_says_what_differs() {
 
     assert_eq!(bench.run(&bench.capture(0)), Ok(Vec::new()));
 
-    let board = digest_of(&png(800, 380));
-    let shot = |scene: &str| {
-        digest_of(&std::fs::read(bench.output(&format!("{scene}.shot.png"))).unwrap())
-    };
-    let shot_list = |scene: &str| {
-        digest_of(&std::fs::read(bench.output(&format!("{scene}.shot.json"))).unwrap())
-    };
-    let board_list = |scene: &str| digest_of(list(scene).as_bytes());
+    let output = |file: String| digest(&bench.output(&file)).unwrap();
+    let drawn = |file: String| digest(&bench.path("boards").join(file)).unwrap();
+    let board = drawn("mac.welcome.a.png".to_string());
+    let shot = |scene: &str| output(format!("{scene}.shot.png"));
+    let shot_list = |scene: &str| output(format!("{scene}.shot.json"));
+    let board_list = |scene: &str| drawn(format!("{scene}.json"));
     let results = bench.results();
     assert_eq!(
         results,
@@ -212,7 +206,7 @@ fn a_run_whose_scenes_are_alike_or_differ_passes_and_says_what_differs() {
         again(&outputs, |name| compare_kept(&outputs, name)),
         Ok(vec![
             "2 scenes compared again: 0 differences gone, 0 new. \
-             1 scenes have no board picture in the folder."
+             1 scenes have no board picture in the folder, and 0 failed in the test."
                 .to_string()
         ])
     );
@@ -242,6 +236,47 @@ fn a_scene_the_harness_could_not_take_fails_with_its_reason() {
         json!({ "name": "mac.welcome.a", "state": "failed", "why": "no window opened" })
     );
     assert_eq!(lines, ["mac.welcome.a: no window opened"]);
+}
+
+#[test]
+fn a_scene_with_no_board_that_the_harness_could_not_take_fails_with_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::in_folder(dir.path());
+    std::fs::write(
+        bench.path("captured").join("mac.welcome.a@macos.failed"),
+        "no window opened",
+    )
+    .unwrap();
+    bench.select(&["mac.welcome.a"], &["mac.welcome.a"]);
+    let (scene, _) = one_scene(&bench, &bench.capture(0));
+    assert_eq!(scene["why"], "no window opened");
+}
+
+#[test]
+fn a_mac_picture_that_is_no_whole_png_fails_its_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::in_folder(dir.path());
+    bench.board("mac.welcome.a");
+    let mut trailed = png(800, 380);
+    trailed.push(0);
+    bench.shot("mac.welcome.a", &list("mac.welcome.a"), &trailed);
+    bench.select(&["mac.welcome.a"], &[]);
+    let (scene, _) = one_scene(&bench, &bench.capture(0));
+    assert_eq!(
+        scene["why"],
+        "mac.welcome.a@macos.png is no sequence of whole PNG chunks"
+    );
+}
+
+#[test]
+fn a_digest_names_a_file_by_its_sha256_and_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("abc");
+    std::fs::write(&file, "abc").unwrap();
+    assert_eq!(
+        digest(&file).unwrap(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad-3"
+    );
 }
 
 #[test]
@@ -291,15 +326,15 @@ fn a_capture_that_fails_after_it_wrote_each_scene_fails_the_test() {
 #[test]
 fn three_shards_take_seven_scenes_once_each() {
     let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::in_folder(dir.path());
     let names: Vec<String> = (0..7).map(|n| format!("mac.welcome.s{n}")).collect();
     let scenes: Vec<&str> = names.iter().map(String::as_str).collect();
+    for scene in &scenes {
+        bench.alike(scene);
+    }
+    bench.select(&scenes, &[]);
     let mut taken = Vec::new();
     for index in 0..3 {
-        let bench = Bench::in_folder(&dir.path().join(index.to_string()));
-        for scene in &scenes {
-            bench.alike(scene);
-        }
-        bench.select(&scenes, &[]);
         let lines = run(
             &bench.test(index, 3),
             "mac",
@@ -420,7 +455,7 @@ fn again_says_which_differences_are_gone_and_which_are_new() {
             "mac.welcome.fewer: gone: Gone.",
             "mac.welcome.more: new: New.",
             "2 scenes compared again: 1 differences gone, 1 new. \
-             0 scenes have no board picture in the folder.",
+             0 scenes have no board picture in the folder, and 1 failed in the test.",
         ]
     );
 }

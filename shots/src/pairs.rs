@@ -2,7 +2,7 @@
 //! depending on the report's commit or reference.
 
 use crate::capture;
-use crate::shots::Picture;
+use crate::shots::{Picture, Shot};
 use crate::verify::{self, Analysis};
 use drawing::element_list::ElementList;
 use drawing::names::Name;
@@ -26,21 +26,30 @@ pub(crate) fn check(
             .map_err(|problems| format!("{name}: {}", problems.join("; ")))?;
         let board =
             ElementList::load(&boards.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
-        if board.scale != shot.list.scale {
-            return Err(format!(
-                "The board of {name} uses {} pixels per point and its shot uses {}.",
-                board.scale, shot.list.scale
-            ));
-        }
-        let picture = Picture::load(&boards.join(format!("{name}.png")))?;
-        results.insert(
-            name.to_string(),
-            verify::analyze(name, &board, &picture, &shot),
-        );
+        let picture = boards.join(format!("{name}.png"));
+        results.insert(name.to_string(), analyze(name, &board, &picture, &shot)?);
     }
     let data =
         serde_json::to_vec(&results).map_err(|e| format!("cannot encode comparisons: {e}"))?;
     std::fs::write(into, data).map_err(|e| format!("cannot write {}: {e}", into.display()))
+}
+
+/// The analysis of the pair of <name>: its board, whose element list is
+/// <board> and whose picture is the file <picture>, and its shot.
+pub(crate) fn analyze(
+    name: &Name,
+    board: &ElementList,
+    picture: &Path,
+    shot: &Shot,
+) -> Result<Analysis, String> {
+    if board.scale != shot.list.scale {
+        return Err(format!(
+            "The board of {name} uses {} pixels per point and its shot uses {}.",
+            board.scale, shot.list.scale
+        ));
+    }
+    let picture = Picture::load(picture)?;
+    Ok(verify::analyze(name, board, &picture, shot))
 }
 
 /// The drawing folder and analysis of each matched scene.

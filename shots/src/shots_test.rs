@@ -12,7 +12,7 @@
 use crate::findings_file::{self, Difference};
 use crate::selection::{self, AppSelection, Part};
 use crate::shots::{Picture, Shot};
-use crate::{board_sizes, capture, verify};
+use crate::{board_sizes, capture, pairs, verify};
 use clap::{Parser, Subcommand};
 use drawing::element_list::ElementList;
 use drawing::failing::Failing;
@@ -438,23 +438,31 @@ fn result(
     status: ExitStatus,
 ) -> Result<SceneResult, String> {
     let name = &scene.name;
-    let compared = match &scene.board {
-        None => Err(NO_BOARD.to_string()),
-        Some(board) => {
-            let wrote = EXTENSIONS
-                .into_iter()
-                .chain([FAILED])
-                .any(|extension| taken.join(name.file_name(extension)).exists());
-            if wrote {
-                differences(failing, name, board, taken).map(|found| (board, found))
-            } else {
-                Err(format!(
-                    "The app's test ended before it drew this scene ({status})."
-                ))
-            }
-        }
+    let wrote = EXTENSIONS
+        .into_iter()
+        .chain([FAILED])
+        .any(|extension| taken.join(name.file_name(extension)).exists());
+    // The harness's own reason comes before the test's.
+    let compared = if wrote {
+        capture::read_scene(taken, name)
+            .map_err(|problems| problems.join("; "))
+            .and_then(|shot| match &scene.board {
+                None => Err(NO_BOARD.to_string()),
+                Some(board) => {
+                    let picture = board.folder.join(format!("{name}.png"));
+                    compare(failing, name, &board.list, &picture, &shot).map(|found| (board, found))
+                }
+            })
+    } else {
+        Err(format!(
+            "The app's test ended before it drew this scene ({status})."
+        ))
     };
-    keep_shot(test, name, taken)?;
+    let broken = keep_shot(test, name, taken)?;
+    let compared = compared.and_then(|compared| match broken {
+        None => Ok(compared),
+        Some(why) => Err(why),
+    });
     let found = match compared {
         Err(why) => Found::Failed { why },
         Ok((board, differences)) => {
@@ -483,34 +491,16 @@ fn result(
     })
 }
 
-/// The differences between the shot of <name> in <taken> and its board, or
-/// why they cannot be compared.
-fn differences(
-    failing: &Failing,
-    name: &Name,
-    board: &Drawing,
-    taken: &Path,
-) -> Result<Vec<Difference>, String> {
-    let shot = capture::read_scene(taken, name).map_err(|problems| problems.join("; "))?;
-    let picture = Picture::load(&board.folder.join(format!("{name}.png")))?;
-    compare(failing, name, &board.list, &picture, &shot)
-}
-
-/// The differences between a board and its shot, as findings.json words them.
+/// The differences between a board, whose element list is <board> and whose
+/// picture is the file <picture>, and its shot, as findings.json words them.
 fn compare(
     failing: &Failing,
     name: &Name,
     board: &ElementList,
-    picture: &Picture,
+    picture: &Path,
     shot: &Shot,
 ) -> Result<Vec<Difference>, String> {
-    if board.scale != shot.list.scale {
-        return Err(format!(
-            "The board uses {} pixels per point and the shot uses {}.",
-            board.scale, shot.list.scale
-        ));
-    }
-    let analysis = verify::analyze(name, board, picture, shot);
+    let analysis = pairs::analyze(name, board, picture, shot)?;
     Ok(findings_file::differences(
         &name.to_string(),
         &analysis,
@@ -522,8 +512,10 @@ fn compare(
 /// Copies the files the capture wrote of the shot of <name> into the outputs,
 /// as `<name>.shot.png` and `<name>.shot.json`. A Mac picture is copied
 /// without its colour profile, which the comparison does not read and which
-/// differs between two runs that draw the same pixels.
-fn keep_shot(test: &Test, name: &Name, taken: &Path) -> Result<(), String> {
+/// differs between two runs that draw the same pixels. Returns why the scene
+/// fails when a Mac picture is no whole PNG, which is then copied as it is.
+fn keep_shot(test: &Test, name: &Name, taken: &Path) -> Result<Option<String>, String> {
+    let mut broken = None;
     for extension in EXTENSIONS {
         let from = taken.join(name.file_name(extension));
         let to = test.outputs.join(format!("{name}.shot.{extension}"));
@@ -533,15 +525,22 @@ fn keep_shot(test: &Test, name: &Name, taken: &Path) -> Result<(), String> {
             Err(e) => return Err(format!("cannot read {}: {e}", from.display())),
         };
         let bytes = if extension == "png" && name.platform() == Platform::Mac {
-            // A file that is no whole PNG has no profile to leave out: it is
-            // kept as it is, and its scene fails as unreadable.
-            without_colour_profile(&bytes).unwrap_or(bytes)
+            match without_colour_profile(&bytes) {
+                Some(without) => without,
+                None => {
+                    broken = Some(format!(
+                        "{} is no sequence of whole PNG chunks",
+                        name.file_name(extension)
+                    ));
+                    bytes
+                }
+            }
         } else {
             bytes
         };
         std::fs::write(&to, bytes).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
     }
-    Ok(())
+    Ok(broken)
 }
 
 /// The PNG <png> without its `iCCP` chunks; None when <png> is no sequence of
@@ -581,14 +580,19 @@ fn compare_kept(folder: &Path, name: &str) -> Result<Vec<Difference>, String> {
     let name = Name::parse(name, &Apps::default()).map_err(|e| e.to_string())?;
     let file = |end: &str| folder.join(format!("{name}.{end}"));
     let board = ElementList::load(&file("board.json")).map_err(|e| e.to_string())?;
-    let picture = Picture::load(&file("board.png"))?;
     let shot = Shot {
         list: ElementList::load(&file("shot.json")).map_err(|e| e.to_string())?,
         picture: Picture::load(&file("shot.png"))?,
     };
     // Which warnings count as findings is the app repo's setting, and only the
     // sentences are compared.
-    compare(&Failing::default(), &name, &board, &picture, &shot)
+    compare(
+        &Failing::default(),
+        &name,
+        &board,
+        &file("board.png"),
+        &shot,
+    )
 }
 
 /// Compares each pair of <folder> again with <compare>, and returns the
@@ -603,12 +607,15 @@ fn again(
     let text = std::fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
     let results: Results = serde_json::from_slice(&text)
         .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    let (mut compared, mut gone, mut new, mut left_out) = (0, 0, 0, 0);
+    let (mut compared, mut gone, mut new, mut left_out, mut failed) = (0, 0, 0, 0, 0);
     let mut lines = Vec::new();
     for scene in results.scenes {
         let before = match scene.found {
             Found::Alike(before) | Found::Differs(before) => before.differences,
-            Found::Failed { .. } => continue,
+            Found::Failed { .. } => {
+                failed += 1;
+                continue;
+            }
         };
         // A test keeps the board of a scene that differs alone.
         if !folder.join(format!("{}.board.png", scene.name)).is_file() {
@@ -637,7 +644,7 @@ fn again(
         }
     }
     lines.push(format!(
-        "{compared} scenes compared again: {gone} differences gone, {new} new. {left_out} scenes have no board picture in the folder."
+        "{compared} scenes compared again: {gone} differences gone, {new} new. {left_out} scenes have no board picture in the folder, and {failed} failed in the test."
     ));
     Ok(lines)
 }

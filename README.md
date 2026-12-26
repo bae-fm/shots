@@ -35,6 +35,8 @@ around the test that takes the app's shots, names it in `.shots` with an
     bazel run @shots//shots:shots-test -- select --into <file> --volume <volume> <prefix>...
     bazel test <test> --repo_env=SHOTS_SELECTION=<file>
 
+`SHOTS_SELECTION` takes an absolute path.
+
 A prefix selects the scenes whose names start with it, and `=<name>` one scene.
 `--all` in place of the prefixes selects each scene of each app.
 

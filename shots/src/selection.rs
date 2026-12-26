@@ -4,8 +4,8 @@
 //! its app's part of.
 
 use crate::declared::Declared;
-use crate::{backend, declared, lint};
-use drawing::names::{App, Prefix, Previews};
+use crate::{backend, capture, declared, lint};
+use drawing::names::{App, Name, Prefix, Previews};
 use drawing::settings::{self, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,8 +87,7 @@ pub(crate) fn select(
     let apps = apps
         .into_iter()
         .map(|app| {
-            let selection =
-                app_selection(root, &settings, &previews, &declared, &app, all, prefixes)?;
+            let selection = app_selection(root, &settings, &previews, &declared, &app, prefixes)?;
             Ok((app.name, selection))
         })
         .collect::<Result<_, String>>()?;
@@ -99,13 +98,14 @@ pub(crate) fn select(
     })
 }
 
+/// The part of the selection of <app>: the scenes that <prefixes> select, or
+/// each of its scenes when there is no prefix.
 fn app_selection(
     root: &Path,
     settings: &Settings,
     previews: &Previews,
     declared: &[Declared],
     app: &App,
-    all: bool,
     prefixes: &[Prefix],
 ) -> Result<AppSelection, String> {
     let test = settings::of_app(&settings.tests, app).ok_or_else(|| {
@@ -115,49 +115,43 @@ fn app_selection(
             app.name
         )
     })?;
-    let names: Vec<_> = declared
+    let names: Vec<Name> = declared.iter().map(|d| d.name.clone()).collect();
+    let mut selected: Vec<String> = capture::selected(&names, app, prefixes, false)
+        .map_err(|e| e.to_string())?
         .iter()
-        .map(|d| &d.name)
+        .map(Name::to_string)
+        .collect();
+    selected.sort();
+    let selected_screens: BTreeSet<&str> = selected.iter().map(|text| screen_of(text)).collect();
+    let mut of_screens: Vec<(String, &Name)> = names
+        .iter()
         .filter(|name| name.app() == app)
+        .map(|name| (name.to_string(), name))
+        .filter(|(text, _)| selected_screens.contains(screen_of(text)))
         .collect();
-    let mut selected: Vec<_> = names
-        .iter()
-        .filter(|name| all || prefixes.iter().any(|prefix| prefix.matches(name)))
-        .map(|name| (name.to_string(), *name))
-        .collect();
-    if selected.is_empty() {
-        return Err(format!("The app {} declares no shot.", app.name));
-    }
-    selected.sort_by(|a, b| a.0.cmp(&b.0));
-    let has_board = |name| lint::has_board(root, &settings.preview_calls, previews, name);
-    let mut without_board = Vec::new();
-    let mut drawn_screens = BTreeSet::new();
-    for (text, name) in &selected {
-        if has_board(name) {
-            drawn_screens.insert(screen_of(text).to_string());
-        } else {
-            without_board.push(text.clone());
-        }
-    }
+    of_screens.sort_by(|a, b| a.0.cmp(&b.0));
     let mut screens: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for name in names {
-        let text = name.to_string();
-        let screen = screen_of(&text);
-        if drawn_screens.contains(screen) && has_board(name) {
-            // A scene's name has no `_`, so two screens never make one name.
-            screens
-                .entry(screen.replace('.', "_"))
-                .or_default()
-                .push(text);
+    let mut drawn = BTreeSet::new();
+    let mut without_board = Vec::new();
+    for (text, name) in of_screens {
+        let chosen = selected.binary_search(&text).is_ok();
+        // A scene's name has no `_`, so two screens never make one name.
+        let screen = screen_of(&text).replace('.', "_");
+        if lint::no_board(root, &settings.preview_calls, previews, name)?.is_none() {
+            if chosen {
+                drawn.insert(screen.clone());
+            }
+            screens.entry(screen).or_default().push(text);
+        } else if chosen {
+            without_board.push(text);
         }
     }
-    for scenes in screens.values_mut() {
-        scenes.sort();
-    }
+    // A screen is drawn when a selected scene of it has a board.
+    screens.retain(|screen, _| drawn.contains(screen));
     Ok(AppSelection {
         test: test.clone(),
         scale: backend::of(app.platform).shot_scale().to_string(),
-        scenes: selected.into_iter().map(|(text, _)| text).collect(),
+        scenes: selected,
         without_board,
         screens,
     })
@@ -166,7 +160,8 @@ fn app_selection(
 /// The screen whose boards one drawing draws: the name of a scene without its
 /// last part.
 fn screen_of(scene: &str) -> &str {
-    scene.rsplit_once('.').map_or(scene, |(screen, _)| screen)
+    let (screen, _) = scene.rsplit_once('.').expect("a scene's name has a dot");
+    screen
 }
 
 /// Why <prefix> is refused: it selects none of <declared>. Names the scenes

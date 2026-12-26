@@ -42,9 +42,13 @@ shots_draw(
     )
 
 def _shots_selection_impl(rctx):
-    selection = {"apps": {}, "volume": "", "version": 1}
+    selection = {"apps": {}, "volume": ""}
     path = rctx.getenv("SHOTS_SELECTION", "")
     if path:
+        # A relative path would name a file of this repository, not the one
+        # that `shots-test select --into` wrote in the app repo.
+        if not path.startswith("/"):
+            fail("SHOTS_SELECTION is %s, and has to be an absolute path" % path)
         file = rctx.path(path)
         rctx.watch(file)
         selection = json.decode(rctx.read(file))
@@ -72,7 +76,7 @@ shots_prepare(
 """.format(inputs = repr(_INPUTS), groups = repr(screens))
 
     for platform in _PLATFORMS:
-        part = {"apps": {}, "version": selection["version"]}
+        part = {"apps": {}}
         drawings = []
         if platform in apps:
             app = apps[platform]

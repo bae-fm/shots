@@ -622,20 +622,13 @@ fn records_of(
     records
 }
 
-/// Whether a difference fails a scene, as findings.json's `level` says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Weight {
-    Finding,
-    Warning,
-}
-
 /// One finding or warning of a scene as a test's shots.json writes it
 /// (shots_test.rs): a findings.json record without its scene and its
 /// measurements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Difference {
-    pub(crate) level: Weight,
+    #[serde(flatten)]
+    pub(crate) level: Level,
     pub(crate) kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) component: Option<String>,
@@ -652,17 +645,17 @@ pub(crate) fn differences(
 ) -> Vec<Difference> {
     records_of(scene, analysis, board, failing, |_| false)
         .into_iter()
-        .map(|record| Difference {
-            level: match record.level {
-                Level::Finding => Weight::Finding,
-                Level::Warning { .. } => Weight::Warning,
-            },
-            kind: serde_json::to_value(&record.what)
-                .ok()
-                .and_then(|what| what["kind"].as_str().map(str::to_string))
-                .expect("a record's kind is the tag it serializes"),
-            component: record.component,
-            sentence: record.sentence,
+        .map(|record| {
+            let what = serde_json::to_value(&record.what).expect("a record serializes");
+            Difference {
+                level: record.level,
+                kind: what["kind"]
+                    .as_str()
+                    .expect("a record's kind is the tag it serializes")
+                    .to_string(),
+                component: record.component,
+                sentence: record.sentence,
+            }
         })
         .collect()
 }
