@@ -4,14 +4,15 @@ shots checks an app's screenshots against the app's design boards. It contains:
 
 - `drawing/`, the Rust crate that draws and reads boards, with the program
   `shots-draw`.
-- `shots/`, the Rust crate with the programs `shots-compare` and
+- `shots/`, the Rust crate with the programs `shots-test`, `shots-compare` and
   `shots-harness`, and the checker that `builds shots` runs.
 - `boards/`, the Rust crate that reads a repo's design files from a folder or a
   commit.
 - `shots/harness/`, the sources of the code that takes shots inside an app's own
   tests, one folder for each platform (mac, ios, android).
 - `shots/rules.bzl` and `shots/take.bzl`, the Bazel rules that an app repo runs
-  its shots through.
+  its shots through, and `shots/selection.bzl` and `shots/shots_test.bzl`, those
+  of the test below.
 
 An app repo takes the Bazel module `shots` and names its targets as
 `@shots//shots:...` and `@shots//boards:...`. The module registers no toolchain
@@ -20,6 +21,68 @@ for a root module: its toolchains and test-only dependencies are
 
 `shots-harness <platform> --into <folder>` writes the harness sources of a
 platform into a folder, which an app's tests compile.
+
+## The test that compares shots with boards
+
+One test of each app draws the scenes that somebody names, compares each with
+its board, and leaves a file that says which of them differ and how.
+
+An app repo gives each app a test with `shots_test` (`shots/shots_test.bzl`),
+around the test that takes the app's shots, names it in `.shots` with an
+`app-shots <app> <test>` line, and declares `shots_selection`
+(`shots/selection.bzl`) in its `MODULE.bazel`. A run is two commands:
+
+    bazel run @shots//shots:shots-test -- select --into <file> --volume <volume> <prefix>...
+    bazel test <test> --repo_env=SHOTS_SELECTION=<file>
+
+A prefix selects the scenes whose names start with it, and `=<name>` one scene.
+`--all` in place of the prefixes selects each scene of each app.
+
+The test compares each shot with its board and passes when it compared each,
+also when some differ. A scene that could not be drawn, or has no board, fails
+it.
+
+`bazel run @shots//shots:shots-test -- again <folder>` compares the pictures of
+a folder of a test's outputs again with this checker, and prints the differences
+that the folder's `shots.json` has and this checker does not find, and those
+that are new.
+
+### The selection
+
+`select` writes it, and the repository rule `shots_selection` and the test read
+it:
+
+```json
+{ "version": 1, "volume": "/Volumes/Builds",
+  "apps": { "mac": { "test": "//app:compared_shots", "scale": "2",
+                     "scenes": ["mac.welcome.join"], "without_board": [],
+                     "screens": { "mac_welcome": ["mac.welcome.create", "mac.welcome.join"] } } } }
+```
+
+`scenes` are the ones to draw, in name order. `screens` are the drawings that
+cover them, each with the scenes of its screen that have a board.
+`without_board` are the selected scenes with no board.
+
+### The result
+
+The test writes `shots.json` into its undeclared outputs, one for each shard:
+
+```json
+{ "version": 1, "app": "mac",
+  "scenes": [ { "name": "mac.welcome.join", "state": "differs",
+                "differences": [ { "level": "warning", "kind": "region", "component": "MacField",
+                                   "sentence": "The pictures differ in the area …" } ],
+                "shot": "<sha256>-<size>", "board": "<sha256>-<size>",
+                "shot_list": "<sha256>-<size>", "board_list": "<sha256>-<size>" } ] }
+```
+
+`state` is `alike`, `differs` or `failed`. A failed scene has `why` in place of
+the differences and the digests. `component` is left out when no component
+draws the element. `shot` and `board` name the two pictures in the store, and
+`shot_list` and `board_list` name their element lists. Beside
+`shots.json` are `<name>.shot.png` and `<name>.shot.json` for each scene that
+the app drew, and `<name>.board.png` and `<name>.board.json` for each that
+differs. A Mac picture is kept without its colour profile.
 
 ## Where boards are drawn
 
