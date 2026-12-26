@@ -430,13 +430,51 @@ extension ShotRenderer {
                 else if !keyed.isKeyWindow {
                     keyed.makeKeyAndOrderFront(nil)
                 }
-                return app.isActive && keyed.isKeyWindow
+                return holdsKeyFocus(keyed)
             }
         }
         catch is Wait.TimedOut {
             logFocus(of: window, scene: scene)
             throw ShotError.windowNotKey(scene.id, focus: .now())
         }
+    }
+
+    /// Whether `window` holds the Mac's key focus.
+    private static func holdsKeyFocus(_ window: NSWindow) -> Bool {
+        NSApplication.shared.isActive && window.isKeyWindow
+    }
+
+    /// What `capture` returns, or nil when `window`'s key holder, which
+    /// `takeKeyFocus` made key, did not hold the key focus throughout. Another
+    /// app can take the focus at any time, and AppKit then draws the default
+    /// button without its accent, whatever appearance the window has
+    /// (`KeyAppearance`). A loss counts even when the focus is back by the end,
+    /// since the pictures can come from between the two.
+    static func whileKeyFocusHolds(
+        _ window: NSWindow,
+        dressing: any ShotDressing,
+        scene: ShotScene,
+        capture: @MainActor () async throws -> Capture
+    ) async throws -> Capture? {
+        let lost = OSAllocatedUnfairLock(initialState: false)
+        let listener =
+            Wait.Notice(
+                NSWindow.didResignKeyNotification,
+                of: keyHolder(of: window, dressing: dressing)
+            )
+            .listen { lost.withLock { $0 = true } }
+        defer { listener.stop() }
+        let taken = try await capture()
+        // The scene can have put up another key holder meanwhile.
+        guard !lost.withLock({ $0 }),
+            holdsKeyFocus(keyHolder(of: window, dressing: dressing))
+        else {
+            logger.info(
+                "scene \(scene.id) lost the key focus during its capture; front app \(FocusHolder.now())"
+            )
+            return nil
+        }
+        return taken
     }
 
     /// The window that draws as key while `window` is shown in use. An alert

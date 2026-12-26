@@ -136,6 +136,12 @@ writes the pictures of each pair it compared beside the shots, as
 `<name>@macos.refused-<pair>-over-black.png` and
 `<name>@macos.refused-<pair>-over-white.png`, and names the files in the reason.
 
+macOS draws some scenes as in use only while their window has the Mac's keyboard
+focus, such as an alert with a default button in the accent color. The Mac
+harness gives such a window the focus and takes the scene again when the window
+lost the focus during the capture. A scene whose window does not get the focus
+before its time runs out fails.
+
 ## Element lists
 
 A shot's element list and a board's list the elements that a screen reader

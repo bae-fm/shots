@@ -540,6 +540,71 @@ private final class Activation {
     }
 }
 
+/// Another app's taking of the Mac's key focus from a scene's alert, once,
+/// after the alert is key in the scene's turn and before the capture.
+@MainActor
+private final class FocusTheft {
+    private enum Progress {
+        case waiting, asked, done
+    }
+
+    private let givesBack: Bool
+    private var progress = Progress.waiting
+    private var picturesUntilGivenBack = 3
+
+    /// With `givesBack`, the alert has the focus again once the window server
+    /// has taken the three pictures that a still scene needs.
+    init(givesBack: Bool) {
+        self.givesBack = givesBack
+    }
+
+    /// Whether `host`'s window shows its alert, and the theft is over when the
+    /// alert was key.
+    func isDrawn(in host: NSView) -> Bool {
+        guard let alert = host.window?.attachedSheet else { return false }
+        switch progress {
+        case .waiting:
+            guard alert.isKeyWindow else { return true }
+            progress = .asked
+            #expect(
+                ShotRenderer.finder?.activate(from: .current, options: [])
+                    == true
+            )
+            return false
+        case .asked:
+            guard !NSApplication.shared.isActive else { return false }
+            progress = .done
+            return true
+        case .done:
+            return true
+        }
+    }
+
+    /// Gives the focus back once the last picture of the still scene is
+    /// taken.
+    func pictureTaken() async throws {
+        picturesUntilGivenBack -= 1
+        guard givesBack, picturesUntilGivenBack == 0 else { return }
+        let app = NSApplication.shared
+        let alert = try #require(app.windows.compactMap(\.attachedSheet).first)
+        app.activate(ignoringOtherApps: true)
+        try await Wait.until(
+            notices: [
+                Wait.Notice(NSWindow.didBecomeKeyNotification, of: nil),
+                Wait.Notice(
+                    NSApplication.didBecomeActiveNotification,
+                    of: nil
+                ),
+            ]
+        ) {
+            if app.isActive, !alert.isKeyWindow {
+                alert.makeKeyAndOrderFront(nil)
+            }
+            return app.isActive && alert.isKeyWindow
+        }
+    }
+}
+
 /// The view a test's sheet holds, which the test keeps past the scene.
 @MainActor
 private final class HeldView {
@@ -2141,6 +2206,96 @@ struct ShotDisplayTests {
         #expect(turns.taken == 1)
     }
 
+    /// AppKit draws an alert's default button in the accent only while the
+    /// alert holds the Mac's key focus: a scene whose alert loses the focus
+    /// to another app during its turn is captured again with the focus,
+    /// although the alert has the focus back once its pictures are taken.
+    @Test(arguments: [false, true])
+    func anAlertThatLosesTheKeyFocusIsShotAgain(
+        givenBack: Bool
+    ) async throws {
+        let theft = FocusTheft(givesBack: givenBack)
+        let scene = ShotScene(
+            id: "an alert that loses the key focus",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                AlertRaising(title: "Alert words"),
+                isDrawn: { theft.isDrawn(in: $0) }
+            )
+        }
+        let capture = try await render(
+            scene,
+            on: try ShotDisplay.leased(),
+            windowServer: WatchedWindowServer(
+                afterPicture: { try await theft.pictureTaken() }
+            )
+        )
+        #expect(try drawsDefaultButtonInAccent(capture))
+    }
+
+    /// An alert that comes up once the renderer has found that its scene
+    /// needs no key focus sends the scene to a turn, where the alert's
+    /// default button draws in the accent.
+    @Test
+    func anAlertThatComesUpDuringTheCaptureIsShotInATurn() async throws {
+        let raiser = AlertRaising.Raiser()
+        raiser.title = "Alert words"
+        var window: NSWindow?
+        let scene = ShotScene(
+            id: "an alert that comes late",
+            size: CGSize(width: 600, height: 400),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(
+                Color.clear,
+                isDrawn: {
+                    window = $0.window
+                    return true
+                }
+            )
+        }
+        let turns = TurnCount()
+        let capture = try await ShotRenderer.render(
+            scene,
+            in: PlainLook(),
+            boardSizes: ShotBoardSizes(""),
+            on: try ShotDisplay.leased(),
+            foreground: CountedForeground(turns: turns),
+            windowServer: WatchedWindowServer(
+                beforePicture: {
+                    // The alert comes up as its view enters the window.
+                    if raiser.window == nil {
+                        window?.contentView?.addSubview(raiser)
+                    }
+                }
+            )
+        )
+        #expect(turns.taken == 1)
+        #expect(try drawsDefaultButtonInAccent(capture))
+    }
+
+    /// Whether the middle of the left edge of the "OK" button in `capture`,
+    /// clear of its word, has a colour rather than a grey.
+    private func drawsDefaultButtonInAccent(
+        _ capture: ShotRenderer.Capture
+    ) throws -> Bool {
+        let button = try #require(
+            capture.elements.elements.first { $0.label == "OK" }
+        )
+        let image = try #require(NSBitmapImageRep(data: capture.png))
+        var pixel = [Int](repeating: 0, count: 4)
+        image.getPixel(
+            &pixel,
+            atX: Int(button.bounds.x + 12) * ShotRenderer.scale,
+            y: Int(button.bounds.y + button.bounds.height / 2)
+                * ShotRenderer.scale
+        )
+        let most = max(pixel[0], pixel[1], pixel[2])
+        return most - min(pixel[0], pixel[1], pixel[2]) > 40
+    }
+
     private func visibleWindows() -> Set<Int> {
         Set(
             NSApplication.shared.windows.filter(\.isVisible)
@@ -2230,6 +2385,24 @@ private final class LatePictures: MacWindowServer {
         let taken = try await system.picture(of: area, sceneId: sceneId)
         defer { last = taken }
         return last ?? taken
+    }
+}
+
+/// The Mac's window server, which runs `beforePicture` and `afterPicture`
+/// around each picture it takes.
+@MainActor
+private struct WatchedWindowServer: MacWindowServer {
+    var beforePicture: @MainActor () async throws -> Void = {}
+    var afterPicture: @MainActor () async throws -> Void = {}
+
+    func mayShow(_ id: CGWindowID) -> Bool { SystemWindowServer().mayShow(id) }
+
+    func picture(of area: CGRect, sceneId: String) async throws -> CGImage {
+        try await beforePicture()
+        let taken = try await SystemWindowServer()
+            .picture(of: area, sceneId: sceneId)
+        try await afterPicture()
+        return taken
     }
 }
 

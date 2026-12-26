@@ -10,8 +10,9 @@ import SwiftUI
 /// scene drawn in use draws its windows as key and main (`KeyAppearance`)
 /// without making them key, unless its key window needs the Mac's key focus
 /// (`ShotForeground`): such a scene settles, then takes a turn, activates the
-/// app, makes its key window key, settles again, is captured and takes its
-/// windows down during the turn.
+/// app, makes its key window key, settles again, is captured, again whenever
+/// its key window lost the focus meanwhile, and takes its windows down during
+/// the turn.
 @MainActor
 enum ShotRenderer {
     /// Backing-store scale for every capture. Fixed rather than read from the
@@ -189,11 +190,18 @@ enum ShotRenderer {
                         scene: scene,
                         by: turnEnd
                     )
-                    // The key window draws its default button's accent and
-                    // its alert's glass as in use, which can change what the
-                    // scene shows.
-                    try await settleScene(by: turnEnd)
-                    return try await captureScene(by: turnEnd)
+                    let kept = try await whileKeyFocusHolds(
+                        window,
+                        dressing: dressing,
+                        scene: scene
+                    ) {
+                        // The key window draws its default button's accent
+                        // and its alert's glass as in use, which can change
+                        // what the scene shows.
+                        try await settleScene(by: turnEnd)
+                        return try await captureScene(by: turnEnd)
+                    }
+                    if let kept { return kept }
                 }
                 catch let change as WindowCapturePlacementChanged {
                     try await placeAgain(after: change, by: turnEnd)
@@ -201,15 +209,15 @@ enum ShotRenderer {
             }
         }
 
+        func needsTurn() -> Bool {
+            !scene.frame.isInactive && needsKeyFocus(window, dressing: dressing)
+        }
+
         let end = clock.now.advanced(by: HangGuard.sceneDuration)
         settling: while true {
             do {
                 try await settleScene(by: end)
-                if !scene.frame.isInactive,
-                    needsKeyFocus(window, dressing: dressing)
-                {
-                    break settling
-                }
+                if needsTurn() { break settling }
                 // The scene's own code can make one of its windows key, which
                 // makes the app active and takes the Mac's key focus from
                 // the app that held it. An active app's windows lose their
@@ -219,7 +227,11 @@ enum ShotRenderer {
                     returningTo: frontBeforeScene,
                     by: end
                 )
-                return try await captureScene(by: end)
+                let taken = try await captureScene(by: end)
+                // A window that needs the key focus, such as an alert, can
+                // come up during the capture, which draws it inactive.
+                if needsTurn() { break settling }
+                return taken
             }
             catch let change as WindowCapturePlacementChanged {
                 try await placeAgain(after: change, by: end)
