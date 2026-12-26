@@ -396,7 +396,7 @@ fn scenes(
     taken: Option<&Path>,
 ) -> Result<SceneList, String> {
     let previews = names::Previews::of(root)?;
-    let scene = |name: Name, scale| -> Result<Scene, String> {
+    let scene = |(name, scale): (Name, Option<f64>)| -> Result<Scene, String> {
         Ok(Scene {
             component: matches!(name, Name::Component(_)),
             board: lint::has_board(root, &settings.preview_calls, &previews, &name)?,
@@ -404,8 +404,10 @@ fn scenes(
             scale,
         })
     };
-    let mut scenes = Vec::new();
-    let mut list_app = |app: &App| -> Result<Vec<capture::Failed>, String> {
+    // The scenes an app lists, each with the scale of its shot, and the
+    // captures that failed.
+    type Listed = (Vec<(Name, Option<f64>)>, Vec<capture::Failed>);
+    let list_app = |app: &App| -> Result<Listed, String> {
         if taken.is_some() && !backend::of(app.platform).holds_capture_code() {
             let web = boards::in_scratch(&folders.cache, |out| {
                 capture_web(root, folders, settings, declared, selection, app, out)
@@ -413,10 +415,12 @@ fn scenes(
             })
             .map_err(|e| e.text())?;
             // Chrome takes the validated pages at its configured scale.
-            for name in web.names {
-                scenes.push(scene(name, Some(render::pages::SCALE))?);
-            }
-            return Ok(web.failed);
+            let listed = web
+                .names
+                .into_iter()
+                .map(|name| (name, Some(render::pages::SCALE)))
+                .collect();
+            return Ok((listed, web.failed));
         }
         let chosen = capture::taken(
             declared,
@@ -427,32 +431,36 @@ fn scenes(
         )
         .map_err(|e| e.to_string())?;
         let Some(from) = taken else {
-            for name in chosen.names {
-                scenes.push(scene(name, None)?);
-            }
-            return Ok(Vec::new());
+            let listed = chosen.names.into_iter().map(|name| (name, None)).collect();
+            return Ok((listed, Vec::new()));
         };
-        let mut shots = Vec::new();
+        let mut listed = Vec::new();
         let taken = capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
             match capture::read_scene(from, name) {
                 Ok(shot) => {
-                    shots.push((name.clone(), shot.list.scale));
+                    listed.push((name.clone(), Some(shot.list.scale)));
                     Vec::new()
                 }
                 Err(problems) => problems,
             }
         })
         .map_err(|e| e.to_string())?;
-        for (name, scale) in shots {
-            scenes.push(scene(name, Some(scale))?);
-        }
-        Ok(taken.failed)
+        Ok((listed, taken.failed))
     };
+    let mut scenes = Vec::new();
     let mut failed = Vec::new();
     let mut errors = Vec::new();
     for app in &selection.apps(settings)? {
-        match list_app(app) {
-            Ok(problems) => failed.extend(problems),
+        let checked = list_app(app).and_then(|(listed, problems)| {
+            // A board that cannot be read leaves the failed captures listed.
+            failed.extend(problems);
+            listed
+                .into_iter()
+                .map(&scene)
+                .collect::<Result<Vec<_>, _>>()
+        });
+        match checked {
+            Ok(of_app) => scenes.extend(of_app),
             Err(why) => errors.push(format!("{}: {why}", app.name)),
         }
     }
@@ -803,7 +811,18 @@ mod tests {
         std::fs::create_dir(repo.path().join("Shots")).unwrap();
         std::fs::write(
             repo.path().join("Shots/Shots.swift"),
-            r#"ShotScene(id: "mac.component.row.label", frame: .sheet) { }"#,
+            "ShotScene(id: \"mac.component.row.label\", frame: .sheet) { }\n\
+             ShotScene(id: \"mac.welcome.a\", frame: .sheet) { }",
+        )
+        .unwrap();
+        // One scene's capture left a shot and the other's failed.
+        let taken = tempfile::tempdir().unwrap();
+        let name = Name::parse("mac.component.row.label", &Apps::default()).unwrap();
+        let list = shots::tests::LIST.replace("mac.welcome.a", &name.to_string());
+        shots::tests::write_pair(taken.path(), &name, &list, 800, 380);
+        std::fs::write(
+            taken.path().join("mac.welcome.a@macos.failed"),
+            "the scene did not settle",
         )
         .unwrap();
         let settings = Settings::parse("shots-declared mac Shots\n").unwrap();
@@ -821,10 +840,14 @@ mod tests {
             &settings,
             &declared,
             &selection,
-            None,
+            Some(taken.path()),
         )
         .unwrap();
         assert!(listing.scenes.is_empty());
+        let [failed] = &listing.failed[..] else {
+            panic!("one failed capture: {}", listing.failed.len());
+        };
+        assert_eq!(failed.name.to_string(), "mac.welcome.a");
         let [error] = &listing.errors[..] else {
             panic!("one error: {:?}", listing.errors);
         };
