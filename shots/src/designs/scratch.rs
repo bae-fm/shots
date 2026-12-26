@@ -16,6 +16,7 @@ use std::path::Path;
 
 use boards::{BOARD_SUFFIX, CANVAS, MOCKS, Source, board_name, canvas_size};
 use serde::Serialize;
+use url::Url;
 
 use super::board::{Boards, Parts, page};
 use super::system::System;
@@ -241,7 +242,7 @@ pub(super) fn list(repo: Repo) -> Result<String> {
             listed.push(match board_name(&file) {
                 Ok(board) => Listed::Board {
                     checkout: checkout.clone(),
-                    link: format!("/design/{project}/scratch/{checkout}/{board}"),
+                    link: view_link(&project, &checkout, &board),
                     board,
                 },
                 Err(error) => Listed::Unnamed {
@@ -253,6 +254,16 @@ pub(super) fn list(repo: Repo) -> Result<String> {
         }
     }
     serde_json::to_string(&listed).map_err(|e| format!("writing the list: {e}"))
+}
+
+/// The address of the view of <board> of <checkout> on a server of the views.
+/// A folder's name may hold what an address reads as its own, such as `#`.
+fn view_link(project: &str, checkout: &str, board: &str) -> String {
+    let mut url = Url::parse("http://server/design").expect("a fixed address parses");
+    url.path_segments_mut()
+        .expect("an http address has path segments")
+        .extend([project, "scratch", checkout, board]);
+    url.path().to_string()
 }
 
 /// The files of the scratch boards in the checkout at <top>, by name. A

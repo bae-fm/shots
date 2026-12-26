@@ -337,6 +337,13 @@ fn parse(json: &str) -> Result<Tokens> {
     serde_json::from_str(json).context(|| "reading the tokens".to_string())
 }
 
+/// What selects the colors of the theme <id>, the <at>th of the tokens: the
+/// first theme's are the root's too.
+pub fn theme_selector(at: usize, id: &str) -> String {
+    let root = if at == 0 { ":root, " } else { "" };
+    format!("{root}[data-theme=\"{id}\"]")
+}
+
 /// The stylesheet of the tokens in <json>, the text of a tokens.json.
 pub fn tokens_css(json: &str) -> Result<String> {
     let tokens = parse(json)?;
@@ -346,11 +353,7 @@ pub fn tokens_css(json: &str) -> Result<String> {
     )];
     for (at, theme) in tokens.color.themes.iter().enumerate() {
         let id = &theme.id;
-        let mut block = vec![if at == 0 {
-            format!(":root, [data-theme=\"{id}\"] {{")
-        } else {
-            format!("[data-theme=\"{id}\"] {{")
-        }];
+        let mut block = vec![format!("{} {{", theme_selector(at, id))];
         for token in &tokens.color.tokens {
             block.push(format!("  --{}: {};", token.name, token.value_in(id)?));
         }

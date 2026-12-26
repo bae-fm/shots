@@ -35,21 +35,43 @@ pub fn board_path(name: &str) -> String {
     format!("{MOCKS}/{name}{BOARD_SUFFIX}")
 }
 
-/// The names of the boards that board markup <body> mounts (`dc-import`).
+/// The names of the boards that board markup <body> mounts (`dc-import`), one
+/// for each tag. A tag that names none gives "", which is no board's name, so
+/// whoever follows the mounts fails on it.
 pub fn imports(body: &str) -> Vec<String> {
     body.split("<dc-import")
         .skip(1)
-        .filter(|rest| rest.starts_with(char::is_whitespace))
-        .filter_map(|rest| {
-            // The `name` attribute, wherever it stands in the tag.
-            let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
-            let (at, found) = tag
-                .match_indices("name=\"")
-                .find(|(at, _)| tag[..*at].ends_with(char::is_whitespace))?;
-            let value = &tag[at + found.len()..];
-            Some(value[..value.find('"')?].to_string()).filter(|name| !name.is_empty())
-        })
+        .filter(|rest| rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '>' | '/')))
+        .map(|rest| attribute(rest, "name").unwrap_or_default().to_string())
         .collect()
+}
+
+/// The value of the attribute <wanted> of the tag whose text after its name
+/// starts <rest>.
+fn attribute<'a>(mut rest: &'a str, wanted: &str) -> Option<&'a str> {
+    let ends_word = |c: char| c.is_whitespace() || c == '>';
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        if rest.is_empty() || rest.starts_with('>') {
+            return None;
+        }
+        let end = rest
+            .find(|c: char| ends_word(c) || matches!(c, '=' | '/'))
+            .unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        rest = after.trim_start();
+        let Some(value) = rest.strip_prefix('=').map(str::trim_start) else {
+            continue;
+        };
+        let (value, after) = match value.chars().next() {
+            Some(quote @ ('"' | '\'')) => value[1..].split_once(quote)?,
+            _ => value.split_at(value.find(ends_word).unwrap_or(value.len())),
+        };
+        if name == wanted {
+            return Some(value);
+        }
+        rest = after;
+    }
 }
 
 /// The x and y that <canvas>, a parsed `canvas.json`, gives board file

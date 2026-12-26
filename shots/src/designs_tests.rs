@@ -462,6 +462,36 @@ fn the_scratch_list_has_the_scratch_boards_of_every_checkout() {
 }
 
 #[test]
+fn a_scratch_boards_link_encodes_the_name_of_its_checkout() {
+    let design = Design::new();
+    let side = tempfile::tempdir().unwrap();
+    let side = side.path().join("side #1?");
+    design.run(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "side",
+        side.to_str().unwrap(),
+    ]);
+    fixture::write(&side, "design/mocks/scratch.side.dc.html", &board("Side"));
+    let root = design.root();
+    let repo = Repo {
+        git: &design.git,
+        root: &root,
+        folders: &design.folders,
+    };
+
+    let list: Value = serde_json::from_str(&scratch::list(repo).unwrap()).unwrap();
+
+    let main = root.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        list[0]["link"],
+        format!("/design/{main}/scratch/side%20%231%3F/scratch.side")
+    );
+}
+
+#[test]
 fn the_view_of_a_changed_board_has_both_sides_at_the_canvas_size() {
     let design = Design::new();
     design.write("design/mocks/app.list.dc.html", &board("A new list"));

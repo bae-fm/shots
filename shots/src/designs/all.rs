@@ -23,7 +23,7 @@ use std::path::Path;
 
 use boards::colors::{self, Comparison, Switch};
 use boards::preview::{self, Card, Group};
-use boards::tokens::{Specimen, Theme, specimen};
+use boards::tokens::{Specimen, Theme, specimen, theme_selector};
 use boards::{CANVAS, Source, TOKENS_JSON};
 use serde::Serialize;
 
@@ -378,8 +378,7 @@ fn colors_of(from: &Source, folder: &Path) -> Result<Colors> {
 }
 
 /// <switches> as the page draws them: each option with the CSS rules that
-/// give its colors in each of <themes>, the first theme's on `:root` too, as
-/// tokens.css writes them.
+/// give its colors in each of <themes>, which override tokens.css's.
 fn switches(switches: Vec<Switch>, themes: &[Theme]) -> Vec<PageSwitch> {
     let css = |declarations: &[String]| -> String {
         themes
@@ -387,8 +386,7 @@ fn switches(switches: Vec<Switch>, themes: &[Theme]) -> Vec<PageSwitch> {
             .zip(declarations)
             .enumerate()
             .map(|(at, (theme, declarations))| {
-                let root = if at == 0 { ":root, " } else { "" };
-                format!("{root}[data-theme=\"{}\"] {{ {declarations} }}\n", theme.id)
+                format!("{} {{ {declarations} }}\n", theme_selector(at, &theme.id))
             })
             .collect()
     };
