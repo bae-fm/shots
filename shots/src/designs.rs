@@ -19,7 +19,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use boards::{Folders, Git, Source};
+use boards::{BOARD_SUFFIX, Folders, Git, MOCKS, Source};
 use url::Url;
 
 use crate::cli::DesignsArgs;
@@ -44,15 +44,39 @@ impl<'a> Repo<'a> {
         Source::Dir(self.root)
     }
 
-    /// origin/main, which fails here when the repo has none.
-    fn main(self) -> Result<Source<'a>> {
-        let main = Source::Commit {
+    /// The files of the commit <rev>.
+    fn commit<'c>(self, rev: &'c str) -> Source<'c>
+    where
+        'a: 'c,
+    {
+        Source::Commit {
             git: self.git,
             repo: self.root,
-            rev: MAIN,
-        };
-        main.check().map_err(text)?;
-        Ok(main)
+            rev,
+        }
+    }
+
+    /// The commit of origin/main, which fails when the repo has none. A
+    /// command reads that one commit, though origin/main moves while it draws.
+    fn main_commit(self) -> Result<String> {
+        let commit = self.commit(MAIN).check().map_err(text)?;
+        Ok(commit.expect("a commit source names a commit"))
+    }
+
+    /// The boards of <commit>, written into a scratch folder, which reads each
+    /// with no run of git.
+    fn export_mocks(self, commit: &str) -> Result<tempfile::TempDir> {
+        let export = tempfile::tempdir().map_err(|e| format!("making a scratch folder: {e}"))?;
+        boards::export(
+            self.git,
+            self.root,
+            commit,
+            &[MOCKS.to_string()],
+            export.path(),
+            "the boards",
+        )
+        .map_err(text)?;
+        Ok(export)
     }
 
     /// The name of the repo: the folder of its main checkout.
@@ -166,6 +190,20 @@ fn count(n: usize, thing: &str) -> String {
 /// The sentence of a failure to read the design files.
 fn text(error: boards::Error) -> String {
     error.text()
+}
+
+/// The board files in the mocks of the checkout at <top>, by name.
+fn board_files(top: &Path) -> std::io::Result<Vec<String>> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(top.join(MOCKS))? {
+        let file = entry?.file_name();
+        let file = file.to_string_lossy();
+        if file.ends_with(BOARD_SUFFIX) {
+            files.push(file.into_owned());
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 /// Writes <contents> into the file <path>.

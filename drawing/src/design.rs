@@ -7,7 +7,6 @@ use crate::names::{Name, Previews};
 use crate::render::preview::{REACT, REACT_DOM};
 use crate::settings::{Markers, Preview, Settings};
 use boards::{MOCKS, Source, board_path};
-use regex::Regex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -271,7 +270,6 @@ fn board_file(root: &Path, name: &str) -> PathBuf {
 /// The board's file and every part it mounts with `dc-import`, parts of parts
 /// included, by name.
 pub(crate) fn reached(root: &Path, name: &str) -> Result<BTreeMap<String, PathBuf>, DesignError> {
-    let import = Regex::new(r#"<dc-import\s[^>]*?\bname="([^"]+)""#).unwrap();
     let mut files = BTreeMap::new();
     let mut pending = vec![(name.to_string(), name.to_string())];
     let mut seen = BTreeSet::new();
@@ -298,8 +296,8 @@ pub(crate) fn reached(root: &Path, name: &str) -> Result<BTreeMap<String, PathBu
             });
         }
         let html = String::from_utf8_lossy(&read(&file)?).into_owned();
-        for captures in import.captures_iter(&html) {
-            pending.push((captures[1].to_string(), part.clone()));
+        for mounted in boards::imports(&html) {
+            pending.push((mounted, part.clone()));
         }
         files.insert(part, file);
     }

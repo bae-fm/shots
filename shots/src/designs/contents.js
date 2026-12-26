@@ -2,9 +2,9 @@
 // at the page's right, under the Filter field. An entry is {name, subs, ...}
 // whose subs are entries too. The entry that the person has on screen is the
 // current one: the column marks it and opens its group. The functions that
-// draw use the page's `h`.
+// draw use `h` (frames.js).
 
-// The entries of a canvas page: its row headings (the server's `headings`,
+// The entries of a canvas page: its row headings (the page's `headings`,
 // each {name, y, boards} or, for a heading drawn once for each platform, {name,
 // subs} whose subs are such headings), each with the row it stands for: the
 // drawn <boards> that the heading names. A row with no drawn board has no

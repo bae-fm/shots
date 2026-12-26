@@ -115,12 +115,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var
 </script>
 <script>
 const data = JSON.parse(document.getElementById("data").textContent);
-const h = (tag, attrs, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
-  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined));
-  return el;
-};
 document.title = data.project + " designs";
 document.getElementById("title").textContent = data.project + " designs";
 document.getElementById("at").append("main at ", h("code", {title: data.commit}, data.commit.slice(0, 7)));
@@ -191,14 +185,15 @@ function canvasView(boards, onMove) {
   function show() {
     world.style.transform = "translate(" + x + "px, " + y + "px) scale(" + k + ")";
     world.style.setProperty("--k", k);
-    level.textContent = Math.round(k * 100) + "%";
+    const percent = Math.round(k * 100) + "%";
+    if (level.textContent !== percent) level.textContent = percent;
     const w = view.clientWidth, hh = view.clientHeight;
     for (const p of placed) {
       if (p.loaded) continue;
       const left = p.b.x * k + x, top = p.b.y * k + y;
       if (left < w && top < hh && left + p.b.w * k > 0 && top + p.b.h * k > 0) {
         p.loaded = true;
-        p.frame.setAttribute("src", root + "main/" + encodeURIComponent(p.b.name) + ".html#dark");
+        p.frame.setAttribute("src", root + p.b.file + "#dark");
       }
     }
     onMove((hh / 2 - y) / k);
@@ -316,7 +311,7 @@ function cardView(card) {
   if (card.error) box.append(h("div", {class: "problem"}, card.name + ": " + card.error));
   else {
     const frame = h("iframe", {class: "ds-prev", sandbox: frameSandbox, loading: "lazy", title: card.name,
-      style: "height: " + card.height + "px", src: root + "main/component/" + encodeURIComponent(card.name) + ".html"});
+      style: "height: " + card.height + "px", src: root + card.file});
     frame.addEventListener("load", () => sendRoom(frame));
     box.append(frame);
   }
@@ -346,14 +341,9 @@ if (data.colors.switches) for (const s of data.colors.switches) {
   picks.groups[s.name] = s.chosen;
   if (!data.colors.comparison || s.name !== data.colors.comparison.switch) picks.comparison[s.name] = s.chosen;
 }
-// The CSS of the options <pick> names, one rule per theme, the first
-// theme's on :root too, as tokens.css writes them.
+// The CSS of the options <pick> names.
 function pickedCss(pick) {
-  const c = data.colors;
-  return c.themes.map((theme, t) => {
-    const declarations = c.switches.filter(s => s.name in pick).map(s => s.options[pick[s.name]].declarations[t]).join("; ");
-    return (t ? "" : ":root, ") + "[data-theme=\"" + theme.id + "\"] { " + declarations + " }";
-  }).join("\n");
+  return data.colors.switches.filter(s => s.name in pick).map(s => s.options[pick[s.name]].css).join("");
 }
 function sendPick(frame) {
   const pick = picks[frame.dataset.pick];
@@ -458,10 +448,9 @@ function scratchView() {
   if (!scratch.boards.length) return h("div", {class: "dz-sub"}, "No checkout has a scratch board, a file design/mocks/scratch.<name>.dc.html that no commit holds.");
   const boards = scratch.boards.filter(b => matches(b.board || b.file));
   if (!boards.length) return noMatch();
-  const link = b => "/design/" + [project, "scratch", b.checkout, b.board].map(encodeURIComponent).join("/");
   return h("ul", {class: "scratch"}, boards.map(b => h("li", {},
     b.error ? h("span", {class: "problem"}, b.file + " in " + b.checkout + ": " + b.error)
-      : [h("a", {href: link(b)}, b.board), h("span", {class: "dz-sub"}, " in " + b.checkout)])));
+      : [h("a", {href: b.link}, b.board), h("span", {class: "dz-sub"}, " in " + b.checkout)])));
 }
 
 // The contents column: <rail> is its element, and <spy>() marks the entry on

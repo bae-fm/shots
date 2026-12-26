@@ -29,12 +29,6 @@ main h2 { margin: 24px 0 8px; font-size: 15px; }
 </script>
 <script>
 const data = JSON.parse(document.getElementById("data").textContent);
-const h = (tag, attrs, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
-  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined));
-  return el;
-};
 document.title = data.title;
 document.getElementById("title").textContent = data.title;
 
@@ -64,16 +58,15 @@ window.addEventListener("message", e => {
 });
 
 // A side of a board: its name above its frame, or above why it has none.
-function sideView(label, folder, board, problem) {
-  const path = folder + "/" + encodeURIComponent(board.name) + ".html";
+function sideView(label, side, board) {
   return h("div", {class: "side"}, h("h3", {}, label),
-    problem ? h("div", {class: "problem"}, problem) : frameView(path, board));
+    side.problem ? h("div", {class: "problem"}, side.problem) : frameView(side.file, board));
 }
 function sidesOf(board) {
-  if (board.beside === "new") return [sideView("New", "now", board, board.problem)];
+  if (board.beside === "new") return [sideView("New", board.now, board)];
   if (board.beside === "differs")
-    return [sideView("On main", "main", board, board.main_problem), sideView("In this checkout", "now", board, board.problem)];
-  return [board.problem ? h("div", {class: "problem"}, board.problem) : frameView("now/" + encodeURIComponent(board.name) + ".html", board)];
+    return [sideView("On main", board.main, board), sideView("In this checkout", board.now, board)];
+  return [frameView(board.file, board)];
 }
 document.getElementById("main").append(...data.groups.flatMap(group => [
   h("h2", {}, group.name),

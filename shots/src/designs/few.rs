@@ -8,13 +8,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use boards::{BOARD_SUFFIX, CANVAS, MOCKS, board_name, canvas_place, canvas_size};
+use boards::{CANVAS, MOCKS, Source, board_name};
 use serde::Serialize;
 
 use super::board::{Boards, Parts, page};
+use super::canvas::Placement;
 use super::scratch::is_scratch;
 use super::system::System;
-use super::{Repo, Result, canvas, count, fill, make_folder, script_json, swap, text, write_file};
+use super::{
+    Repo, Result, board_files, canvas, count, fill, make_folder, script_json, swap, text,
+    write_file,
+};
 
 const TEMPLATE: &str = include_str!("few.html");
 const FRAMES_SCRIPT: &str = include_str!("frames.js");
@@ -53,13 +57,29 @@ struct Group {
     boards: Vec<Shown>,
 }
 
-/// How a board stands to origin/main's.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+/// How a board stands to origin/main's, and what each of its frames loads.
+#[derive(Serialize)]
+#[serde(tag = "beside", rename_all = "lowercase")]
 enum Beside {
-    Same,
-    New,
-    Differs,
+    /// The board's page, from the page of the boards.
+    Same {
+        file: String,
+    },
+    New {
+        now: Side,
+    },
+    Differs {
+        main: Side,
+        now: Side,
+    },
+}
+
+/// One side of a board: its page, or why it cannot be drawn.
+#[derive(Serialize, Clone)]
+#[serde(untagged)]
+enum Side {
+    Drawn { file: String },
+    Failed { problem: String },
 }
 
 #[derive(Serialize)]
@@ -69,19 +89,8 @@ struct Shown {
     /// The size the canvas gives the board; without one its frame takes the
     /// size the board draws.
     size: Option<(u64, u64)>,
+    #[serde(flatten)]
     beside: Beside,
-    /// Why the checkout's board cannot be drawn.
-    problem: Option<String>,
-    /// Why origin/main's board cannot be drawn.
-    main_problem: Option<String>,
-}
-
-/// Where the canvas places a board.
-struct Place {
-    page: String,
-    title: Option<String>,
-    at: (f64, f64),
-    size: std::result::Result<(u64, u64), String>,
 }
 
 /// Writes the page of the boards of <repo>'s checkout whose names start with
@@ -94,12 +103,17 @@ pub(super) fn write(into: &Path, repo: Repo, prefixes: &[String]) -> Result<Writ
         &files.label(CANVAS),
     )?;
     let pages = canvas::pages(&index)?;
-    let places = places(&index, pages[0].0)?;
-    let main = repo.main()?;
+    let places: BTreeMap<&str, Placement> = canvas::placements(&index, pages[0].0)?
+        .into_iter()
+        .map(|place| (place.name, place))
+        .collect();
+    let commit = repo.main_commit()?;
+    let main = repo.commit(&commit);
     let here_system = System::read(&files, repo.folders)?;
     let main_system = System::read(&main, repo.folders)?;
+    let export = repo.export_mocks(&commit)?;
     let mut here = Boards::new(files);
-    let mut there = Boards::new(main);
+    let mut there = Boards::exported(Source::Dir(export.path()), main);
     swap::replace(into, |folder| {
         let now_folder = folder.join("now");
         let main_folder = folder.join("main");
@@ -114,34 +128,44 @@ pub(super) fn write(into: &Path, repo: Repo, prefixes: &[String]) -> Result<Writ
                 parts.ok_or_else(|| format!("{name} is no file in {}", files.label(MOCKS)))
             });
             let old = there.parts(name);
+            // Writes the page of a side into <side>, or says why it has none.
+            let mut side = |side: &str, parts: std::result::Result<&Parts, &String>| {
+                Ok::<_, String>(match parts {
+                    Ok(parts) => {
+                        let file = format!("{side}/{name}.html");
+                        write_file(&folder.join(&file), page(parts))?;
+                        Side::Drawn { file }
+                    }
+                    Err(problem) => {
+                        problems.push(problem.clone());
+                        Side::Failed {
+                            problem: problem.clone(),
+                        }
+                    }
+                })
+            };
             let beside = match (&now, &old) {
-                (_, Ok(None)) => Beside::New,
+                (now, Ok(None)) => Beside::New {
+                    now: side("now", now.as_ref())?,
+                },
                 (Ok(now), Ok(Some(old))) if now == old && here_system == main_system => {
-                    Beside::Same
+                    let file = format!("now/{name}.html");
+                    write_file(&folder.join(&file), page(now))?;
+                    Beside::Same { file }
                 }
-                _ => Beside::Differs,
-            };
-            let write = |folder: &Path, parts: &Parts| {
-                write_file(&folder.join(format!("{name}.html")), page(parts))
-            };
-            let problem = match &now {
-                Ok(parts) => {
-                    write(&now_folder, parts)?;
-                    None
+                (now, old) => {
+                    let old = old
+                        .as_ref()
+                        .map(|parts| parts.as_ref().expect("a board main lacks is new"));
+                    main_pages |= old.is_ok();
+                    Beside::Differs {
+                        main: side("main", old)?,
+                        now: side("now", now.as_ref())?,
+                    }
                 }
-                Err(problem) => Some(problem.clone()),
-            };
-            let main_problem = match &old {
-                Ok(Some(parts)) if beside == Beside::Differs => {
-                    write(&main_folder, parts)?;
-                    main_pages = true;
-                    None
-                }
-                Ok(_) => None,
-                Err(problem) => Some(problem.clone()),
             };
             let place = places.get(name.as_str());
-            let size = match place.map(|place| &place.size) {
+            let size = match place.map(|place| place.at.as_ref().and(place.size.as_ref())) {
                 Some(Ok(size)) => Some(*size),
                 Some(Err(problem)) => {
                     problems.push(problem.clone());
@@ -149,9 +173,6 @@ pub(super) fn write(into: &Path, repo: Repo, prefixes: &[String]) -> Result<Writ
                 }
                 None => None,
             };
-            for problem in problem.iter().chain(&main_problem) {
-                problems.push(problem.clone());
-            }
             shown.insert(
                 name.clone(),
                 Shown {
@@ -159,18 +180,19 @@ pub(super) fn write(into: &Path, repo: Repo, prefixes: &[String]) -> Result<Writ
                     title: place.and_then(|place| place.title.clone()),
                     size,
                     beside,
-                    problem,
-                    main_problem,
                 },
             );
         }
         if main_pages {
             main_system.write(&main_folder)?;
         }
-        let new = shown.values().filter(|b| b.beside == Beside::New).count();
+        let new = shown
+            .values()
+            .filter(|b| matches!(b.beside, Beside::New { .. }))
+            .count();
         let different = shown
             .values()
-            .filter(|b| b.beside == Beside::Differs)
+            .filter(|b| matches!(b.beside, Beside::Differs { .. }))
             .count();
         let boards = shown.len();
         let data = Data {
@@ -199,18 +221,11 @@ pub(super) fn write(into: &Path, repo: Repo, prefixes: &[String]) -> Result<Writ
 
 /// The names of the boards in the checkout at <root>.
 fn names_in(root: &Path) -> Result<Vec<String>> {
-    let mocks = root.join(MOCKS);
-    let listing = |e: std::io::Error| format!("listing {}: {e}", mocks.display());
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(&mocks).map_err(listing)? {
-        let file = entry.map_err(listing)?.file_name();
-        let file = file.to_string_lossy();
-        if file.ends_with(BOARD_SUFFIX) {
-            names.push(board_name(&file).map_err(text)?);
-        }
-    }
-    names.sort();
-    Ok(names)
+    board_files(root)
+        .map_err(|e| format!("listing {}: {e}", root.join(MOCKS).display()))?
+        .iter()
+        .map(|file| board_name(file).map_err(text))
+        .collect()
 }
 
 /// The boards among <names> whose names start with one of <prefixes>. A
@@ -252,43 +267,19 @@ fn distance(prefix: &str, name: &str) -> usize {
     row.into_iter().min().expect("the row has a first cell")
 }
 
-/// Where <index> places each board, by board name; <first> is the page of a
-/// board that names none.
-fn places(index: &serde_json::Value, first: &str) -> Result<BTreeMap<String, Place>> {
-    canvas::boards(index)?
-        .iter()
-        .map(|(file, entry)| {
-            let name = file
-                .strip_suffix(BOARD_SUFFIX)
-                .ok_or_else(|| format!("{CANVAS} places {file}, which is no board file"))?;
-            let at = canvas_place(index, file).map_err(text);
-            let size = canvas_size(index, file).map_err(text);
-            Ok((
-                name.to_string(),
-                Place {
-                    page: canvas::page_of(file, entry, first)?.to_string(),
-                    title: entry["title"].as_str().map(str::to_string),
-                    at: at.as_ref().copied().unwrap_or_default(),
-                    size: at.and(size),
-                },
-            ))
-        })
-        .collect()
-}
-
 /// <shown> under the canvas pages that place them, in the order of their rows,
 /// then the scratch boards and the boards on no page.
 fn groups(
     pages: &[(&str, &str)],
-    places: &BTreeMap<String, Place>,
+    places: &BTreeMap<&str, Placement>,
     mut shown: BTreeMap<String, Shown>,
 ) -> Result<Vec<Group>> {
     let mut groups = Vec::new();
     for (id, name) in pages {
-        let mut on: Vec<(&String, (f64, f64))> = places
+        let mut on: Vec<(&&str, (f64, f64))> = places
             .iter()
-            .filter(|(board, place)| place.page == *id && shown.contains_key(*board))
-            .map(|(board, place)| (board, place.at))
+            .filter(|(board, place)| place.page == *id && shown.contains_key(**board))
+            .map(|(board, place)| (board, place.at.as_ref().copied().unwrap_or_default()))
             .collect();
         on.sort_by(|a, b| {
             let ((ax, ay), (bx, by)) = (a.1, b.1);
@@ -296,7 +287,7 @@ fn groups(
         });
         let boards: Vec<Shown> = on
             .into_iter()
-            .map(|(board, _)| shown.remove(board).expect("the filter found it"))
+            .map(|(board, _)| shown.remove(*board).expect("the filter found it"))
             .collect();
         if !boards.is_empty() {
             groups.push(Group {
@@ -305,7 +296,10 @@ fn groups(
             });
         }
     }
-    if let Some(board) = shown.keys().find(|board| places.contains_key(*board)) {
+    if let Some(board) = shown
+        .keys()
+        .find(|board| places.contains_key(board.as_str()))
+    {
         return Err(format!(
             "{CANVAS} places {board} on a page that it does not list"
         ));

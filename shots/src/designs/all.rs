@@ -24,7 +24,7 @@ use std::path::Path;
 use boards::colors::{self, Comparison, Switch};
 use boards::preview::{self, Card, Group};
 use boards::tokens::{Specimen, Theme, specimen};
-use boards::{BOARD_SUFFIX, CANVAS, MOCKS, Source, TOKENS_JSON, canvas_place, canvas_size};
+use boards::{CANVAS, Source, TOKENS_JSON};
 use serde::Serialize;
 
 use super::board::{Boards, page};
@@ -86,6 +86,8 @@ enum Board {
     },
     Placed {
         name: String,
+        /// The board's page, from the page of all designs.
+        file: String,
         title: Option<String>,
         x: f64,
         y: f64,
@@ -109,10 +111,26 @@ enum Colors {
     },
     Read {
         themes: Vec<Theme>,
-        switches: Vec<Switch>,
+        switches: Vec<PageSwitch>,
         comparison: Option<Comparison>,
         groups: Vec<ColorsGroup>,
     },
+}
+
+/// A switch of the page: one button per option.
+#[derive(Serialize)]
+struct PageSwitch {
+    name: String,
+    /// The option whose colors tokens.json holds.
+    chosen: usize,
+    options: Vec<PageOption>,
+}
+
+#[derive(Serialize)]
+struct PageOption {
+    label: String,
+    dot: Option<String>,
+    css: String,
 }
 
 /// A group of colors: the names of the colors its swatches show.
@@ -161,8 +179,16 @@ struct Subgroup {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ComponentCard {
-    Failed { name: String, error: String },
-    Drawn { name: String, height: u64 },
+    Failed {
+        name: String,
+        error: String,
+    },
+    Drawn {
+        name: String,
+        height: u64,
+        /// The preview's page, from the page of all designs.
+        file: String,
+    },
 }
 
 /// Writes the page of all designs of origin/main of <repo> into <into>. A
@@ -170,28 +196,11 @@ enum ComponentCard {
 /// read, shows as that problem in its place; a canvas index that can't be read
 /// fails the command.
 pub(super) fn write(into: &Path, repo: Repo) -> Result<Written> {
-    let main = repo.main()?;
-    let commit = main
-        .check()
-        .map_err(text)?
-        .expect("a commit source names a commit");
-    let from = Source::Commit {
-        git: repo.git,
-        repo: repo.root,
-        rev: &commit,
-    };
+    let commit = repo.main_commit()?;
+    let from = repo.commit(&commit);
     // Each board is read once; the files of a commit are read from an export
     // of the mocks, which starts git once.
-    let export = tempfile::tempdir().map_err(|e| format!("making a scratch folder: {e}"))?;
-    boards::export(
-        repo.git,
-        repo.root,
-        &commit,
-        &[MOCKS.to_string()],
-        export.path(),
-        "the boards",
-    )
-    .map_err(text)?;
+    let export = repo.export_mocks(&commit)?;
     let exported = Source::Dir(export.path());
     let index = canvas::parse(
         &exported.read(CANVAS, "the canvas index").map_err(text)?,
@@ -259,26 +268,26 @@ fn pages(
         })
         .collect();
     let mut placed: BTreeMap<&str, Vec<Placed>> = BTreeMap::new();
-    for (file, entry) in canvas::boards(index)? {
-        let name = file
-            .strip_suffix(BOARD_SUFFIX)
-            .ok_or_else(|| format!("{CANVAS} places {file}, which is no board file"))?;
-        let on = canvas::page_of(file, entry, first)?;
+    for placement in canvas::placements(index, first)? {
+        let canvas::Placement {
+            name,
+            file,
+            page: on,
+            title,
+            at,
+            size,
+        } = placement;
         let Some(of) = pages.iter_mut().find(|page| page.id == on) else {
             return Err(format!(
                 "{CANVAS}: board {file} is on page {on}, which it does not list"
             ));
         };
-        let title = entry["title"].as_str().map(str::to_string);
-        let drawn = canvas_place(index, file)
-            .and_then(|at| Ok((at, canvas_size(index, file)?)))
-            .map_err(text)
-            .and_then(|found| {
-                let parts = boards
-                    .parts(name)?
-                    .ok_or_else(|| format!("{CANVAS} places {file}, which is no file"))?;
-                Ok((found, parts))
-            });
+        let drawn = at.and_then(|at| Ok((at, size?))).and_then(|found| {
+            let parts = boards
+                .parts(name)?
+                .ok_or_else(|| format!("{CANVAS} places {file}, which is no file"))?;
+            Ok((found, parts))
+        });
         of.boards.push(match drawn {
             Ok((((x, y), (w, h)), parts)) => {
                 write_file(&folder.join(format!("{name}.html")), page(&parts))?;
@@ -288,6 +297,7 @@ fn pages(
                 });
                 Board::Placed {
                     name: name.to_string(),
+                    file: format!("main/{name}.html"),
                     title,
                     x,
                     y,
@@ -363,8 +373,41 @@ fn colors_of(from: &Source, folder: &Path) -> Result<Colors> {
             })
             .collect(),
         comparison: palette.colors.comparison,
-        switches: palette.switches,
+        switches: switches(palette.switches, &palette.themes),
     })
+}
+
+/// <switches> as the page draws them: each option with the CSS rules that
+/// give its colors in each of <themes>, the first theme's on `:root` too, as
+/// tokens.css writes them.
+fn switches(switches: Vec<Switch>, themes: &[Theme]) -> Vec<PageSwitch> {
+    let css = |declarations: &[String]| -> String {
+        themes
+            .iter()
+            .zip(declarations)
+            .enumerate()
+            .map(|(at, (theme, declarations))| {
+                let root = if at == 0 { ":root, " } else { "" };
+                format!("{root}[data-theme=\"{}\"] {{ {declarations} }}\n", theme.id)
+            })
+            .collect()
+    };
+    switches
+        .into_iter()
+        .map(|switch| PageSwitch {
+            name: switch.name,
+            chosen: switch.chosen,
+            options: switch
+                .options
+                .into_iter()
+                .map(|option| PageOption {
+                    css: css(&option.declarations),
+                    label: option.label,
+                    dot: option.dot,
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// The components of <from>, with a page in <folder> for each one's preview.
@@ -390,6 +433,7 @@ fn components_of(from: &Source, repo: Repo, folder: &Path) -> Result<Components>
                     Ok((height, page)) => {
                         write_file(&folder.join(format!("{}.html", card.name)), page)?;
                         ComponentCard::Drawn {
+                            file: format!("main/component/{}.html", card.name),
                             name: card.name,
                             height,
                         }

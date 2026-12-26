@@ -1,10 +1,10 @@
 //! What the pages read of the canvas index (`boards::CANVAS`): its pages, the
 //! boards it places and its notes.
 
-use boards::CANVAS;
+use boards::{BOARD_SUFFIX, CANVAS, canvas_place, canvas_size};
 use serde_json::{Map, Value};
 
-use super::Result;
+use super::{Result, text};
 
 /// The canvas index in <file>, the text of the file.
 pub(super) fn parse(file: &str, label: &str) -> Result<Value> {
@@ -43,4 +43,38 @@ pub(super) fn page_of<'a>(name: &str, entry: &'a Value, first: &'a str) -> Resul
             "{CANVAS}: {name} gives the page {other}, which is no page id"
         )),
     }
+}
+
+/// A board that the canvas places.
+pub(super) struct Placement<'a> {
+    pub(super) name: &'a str,
+    /// The board's file, as the index names it.
+    pub(super) file: &'a str,
+    pub(super) page: &'a str,
+    pub(super) title: Option<String>,
+    /// Its x and y on the canvas, or why it has none.
+    pub(super) at: Result<(f64, f64)>,
+    /// Its width and height, or why it has none.
+    pub(super) size: Result<(u64, u64)>,
+}
+
+/// The boards <index> places, by file name; <first> is the page of a board
+/// that names none.
+pub(super) fn placements<'a>(index: &'a Value, first: &'a str) -> Result<Vec<Placement<'a>>> {
+    boards(index)?
+        .iter()
+        .map(|(file, entry)| {
+            let name = file
+                .strip_suffix(BOARD_SUFFIX)
+                .ok_or_else(|| format!("{CANVAS} places {file}, which is no board file"))?;
+            Ok(Placement {
+                name,
+                file,
+                page: page_of(file, entry, first)?,
+                title: entry["title"].as_str().map(str::to_string),
+                at: canvas_place(index, file).map_err(text),
+                size: canvas_size(index, file).map_err(text),
+            })
+        })
+        .collect()
 }

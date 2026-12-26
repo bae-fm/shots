@@ -37,15 +37,19 @@ pub fn board_path(name: &str) -> String {
 
 /// The names of the boards that board markup <body> mounts (`dc-import`).
 pub fn imports(body: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<dc-import name=\"") {
-        let after = &rest[start + "<dc-import name=\"".len()..];
-        let Some(end) = after.find('"') else { break };
-        names.push(after[..end].to_string());
-        rest = &after[end..];
-    }
-    names
+    body.split("<dc-import")
+        .skip(1)
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .filter_map(|rest| {
+            // The `name` attribute, wherever it stands in the tag.
+            let tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+            let (at, found) = tag
+                .match_indices("name=\"")
+                .find(|(at, _)| tag[..*at].ends_with(char::is_whitespace))?;
+            let value = &tag[at + found.len()..];
+            Some(value[..value.find('"')?].to_string()).filter(|name| !name.is_empty())
+        })
+        .collect()
 }
 
 /// The x and y that <canvas>, a parsed `canvas.json`, gives board file

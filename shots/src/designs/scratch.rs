@@ -19,7 +19,9 @@ use serde::Serialize;
 
 use super::board::{Boards, Parts, page};
 use super::system::System;
-use super::{Repo, Result, canvas, fill, make_folder, script_json, swap, text, write_file};
+use super::{
+    Repo, Result, board_files, canvas, fill, make_folder, script_json, swap, text, write_file,
+};
 
 const TEMPLATE: &str = include_str!("view.html");
 const FRAMES_SCRIPT: &str = include_str!("frames.js");
@@ -32,24 +34,35 @@ pub(super) fn is_scratch(name: &str) -> bool {
     name.starts_with(SCRATCH_PREFIX)
 }
 
-/// The frame of a side of the view.
-#[derive(Serialize, Clone)]
+/// The size of the frame of a drawn side.
+#[derive(Serialize, Clone, Copy)]
 #[serde(untagged)]
-enum Frame {
+enum Size {
     /// The size the canvas gives the board.
-    Sized { w: u64, h: u64 },
+    Canvas { w: u64, h: u64 },
     /// The size the board draws, for a board on no canvas.
     Fit { fit: bool },
+}
+
+/// What drawing.json says of a side of the view.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Frame<'a> {
+    Drawn(Size),
     /// origin/main has no file of the board.
-    Absent { absent: bool },
+    Absent {
+        absent: bool,
+    },
     /// Why the side has no drawing.
-    Failed { error: String },
+    Failed {
+        error: &'a str,
+    },
 }
 
 #[derive(Serialize)]
-struct Drawing {
-    now: Frame,
-    main: Frame,
+struct Drawing<'a> {
+    now: Frame<'a>,
+    main: Frame<'a>,
 }
 
 /// What view.html shows.
@@ -58,29 +71,38 @@ struct View<'a> {
     checkout: String,
     top: String,
     board: &'a str,
-    drawing: &'a Drawing,
+    drawing: &'a Drawing<'a>,
 }
 
-/// One side of the view: its frame, and its board's parts when it draws.
-struct Side {
-    frame: Frame,
-    parts: Option<Parts>,
+/// One side of the view.
+enum Side {
+    Drawn {
+        size: Size,
+        parts: Parts,
+    },
+    /// origin/main has no file of the board.
+    Absent,
+    Failed {
+        error: String,
+    },
 }
 
 impl Side {
-    fn failed(error: String) -> Side {
-        Side {
-            frame: Frame::Failed { error },
-            parts: None,
+    fn frame(&self) -> Frame<'_> {
+        match self {
+            Side::Drawn { size, .. } => Frame::Drawn(*size),
+            Side::Absent => Frame::Absent { absent: true },
+            Side::Failed { error } => Frame::Failed { error },
         }
     }
 }
 
-/// The frame of the board <name>, whose parts are <parts>, as <from> draws it.
+/// The side of the board <name>, whose parts are <parts>, as <from> draws it.
 fn drawn(from: &Source, name: &str, parts: Parts) -> Side {
-    let frame = || -> Result<Frame> {
+    let size = || -> Result<Size> {
+        let fit = Size::Fit { fit: true };
         if is_scratch(name) {
-            return Ok(Frame::Fit { fit: true });
+            return Ok(fit);
         }
         let index = canvas::parse(
             &from.read(CANVAS, "the canvas index").map_err(text)?,
@@ -88,17 +110,14 @@ fn drawn(from: &Source, name: &str, parts: Parts) -> Side {
         )?;
         let file = format!("{name}{BOARD_SUFFIX}");
         if !canvas::boards(&index)?.contains_key(&file) {
-            return Ok(Frame::Fit { fit: true });
+            return Ok(fit);
         }
         let (w, h) = canvas_size(&index, &file).map_err(text)?;
-        Ok(Frame::Sized { w, h })
+        Ok(Size::Canvas { w, h })
     };
-    match frame() {
-        Ok(frame) => Side {
-            frame,
-            parts: Some(parts),
-        },
-        Err(error) => Side::failed(error),
+    match size() {
+        Ok(size) => Side::Drawn { size, parts },
+        Err(error) => Side::Failed { error },
     }
 }
 
@@ -108,7 +127,8 @@ fn drawn(from: &Source, name: &str, parts: Parts) -> Side {
 pub(super) fn draw(into: &Path, repo: Repo, board: &str) -> Result<Vec<String>> {
     let name = board_name(board).map_err(text)?;
     let files = repo.files();
-    let main = repo.main()?;
+    let commit = repo.main_commit()?;
+    let main = repo.commit(&commit);
     let now = Boards::new(files).parts(&name);
     let old = Boards::new(main).parts(&name);
     if matches!((&now, &old), (Ok(None), Ok(None))) {
@@ -119,28 +139,27 @@ pub(super) fn draw(into: &Path, repo: Repo, board: &str) -> Result<Vec<String>> 
     }
     let now = match now {
         Ok(Some(parts)) => drawn(&files, &name, parts),
-        Ok(None) => Side::failed(format!("{name} is no file in {}", files.label(MOCKS))),
-        Err(error) => Side::failed(error),
+        Ok(None) => Side::Failed {
+            error: format!("{name} is no file in {}", files.label(MOCKS)),
+        },
+        Err(error) => Side::Failed { error },
     };
     let old = match old {
         Ok(Some(parts)) => drawn(&main, &name, parts),
-        Ok(None) => Side {
-            frame: Frame::Absent { absent: true },
-            parts: None,
-        },
-        Err(error) => Side::failed(error),
+        Ok(None) => Side::Absent,
+        Err(error) => Side::Failed { error },
     };
     let sides = [("now", files, &now), ("main", main, &old)];
     let problems = sides
         .iter()
-        .filter_map(|(_, _, side)| match &side.frame {
-            Frame::Failed { error } => Some(error.clone()),
+        .filter_map(|(_, _, side)| match side {
+            Side::Failed { error } => Some(error.clone()),
             _ => None,
         })
         .collect();
     swap::replace(into, |folder| {
         for (side, from, shown) in &sides {
-            if let Some(parts) = &shown.parts {
+            if let Side::Drawn { parts, .. } = shown {
                 let folder = folder.join(side);
                 make_folder(&folder)?;
                 System::read(from, repo.folders)?.write(&folder)?;
@@ -148,8 +167,8 @@ pub(super) fn draw(into: &Path, repo: Repo, board: &str) -> Result<Vec<String>> 
             }
         }
         let drawing = Drawing {
-            now: now.frame.clone(),
-            main: old.frame.clone(),
+            now: now.frame(),
+            main: old.frame(),
         };
         write_file(&folder.join("drawing.json"), script_json(&drawing)?)?;
         let view = View {
@@ -188,6 +207,8 @@ enum Listed {
     Board {
         checkout: String,
         board: String,
+        /// The address of the board's view on a server of the views.
+        link: String,
     },
     Unnamed {
         checkout: String,
@@ -212,6 +233,7 @@ pub(super) fn list(repo: Repo) -> Result<String> {
         .map(Path::new)
         .collect();
     tops.sort_by_key(|top| top.file_name());
+    let project = repo.name()?;
     let mut listed = Vec::new();
     for top in tops {
         let checkout = last_part(top)?;
@@ -219,6 +241,7 @@ pub(super) fn list(repo: Repo) -> Result<String> {
             listed.push(match board_name(&file) {
                 Ok(board) => Listed::Board {
                     checkout: checkout.clone(),
+                    link: format!("/design/{project}/scratch/{checkout}/{board}"),
                     board,
                 },
                 Err(error) => Listed::Unnamed {
@@ -236,21 +259,12 @@ pub(super) fn list(repo: Repo) -> Result<String> {
 /// checkout with no mocks, or whose folder is gone and that git still lists,
 /// has none.
 fn files_in(top: &Path) -> Result<Vec<String>> {
-    let mocks = top.join(MOCKS);
-    let listing = |e: std::io::Error| format!("listing {}: {e}", mocks.display());
-    let entries = match std::fs::read_dir(&mocks) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(listing(error)),
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let file = entry.map_err(listing)?.file_name();
-        let file = file.to_string_lossy();
-        if file.starts_with(SCRATCH_PREFIX) && file.ends_with(BOARD_SUFFIX) {
-            files.push(file.into_owned());
+    match board_files(top) {
+        Ok(mut files) => {
+            files.retain(|file| is_scratch(file));
+            Ok(files)
         }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(format!("listing {}: {error}", top.join(MOCKS).display())),
     }
-    files.sort();
-    Ok(files)
 }

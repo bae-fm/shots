@@ -1,3 +1,11 @@
+// An element <tag> with the attributes <attrs> and the children <kids>.
+const h = (tag, attrs, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
+  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined));
+  return el;
+};
+
 // A board's page in a frame, drawn at the board's own size (w by h) and
 // scaled into a box: the frame stays live HTML, so a larger scale shows it
 // sharp. A page that a server gives runs a frame's scripts in a sandbox that

@@ -137,14 +137,18 @@ fn parse(path: &str, file: String) -> Result<Part> {
         };
         body.replace_range(start..start + end + "</helmet>".len(), "");
     }
-    let script = file
-        .find("<script type=\"text/x-dc\"")
-        .and_then(|start| {
-            let tag_end = file[start..].find('>')? + start + 1;
-            let end = file[tag_end..].find("</script>")? + tag_end;
-            Some(file[tag_end..end].to_string())
-        })
-        .unwrap_or_else(|| NO_SCRIPT.to_string());
+    let script = match file.find("<script type=\"text/x-dc\"") {
+        None => NO_SCRIPT.to_string(),
+        Some(start) => {
+            let script = file[start..]
+                .find('>')
+                .map(|tag_end| &file[start + tag_end + 1..]);
+            let Some((script, _)) = script.and_then(|rest| rest.split_once("</script>")) else {
+                return Err(format!("{path} has a <script> that never closes"));
+            };
+            script.to_string()
+        }
+    };
     Ok(Part {
         body,
         style,

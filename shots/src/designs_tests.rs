@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 use boards::{Folders, Git};
 use chromiumoxide::cdp::browser_protocol::page::NavigateParams;
 use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
 use drawing::render::chrome::{Chrome, DrawPage};
 use drawing::render::fixture;
+use drawing::render::live::answering_fonts;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -48,18 +50,26 @@ struct Design {
     folders: Folders,
 }
 
+/// The repo of each test, made once: a test changes a copy of it.
+static REPO: LazyLock<tempfile::TempDir> = LazyLock::new(|| Design::committed().folder);
+
 impl Design {
     fn new() -> Design {
-        let folder = tempfile::tempdir().unwrap();
-        let design = Design {
-            folder,
+        let design = Design::empty();
+        fixture::copy_tree(REPO.path(), design.folder.path());
+        design
+    }
+
+    fn empty() -> Design {
+        Design {
+            folder: tempfile::tempdir().unwrap(),
             git: Git::find().unwrap(),
-            folders: Folders {
-                cache: fixture::cache(),
-                fonts: None,
-                volume: fixture::volume(),
-            },
-        };
+            folders: fixture::folders(),
+        }
+    }
+
+    fn committed() -> Design {
+        let design = Design::empty();
         let placed = |page: &str, title: &str, x: u32| json!({"page": page, "title": title, "x": x, "y": 10, "w": 200, "h": 100});
         design.write(
             "design/mocks/canvas.json",
@@ -370,7 +380,7 @@ fn the_page_of_all_designs_has_each_board_color_group_and_component_of_origin_ma
     assert_eq!(data["pages"][0]["headings"][0]["name"], "Opening");
     assert_eq!(
         data["components"]["sections"][0]["groups"][0]["cards"][0],
-        json!({"name": "Tag", "height": 50})
+        json!({"name": "Tag", "height": 50, "file": "main/component/Tag.html"})
     );
     assert_eq!(addresses_of_others(&into), Vec::<String>::new());
 }
@@ -442,8 +452,10 @@ fn the_scratch_list_has_the_scratch_boards_of_every_checkout() {
 
     let main = root.file_name().unwrap().to_str().unwrap();
     let mut expected = [
-        json!({"checkout": main, "board": "scratch.main"}),
-        json!({"checkout": "side-1", "board": "scratch.side"}),
+        json!({"checkout": main, "board": "scratch.main",
+            "link": format!("/design/{main}/scratch/{main}/scratch.main")}),
+        json!({"checkout": "side-1", "board": "scratch.side",
+            "link": format!("/design/{main}/scratch/side-1/scratch.side")}),
     ];
     expected.sort_by_key(|entry| entry["checkout"].as_str().unwrap().to_string());
     assert_eq!(list, json!(expected));
@@ -536,37 +548,49 @@ async fn evaluate(page: &DrawPage, expression: &str) -> Value {
     result.result.value.unwrap()
 }
 
-/// A page of <chrome> that has loaded <file>, at <fragment>.
-async fn open(chrome: &Chrome, file: &Path, fragment: &str) -> DrawPage {
+/// What <expression> gives in a page of <chrome> that has loaded <file> at
+/// <fragment>. The requests for fonts, of the page and its frames, are answered
+/// from the checker's own files.
+async fn in_page(chrome: &Chrome, file: &Path, fragment: &str, expression: &str) -> Value {
     let page = chrome.new_page().await.unwrap();
     let mut url = Url::from_file_path(file).unwrap();
     url.set_fragment(Some(fragment));
-    page.run(NavigateParams::new(url.to_string()))
-        .await
-        .unwrap();
-    evaluate(
-        &page,
-        "new Promise(done => document.readyState === 'complete' ? done(true) : addEventListener('load', () => done(true)))",
-    )
-    .await;
-    page
+    answering_fonts(&page, None, async {
+        page.run(NavigateParams::new(url.to_string()))
+            .await
+            .map_err(|e| e.to_string())?;
+        evaluate(
+            &page,
+            "new Promise(done => document.readyState === 'complete' ? done(true) : addEventListener('load', () => done(true)))",
+        )
+        .await;
+        Ok(evaluate(&page, expression).await)
+    })
+    .await
+    .unwrap()
+}
+
+/// The page of the board <name> of <design>, drawn at <fragment>: what
+/// <expression> gives in it.
+async fn board_page(design: &Design, name: &str, fragment: &str, expression: &str) -> Value {
+    let (_folder, into) = out();
+    design.boards(&into, name).unwrap();
+    let file = into.join(format!("now/{name}.html"));
+    let root = design.root();
+    fixture::with_browser(&root, async |_, chrome| {
+        in_page(chrome, &file, fragment, expression).await
+    })
+    .await
 }
 
 /// The board page `app.home`, drawn: what it says and its background.
 async fn home(fragment: &str) -> Value {
-    let design = Design::new();
-    let (_folder, into) = out();
-    design.boards(&into, "app.home").unwrap();
-    let file = into.join("now/app.home.html");
-    let root = design.root();
-    fixture::with_browser(&root, async |_, chrome| {
-        let page = open(chrome, &file, fragment).await;
-        evaluate(
-            &page,
-            "drawn.then(() => [document.getElementById('r').innerText, getComputedStyle(document.body).backgroundColor])",
-        )
-        .await
-    })
+    board_page(
+        &Design::new(),
+        "app.home",
+        fragment,
+        "drawn.then(() => [document.getElementById('r').innerText, getComputedStyle(document.body).backgroundColor])",
+    )
     .await
 }
 
@@ -584,9 +608,84 @@ async fn a_board_page_whose_address_says_dark_is_dark() {
     assert_eq!(read, json!(["Header\ntagged", "rgb(10, 30, 220)"]));
 }
 
-/// A frame of the page of boards is in a sandbox, where it loads the files
-/// beside its page: a board on no canvas says its size once it has drawn,
-/// which the frame then takes.
+/// A board with the script that <render> is the body of `renderVals()` of.
+fn scripted(markup: &str, render: &str) -> String {
+    format!(
+        "<x-dc>{markup}</x-dc><script type=\"text/x-dc\">class Component extends DCLogic {{ renderVals() {{ {render} }} }}</script>"
+    )
+}
+
+#[tokio::test]
+async fn a_board_whose_script_throws_says_why_in_its_place() {
+    let design = Design::new();
+    design.write(
+        "design/mocks/app.list.dc.html",
+        &scripted("<div>List</div>", "throw new Error('no rows');"),
+    );
+
+    let read = board_page(
+        &design,
+        "app.list",
+        "",
+        "drawn.then(() => document.body.innerText.trim())",
+    )
+    .await;
+
+    assert_eq!(read, "This board cannot be drawn: Uncaught Error: no rows");
+}
+
+/// As on the canvas, a list comes from what a mounting board passes too, and a
+/// name that is no list draws no rows.
+#[tokio::test]
+async fn a_board_draws_the_rows_of_the_list_it_is_passed_and_none_of_a_missing_one() {
+    let design = Design::new();
+    design.write(
+        "design/mocks/app.header.dc.html",
+        "<x-dc><sc-for list=\"{{ rows }}\" as=\"row\"><p>{{ row }}</p></sc-for></x-dc>",
+    );
+    design.write(
+        "design/mocks/app.list.dc.html",
+        &scripted(
+            "<dc-import name=\"app.header\" rows=\"{{ names }}\"></dc-import><sc-for list=\"{{ nmaes }}\" as=\"n\"><p>x</p></sc-for>",
+            "return { names: ['one', 'two'] };",
+        ),
+    );
+
+    let read = board_page(
+        &design,
+        "app.list",
+        "",
+        "drawn.then(() => [...document.querySelectorAll('#r p')].map(p => p.textContent))",
+    )
+    .await;
+
+    assert_eq!(read, json!(["one", "two"]));
+}
+
+#[test]
+fn a_board_whose_script_never_closes_cannot_be_drawn() {
+    let design = Design::new();
+    design.write(
+        "design/mocks/app.list.dc.html",
+        "<x-dc></x-dc><script type=\"text/x-dc\">class Component {}",
+    );
+    let (_folder, into) = out();
+
+    design.boards(&into, "app.list").unwrap();
+
+    let data = data(&into.join("index.html"));
+    let problem = data["groups"][0]["boards"][0]["now"]["problem"]
+        .as_str()
+        .unwrap();
+    assert!(
+        problem.ends_with("has a <script> that never closes"),
+        "{problem}"
+    );
+}
+
+/// A frame of the page of boards, read from a file, loads the files beside its
+/// page: a board on no canvas says its size once it has drawn, which the frame
+/// then takes.
 #[tokio::test]
 async fn a_frame_of_the_page_of_boards_draws_from_its_files() {
     let design = Design::new();
@@ -600,9 +699,10 @@ async fn a_frame_of_the_page_of_boards_draws_from_its_files() {
     let root = design.root();
 
     let height = fixture::with_browser(&root, async |_, chrome| {
-        let page = open(chrome, &file, "").await;
-        evaluate(
-            &page,
+        in_page(
+            chrome,
+            &file,
+            "",
             "new Promise(done => { const frame = document.querySelector('iframe'); \
              const see = () => { const height = Number(frame.getAttribute('height')); if (height !== 600) done(height); }; \
              new MutationObserver(see).observe(frame, {attributes: true}); see(); })",

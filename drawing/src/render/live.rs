@@ -145,7 +145,7 @@ async fn run(page: &DrawPage, step: &Step) -> Result<(), String> {
 /// Runs <work> while <page>'s requests for fonts are answered from the
 /// checker's own files, and fails when a request asked for what the checker
 /// holds no copy of.
-async fn answering_fonts<T>(
+pub async fn answering_fonts<T>(
     page: &DrawPage,
     folder: Option<&Path>,
     work: impl Future<Output = Result<T, String>>,

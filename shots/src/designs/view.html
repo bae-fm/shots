@@ -41,13 +41,6 @@ const data = JSON.parse(document.getElementById("data").textContent);
 // own address when a server gives it, with or without a last "/".
 const served = location.protocol !== "file:";
 const root = served ? location.pathname.replace(/(\/index\.html|\/)?$/, "/") : "";
-const h = (tag, attrs, ...kids) => {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
-  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined));
-  return el;
-};
-
 document.title = data.board + " (" + data.checkout + ", scratch)";
 document.getElementById("title").textContent = data.board;
 document.getElementById("where").append("drawn from the files of ", h("code", {}, data.top));
@@ -155,7 +148,6 @@ window.addEventListener("message", e => {
   }
 });
 function draw() {
-  if (!last) return;
   pair.removeAttribute("aria-busy");
   show("main", last.main);
   show("now", last.now);

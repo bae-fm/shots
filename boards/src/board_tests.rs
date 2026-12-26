@@ -20,8 +20,8 @@ fn a_board_is_named_by_its_name_or_its_path_and_never_leaves_its_folder() {
 
 #[test]
 fn the_boards_a_board_mounts_are_its_dc_imports_in_order() {
-    let body =
-        r#"<div><dc-import name="B" word="x"></dc-import><dc-import name="C"></dc-import></div>"#;
+    let body = r#"<div><dc-import name="B" word="x"></dc-import>
+        <dc-import hint-size="1,1" data-name="no" name="C"></dc-import></div>"#;
     assert_eq!(imports(body), ["B", "C"]);
     assert!(imports("<p>no parts</p>").is_empty());
 }

@@ -7,6 +7,33 @@
 function themed() { document.documentElement.dataset.theme = location.hash === "#dark" ? "dark" : "light"; }
 themed();
 window.addEventListener("hashchange", themed);
+
+var markDrawn;
+var drawn = new Promise(function (resolve) { markDrawn = resolve; });
+// A page that frames a board that is on no canvas, such as a scratch board,
+// frames it as wide as it has room for, and asks this page what size the board
+// draws ({designSize: true}). This page answers, once it has drawn, with
+// the width of the whole page and the height of what the board draws.
+window.addEventListener('message', function (e) {
+  if (e.source !== parent || !e.data || e.data.designSize !== true) return;
+  drawn.then(function () {
+    var r = document.getElementById('r');
+    parent.postMessage({ designSize: {
+      w: document.documentElement.scrollWidth,
+      h: Math.max(1, Math.ceil(r.getBoundingClientRect().top + window.scrollY + r.scrollHeight)),
+    } }, '*');
+  });
+});
+// A board whose script fails says why in its place. The listener stands here,
+// before the scripts it hears.
+window.addEventListener('error', function (e) {
+  var why = document.createElement('p');
+  why.className = 'board-failed';
+  why.style.cssText = 'margin: 0; padding: 12px; font: 13px/1.5 ui-monospace, Menlo, monospace; color: #b00020; background: #fdecef;';
+  why.textContent = 'This board cannot be drawn: ' + e.message;
+  (document.body || document.documentElement).prepend(why);
+  markDrawn();
+});
 </script>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="bundle.css">
@@ -42,8 +69,9 @@ function val(v, sc) {
 }
 function vals(name, props) {
   var c = new C[name](props);
-  var v = c.renderVals() || {};
+  var v = Object.assign({}, props, c.renderVals() || {});
   if (!('yes' in v)) v.yes = true;
+  v.$board = name;
   return v;
 }
 function render(name, props, key) {
@@ -58,7 +86,12 @@ function conv(n, key, sc) {
   var kids = function () { return Array.prototype.map.call(n.childNodes, function (c, i) { return conv(c, i, sc); }); };
   if (tag === 'sc-if') return val(n.getAttribute('value'), sc) ? h(React.Fragment, { key: key }, kids()) : null;
   if (tag === 'sc-for') {
-    var list = val(n.getAttribute('list'), sc) || [];
+    var list = val(n.getAttribute('list'), sc);
+    // The canvas draws no rows for a list that is none.
+    if (!Array.isArray(list)) {
+      console.error((sc.$board === '__main__' ? 'the board' : sc.$board) + ': <sc-for list="' + n.getAttribute('list') + '"> names no list');
+      list = [];
+    }
     var as = n.getAttribute('as');
     return h(React.Fragment, { key: key }, list.map(function (it, i) {
       var sc2 = Object.assign({}, sc);
@@ -103,22 +136,6 @@ function conv(n, key, sc) {
   });
   return h.apply(null, [tag, props].concat(kids()));
 }
-var markDrawn;
-var drawn = new Promise(function (resolve) { markDrawn = resolve; });
-// A page that frames a board that is on no canvas, such as a scratch board,
-// frames it as wide as it has room for, and asks this page what size the board
-// draws ({designSize: true}). This page answers, once it has drawn, with
-// the width of the whole page and the height of what the board draws.
-window.addEventListener('message', function (e) {
-  if (e.source !== parent || !e.data || e.data.designSize !== true) return;
-  drawn.then(function () {
-    var r = document.getElementById('r');
-    parent.postMessage({ designSize: {
-      w: document.documentElement.scrollWidth,
-      h: Math.max(1, Math.ceil(r.getBoundingClientRect().top + window.scrollY + r.scrollHeight)),
-    } }, '*');
-  });
-});
 // The board is drawn once React has drawn it and the fonts are in.
 function Drawn(props) {
   React.useEffect(function () {
