@@ -69,9 +69,14 @@ pub(crate) fn problems(
 }
 
 /// Whether <name> has a board to draw, as `problems` judges it with <calls>
-/// and <previews>.
-pub(crate) fn has_board(root: &Path, calls: &[String], previews: &Previews, name: &Name) -> bool {
-    matches!(no_board(root, calls, previews, name), Ok(None))
+/// and <previews>. An error says why a file that would tell cannot be read.
+pub(crate) fn has_board(
+    root: &Path,
+    calls: &[String],
+    previews: &Previews,
+    name: &Name,
+) -> Result<bool, String> {
+    no_board(root, calls, previews, name).map(|why| why.is_none())
 }
 
 /// Why `name` has no board, when it has none. An error says why a file that

@@ -137,7 +137,7 @@ fn app_selection(
         let chosen = selected.binary_search(&text).is_ok();
         // A scene's name has no `_`, so two screens never make one name.
         let screen = screen_of(&text).replace('.', "_");
-        if lint::no_board(root, &settings.preview_calls, previews, name)?.is_none() {
+        if lint::has_board(root, &settings.preview_calls, previews, name)? {
             if chosen {
                 drawn.insert(screen.clone());
             }

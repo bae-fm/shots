@@ -147,6 +147,23 @@ fn a_component_scene_with_no_board_has_no_size() {
 }
 
 #[test]
+fn a_preview_that_cannot_be_read_fails_the_sizes() {
+    let repo = repo();
+    let preview = repo
+        .path()
+        .join(boards::preview::COMPONENTS)
+        .join("MacRow/preview.html");
+    // Bytes that are no UTF-8, which no user can read as text.
+    std::fs::write(preview, [0xff, 0xfe]).unwrap();
+    let settings = Settings::default();
+    let error = measured(repo.path(), SCENE, Boards::Drawn(&[]), &settings).unwrap_err();
+    assert!(
+        error.contains("cannot read design/system/components/MacRow/preview.html"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_component_scene_is_measured_at_the_scale_of_its_platforms_shots() {
     let repo = repo();
     write_preview(repo.path(), HAIRLINE_PAGE);

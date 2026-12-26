@@ -70,12 +70,12 @@ fn components(
     boards: Boards,
 ) -> Result<BTreeMap<Name, Size>, String> {
     let previews = Previews::of(root)?;
-    let components: Vec<Name> = names
-        .iter()
-        .filter(|n| matches!(n, Name::Component(_)))
-        .filter(|n| lint::has_board(root, &settings.preview_calls, &previews, n))
-        .cloned()
-        .collect();
+    let mut components = Vec::new();
+    for name in names.iter().filter(|n| matches!(n, Name::Component(_))) {
+        if lint::has_board(root, &settings.preview_calls, &previews, name)? {
+            components.push(name.clone());
+        }
+    }
     if components.is_empty() {
         return Ok(BTreeMap::new());
     }

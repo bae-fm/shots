@@ -396,11 +396,13 @@ fn scenes(
     taken: Option<&Path>,
 ) -> Result<SceneList, String> {
     let previews = names::Previews::of(root)?;
-    let scene = |name: Name, scale| Scene {
-        component: matches!(name, Name::Component(_)),
-        board: lint::has_board(root, &settings.preview_calls, &previews, &name),
-        name,
-        scale,
+    let scene = |name: Name, scale| -> Result<Scene, String> {
+        Ok(Scene {
+            component: matches!(name, Name::Component(_)),
+            board: lint::has_board(root, &settings.preview_calls, &previews, &name)?,
+            name,
+            scale,
+        })
     };
     let mut scenes = Vec::new();
     let mut list_app = |app: &App| -> Result<Vec<capture::Failed>, String> {
@@ -411,11 +413,9 @@ fn scenes(
             })
             .map_err(|e| e.text())?;
             // Chrome takes the validated pages at its configured scale.
-            scenes.extend(
-                web.names
-                    .into_iter()
-                    .map(|name| scene(name, Some(render::pages::SCALE))),
-            );
+            for name in web.names {
+                scenes.push(scene(name, Some(render::pages::SCALE))?);
+            }
             return Ok(web.failed);
         }
         let chosen = capture::taken(
@@ -427,19 +427,25 @@ fn scenes(
         )
         .map_err(|e| e.to_string())?;
         let Some(from) = taken else {
-            scenes.extend(chosen.names.into_iter().map(|name| scene(name, None)));
+            for name in chosen.names {
+                scenes.push(scene(name, None)?);
+            }
             return Ok(Vec::new());
         };
+        let mut shots = Vec::new();
         let taken = capture::inspect(from, declared, app, &settings.apps, chosen, |name| {
             match capture::read_scene(from, name) {
                 Ok(shot) => {
-                    scenes.push(scene(name.clone(), Some(shot.list.scale)));
+                    shots.push((name.clone(), shot.list.scale));
                     Vec::new()
                 }
                 Err(problems) => problems,
             }
         })
         .map_err(|e| e.to_string())?;
+        for (name, scale) in shots {
+            scenes.push(scene(name, Some(scale))?);
+        }
         Ok(taken.failed)
     };
     let mut failed = Vec::new();
@@ -784,6 +790,47 @@ mod tests {
                 "shots-stage mac ./x.sh".to_string(),
                 "names an app whose own tests take its shots"
             ))
+        );
+    }
+
+    #[test]
+    fn a_scene_list_fails_on_a_preview_it_cannot_read() {
+        let repo = tempfile::tempdir().unwrap();
+        let preview = repo.path().join("design/system/components/MacRow");
+        std::fs::create_dir_all(&preview).unwrap();
+        // Bytes that are no UTF-8, which no user can read as text.
+        std::fs::write(preview.join("preview.html"), [0xff, 0xfe]).unwrap();
+        std::fs::create_dir(repo.path().join("Shots")).unwrap();
+        std::fs::write(
+            repo.path().join("Shots/Shots.swift"),
+            r#"ShotScene(id: "mac.component.row.label", frame: .sheet) { }"#,
+        )
+        .unwrap();
+        let settings = Settings::parse("shots-declared mac Shots\n").unwrap();
+        let declared = declared::read(repo.path(), &settings.declared).unwrap();
+        let selection = Selection {
+            apps: Vec::new(),
+            prefixes: Vec::new(),
+            windows: false,
+            base: false,
+        };
+        let folders = drawing::render::fixture::folders();
+        let listing = scenes(
+            repo.path(),
+            &folders,
+            &settings,
+            &declared,
+            &selection,
+            None,
+        )
+        .unwrap();
+        assert!(listing.scenes.is_empty());
+        let [error] = &listing.errors[..] else {
+            panic!("one error: {:?}", listing.errors);
+        };
+        assert!(
+            error.contains("cannot read design/system/components/MacRow/preview.html"),
+            "{error}"
         );
     }
 
