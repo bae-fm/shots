@@ -12,6 +12,7 @@ mod compare;
 pub mod compare_program;
 mod component_files;
 mod declared;
+mod designs;
 mod draws;
 mod failing;
 mod findings_file;
@@ -714,8 +715,8 @@ fn run(checker: &Checker, git: &boards::Git, here: &Path, action: Action) -> Res
         }
         Action::States(args) => states::command(checker, git, &root, args),
         Action::Draws(args) => draws::command(checker, git, &root, args),
-        Action::Version | Action::Harness { .. } => {
-            unreachable!("`main` runs these before it reads a repo")
+        Action::Version | Action::Harness { .. } | Action::Designs(_) => {
+            unreachable!("`main` runs these before it reads a repo's settings")
         }
         Action::Runtime => {
             let checked = render::runtime::check(&root).map_err(|e| e.to_string())?;
@@ -747,14 +748,51 @@ pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
 /// passed, after it printed why not. Prints clap's usage and exits the
 /// process when <args> name no command.
 pub fn main(checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
-    command("builds shots", checker, git, args)
+    let versions = || Ok(checker.versions.clone());
+    command("builds shots", versions, checker.folders, git, args)
 }
 
 /// Runs the command <args> name, as `main` does, with usage that names the
-/// program <program>.
-fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
+/// program <program>. <versions> gives the checker's versions, which `designs`
+/// does not read: it draws again after each save of a board, and a program's
+/// own version takes a hash of its executable.
+fn command(
+    program: &str,
+    versions: impl FnOnce() -> Result<CheckerVersions, String>,
+    folders: &boards::Folders,
+    git: &boards::Git,
+    args: &[String],
+) -> bool {
     let cli = Cli::parse_from(std::iter::once(program).chain(args.iter().map(String::as_str)));
     let outcome = match cli.action {
+        Action::Designs(args) => std::env::current_dir()
+            .map_err(|e| format!("cannot read the working directory: {e}"))
+            .and_then(|here| {
+                let root = repository_root(git, &here)?;
+                let repo = designs::Repo {
+                    git,
+                    root: &root,
+                    folders,
+                };
+                designs::command(args, &here, repo)
+            }),
+        action => versions().and_then(|versions| {
+            let checker = Checker {
+                versions: &versions,
+                folders,
+            };
+            checked(&checker, git, action)
+        }),
+    };
+    outcome.unwrap_or_else(|message| {
+        drawing::log::note(message);
+        false
+    })
+}
+
+/// Runs <action>, a command that reads the checker's versions.
+fn checked(checker: &Checker, git: &boards::Git, action: Action) -> Result<bool, String> {
+    match action {
         Action::Version => {
             println!("boards {}", checker.versions.boards);
             for platform in Platform::ALL {
@@ -771,11 +809,7 @@ fn command(program: &str, checker: &Checker, git: &boards::Git, args: &[String])
         action => std::env::current_dir()
             .map_err(|e| format!("cannot read the working directory: {e}"))
             .and_then(|here| run(checker, git, &here, action)),
-    };
-    outcome.unwrap_or_else(|message| {
-        drawing::log::note(message);
-        false
-    })
+    }
 }
 
 #[cfg(test)]

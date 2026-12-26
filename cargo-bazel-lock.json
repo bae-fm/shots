@@ -1,5 +1,5 @@
 {
-  "checksum": "741f4bdac721f64302d3334dadd487dcf7dcb7780a6aff75991eed5471970660",
+  "checksum": "04263837035883858e435887f1e9ce8e4ad8028f0dcadc6702bfc1a54e5f5279",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -5778,6 +5778,10 @@
       "common_attrs": {
         "deps": [
           {
+            "id": "base64 0.22.1",
+            "target": "base64"
+          },
+          {
             "id": "chromiumoxide 0.9.1",
             "target": "chromiumoxide"
           },
@@ -5828,6 +5832,10 @@
           {
             "id": "unicode-normalization 0.1.26",
             "target": "unicode_normalization"
+          },
+          {
+            "id": "url 2.5.8",
+            "target": "url"
           }
         ],
         "edition": "2024"
@@ -9003,7 +9011,8 @@
     "tree-sitter 0.27.3",
     "tree-sitter-css 0.25.0",
     "tree-sitter-javascript 0.25.0",
-    "unicode-normalization 0.1.26"
+    "unicode-normalization 0.1.26",
+    "url 2.5.8"
   ],
   "direct_dev_deps": [],
   "workspace_members": {

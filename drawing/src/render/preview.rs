@@ -26,8 +26,8 @@ use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
 use chromiumoxide::page::ScreenshotParams;
 
 /// React 18.3.1, which a preview page draws its rows with.
-pub(crate) const REACT: &str = include_str!("../../canvas/react.production.min.js");
-pub(crate) const REACT_DOM: &str = include_str!("../../canvas/react-dom.production.min.js");
+pub const REACT: &str = include_str!("../../canvas/react.production.min.js");
+pub const REACT_DOM: &str = include_str!("../../canvas/react-dom.production.min.js");
 
 /// The page the previews are loaded in, in points; a row draws at its own
 /// size inside it.

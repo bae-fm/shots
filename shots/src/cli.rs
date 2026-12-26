@@ -125,6 +125,29 @@ pub(crate) enum Action {
         /// does not declare.
         components: Vec<String>,
     },
+    /// Write the boards whose names start with a prefix as a page in the
+    /// folder --into, each beside origin/main's where it differs, and print
+    /// the page's link. With no prefix, write the page of all designs of
+    /// origin/main.
+    Designs(DesignsArgs),
+}
+
+/// The arguments of `designs`.
+#[derive(Args)]
+pub(crate) struct DesignsArgs {
+    /// The start of a board's name, such as `mac.settings.` or
+    /// `scratch.sort`; repeat for several.
+    pub(crate) prefixes: Vec<String>,
+    /// The folder to write the pages into, which the command replaces.
+    #[arg(long, required_unless_present = "scratch_list")]
+    pub(crate) into: Option<PathBuf>,
+    /// Write the view of this one board of the checkout, beside the board on
+    /// origin/main.
+    #[arg(long, conflicts_with = "prefixes")]
+    pub(crate) scratch: Option<String>,
+    /// Print, as JSON, the scratch boards of each checkout of the repo.
+    #[arg(long, conflicts_with_all = ["prefixes", "into", "scratch"])]
+    pub(crate) scratch_list: bool,
 }
 
 #[derive(Args)]

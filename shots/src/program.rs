@@ -6,7 +6,7 @@
 //! those of the drawing program (`draw_program::folders`) under a volume
 //! folder that the environment names.
 
-use crate::{Checker, command, own_versions};
+use crate::{command, own_versions};
 use std::path::PathBuf;
 
 /// The variable that names the volume folder: the checker keeps its cache
@@ -43,21 +43,12 @@ pub fn main(args: &[String]) -> bool {
         .and_then(|()| volume())
         .and_then(|volume| {
             Ok((
-                own_versions()?,
                 drawing::draw_program::folders(&volume),
                 boards::Git::find().map_err(|e| e.to_string())?,
             ))
         });
     match setup {
-        Ok((versions, folders, git)) => command(
-            "shots-checker",
-            &Checker {
-                versions: &versions,
-                folders: &folders,
-            },
-            &git,
-            args,
-        ),
+        Ok((folders, git)) => command("shots-checker", own_versions, &folders, &git, args),
         Err(message) => {
             drawing::log::note(message);
             false

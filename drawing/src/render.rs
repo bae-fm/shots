@@ -22,6 +22,8 @@ use crate::part::{Reached, Sources};
 use crate::settings::{Markers, Settings};
 use chrome::ChromeBuild;
 use chromiumoxide::cdp::browser_protocol::dom::BackendNodeId;
+/// React 18.3.1, as a page that draws a board or a preview loads it.
+pub use preview::{REACT, REACT_DOM};
 use serve::Tree;
 use std::collections::BTreeMap;
 use std::path::Path;

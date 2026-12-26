@@ -50,6 +50,12 @@ pub(crate) fn is_font_file(name: &str) -> bool {
 /// file of the family is missing or cannot be opened, or <dir> is gone, which
 /// would draw Menlo's narrower mono text with nothing saying why.
 pub fn font_face_css(dir: &Path) -> Result<String> {
+    font_faces(dir, |file, _| Ok(format!("{URL_PREFIX}{file}")))
+}
+
+/// `font_face_css` with each rule loading what <url> gives for the file's
+/// name and path.
+pub fn font_faces(dir: &Path, url: impl Fn(&str, &Path) -> Result<String>) -> Result<String> {
     let mut rules = Vec::new();
     for (file, weight, italic) in FACES {
         let path = dir.join(file);
@@ -65,8 +71,9 @@ pub fn font_face_css(dir: &Path) -> Result<String> {
             }
         }
         let style = if italic { "italic" } else { "normal" };
+        let url = url(file, &path)?;
         rules.push(format!(
-            "@font-face {{ font-family: \"{FAMILY}\"; font-weight: {weight}; font-style: {style}; src: url(\"{URL_PREFIX}{file}\") format(\"opentype\"); }}"
+            "@font-face {{ font-family: \"{FAMILY}\"; font-weight: {weight}; font-style: {style}; src: url(\"{url}\") format(\"opentype\"); }}"
         ));
     }
     Ok(rules.join("\n"))

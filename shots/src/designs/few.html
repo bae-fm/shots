@@ -1,0 +1,97 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Designs</title>
+<style>
+@@FRAMES_CSS@@
+:root[data-theme="light"] { color-scheme: light; --bg: #f6f6f8; --fg: #1d1d22; --dim: #62626e; --line: #d4d4dc; --surface: #ffffff; --accent: #3a6df0; --bad: #c0392b; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #0b0b10; --fg: #e4e4ea; --dim: #9a9aa8; --line: #2b2b36; --surface: #15151c; --accent: #7ea1ff; --bad: #ff7b6b; }
+main h2 { margin: 24px 0 8px; font-size: 15px; }
+.board { margin-bottom: 24px; }
+.board h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.board h3 code { margin-left: 8px; color: var(--dim); font: 12px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="tools">
+    <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<main id="main"></main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+@@FRAMES@@
+</script>
+<script>
+const data = JSON.parse(document.getElementById("data").textContent);
+const h = (tag, attrs, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
+  el.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined));
+  return el;
+};
+document.title = data.title;
+document.getElementById("title").textContent = data.title;
+
+// The theme is the address's #, which each frame's address gets too.
+const theme = () => location.hash === "#dark" ? "dark" : "light";
+// The height a frame of a board on no canvas lays the board out in before the
+// board's page says what it draws.
+const FIT_HEIGHT = 600;
+// Each frame: {frame, path, fit, size: {w, h}, box}. `fit` frames take the size
+// their board's page measures (board.html).
+const frames = [];
+function frameView(path, board) {
+  const fit = !board.size;
+  const [w, hh] = fit ? [Math.max(320, document.documentElement.clientWidth - 42), FIT_HEIGHT] : board.size;
+  const made = boardFrame(path + "#" + theme(), w, hh, true);
+  made.frame.setAttribute("title", board.name);
+  scaleFrame(made, w, hh, 1);
+  frames.push({...made, path, fit});
+  if (fit) made.frame.addEventListener("load", () => made.frame.contentWindow.postMessage({designSize: true}, "*"));
+  return made.box;
+}
+window.addEventListener("message", e => {
+  const size = e.data && e.data.designSize;
+  if (!size) return;
+  const drawn = frames.find(f => f.fit && f.frame.contentWindow === e.source);
+  if (drawn) scaleFrame(drawn, size.w, size.h, 1);
+});
+
+// A side of a board: its name above its frame, or above why it has none.
+function sideView(label, folder, board, problem) {
+  const path = folder + "/" + encodeURIComponent(board.name) + ".html";
+  return h("div", {class: "side"}, h("h3", {}, label),
+    problem ? h("div", {class: "problem"}, problem) : frameView(path, board));
+}
+function sidesOf(board) {
+  if (board.beside === "new") return [sideView("New", "now", board, board.problem)];
+  if (board.beside === "differs")
+    return [sideView("On main", "main", board, board.main_problem), sideView("In this checkout", "now", board, board.problem)];
+  return [board.problem ? h("div", {class: "problem"}, board.problem) : frameView("now/" + encodeURIComponent(board.name) + ".html", board)];
+}
+document.getElementById("main").append(...data.groups.flatMap(group => [
+  h("h2", {}, group.name),
+  ...group.boards.map(board => h("section", {class: "board"},
+    h("h3", {}, board.title || board.name, board.title ? h("code", {}, board.name) : null),
+    h("div", {class: "pair"}, sidesOf(board)))),
+]));
+
+function showTheme() {
+  document.documentElement.dataset.theme = theme();
+  for (const b of document.querySelectorAll("button[data-theme-choice]"))
+    b.setAttribute("aria-pressed", String(b.dataset.themeChoice === theme()));
+  for (const f of frames) f.frame.setAttribute("src", f.path + "#" + theme());
+}
+for (const b of document.querySelectorAll("button[data-theme-choice]"))
+  b.addEventListener("click", () => { location.hash = b.dataset.themeChoice; });
+window.addEventListener("hashchange", showTheme);
+showTheme();
+</script>
+</body>
+</html>

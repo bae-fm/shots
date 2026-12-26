@@ -179,6 +179,41 @@ reaches in the scene's frame, in the order it reads them:
   computes as `rgb()`, `rgba()` or `color(srgb …)`: a text whose colour has
   another form keeps its size, weight and family.
 
+## Pages of the designs
+
+`shots designs` writes a repo's boards as pages that a browser opens from a
+file or from a server of files. It starts no Chrome, and it replaces the folder
+`--into` whole, so a reload finds the old pages or the new ones.
+
+- `designs <prefix>... --into <folder>` writes the boards whose names start with
+  a prefix, scratch boards included, under the pages of the canvas. A board that
+  differs from `origin/main` (its file, a board that it mounts or the design
+  system) stands beside origin/main's. `index.html#dark` shows the dark theme.
+  A board's own page is `now/<board>.html`, which a picture of a web page can
+  take.
+- `designs --into <folder>` writes the page of all designs of `origin/main`: a
+  tab per canvas page with its boards on a canvas, the design system and the
+  scratch boards.
+- `designs --scratch <board> --into <folder>` writes the view of one board of
+  the checkout beside origin/main's.
+- `designs --scratch-list` prints, as JSON, the scratch boards of each checkout
+  that `git worktree list` names.
+
+`designs` keeps a checkout's `bundle.css` and `bundle.js` in the checker's cache,
+and builds them again only after a change to a file that the bundler reads. So a
+view draws again in well under a second after a save of a board.
+
+A server of these folders gives the page of all designs at `/designs/<project>`
+and a view at `/design/<project>/scratch/<checkout>/<board>`, ignoring the query
+of a file's address. For the view it also gives `drawing.json`, a SharedWorker
+at `/design/<project>/scratch-hub.js` and the events at
+`/design/<project>/scratch-events/<checkout>...`: the worker takes
+`{join: <checkout>, events: <address>}` and `{leave: true}` from a view, and
+sends it `{type: "changed"}` after the server drew the view again,
+`{type: "refused", error}` or `{type: "lost", closed}`. The page of all designs
+reads the scratch boards from `/design/<project>/scratch-list`, the output of
+`--scratch-list`.
+
 ## Develop
 
 Format files with `bazel run //:format -- <file>...`, which also rewrites the
