@@ -450,12 +450,12 @@ extension ShotRenderer {
     /// button without its accent, whatever appearance the window has
     /// (`KeyAppearance`). A loss counts even when the focus is back by the end,
     /// since the pictures can come from between the two.
-    static func whileKeyFocusHolds(
+    static func whileKeyFocusHolds<Value>(
         _ window: NSWindow,
         dressing: any ShotDressing,
         scene: ShotScene,
-        capture: @MainActor () async throws -> Capture
-    ) async throws -> Capture? {
+        capture: @MainActor () async throws -> Value
+    ) async throws -> Value? {
         let lost = OSAllocatedUnfairLock(initialState: false)
         let listener =
             Wait.Notice(

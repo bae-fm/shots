@@ -548,15 +548,7 @@ private final class FocusTheft {
         case waiting, asked, done
     }
 
-    private let givesBack: Bool
     private var progress = Progress.waiting
-    private var picturesUntilGivenBack = 3
-
-    /// With `givesBack`, the alert has the focus again once the window server
-    /// has taken the three pictures that a still scene needs.
-    init(givesBack: Bool) {
-        self.givesBack = givesBack
-    }
 
     /// Whether `host`'s window shows its alert, and the theft is over when the
     /// alert was key.
@@ -577,30 +569,6 @@ private final class FocusTheft {
             return true
         case .done:
             return true
-        }
-    }
-
-    /// Gives the focus back once the last picture of the still scene is
-    /// taken.
-    func pictureTaken() async throws {
-        picturesUntilGivenBack -= 1
-        guard givesBack, picturesUntilGivenBack == 0 else { return }
-        let app = NSApplication.shared
-        let alert = try #require(app.windows.compactMap(\.attachedSheet).first)
-        app.activate(ignoringOtherApps: true)
-        try await Wait.until(
-            notices: [
-                Wait.Notice(NSWindow.didBecomeKeyNotification, of: nil),
-                Wait.Notice(
-                    NSApplication.didBecomeActiveNotification,
-                    of: nil
-                ),
-            ]
-        ) {
-            if app.isActive, !alert.isKeyWindow {
-                alert.makeKeyAndOrderFront(nil)
-            }
-            return app.isActive && alert.isKeyWindow
         }
     }
 }
@@ -2208,13 +2176,10 @@ struct ShotDisplayTests {
 
     /// AppKit draws an alert's default button in the accent only while the
     /// alert holds the Mac's key focus: a scene whose alert loses the focus
-    /// to another app during its turn is captured again with the focus,
-    /// although the alert has the focus back once its pictures are taken.
-    @Test(arguments: [false, true])
-    func anAlertThatLosesTheKeyFocusIsShotAgain(
-        givenBack: Bool
-    ) async throws {
-        let theft = FocusTheft(givesBack: givenBack)
+    /// to another app during its turn is captured again with the focus.
+    @Test
+    func anAlertThatLosesTheKeyFocusIsShotAgain() async throws {
+        let theft = FocusTheft()
         let scene = ShotScene(
             id: "an alert that loses the key focus",
             size: CGSize(width: 600, height: 400),
@@ -2225,14 +2190,57 @@ struct ShotDisplayTests {
                 isDrawn: { theft.isDrawn(in: $0) }
             )
         }
-        let capture = try await render(
-            scene,
-            on: try ShotDisplay.leased(),
-            windowServer: WatchedWindowServer(
-                afterPicture: { try await theft.pictureTaken() }
-            )
-        )
+        let capture = try await render(scene, on: try ShotDisplay.leased())
         #expect(try drawsDefaultButtonInAccent(capture))
+    }
+
+    /// The pictures of a capture can come from between a loss of the key focus
+    /// and its return, so such a capture is refused although its window holds
+    /// the focus at the end.
+    @Test(MacTurn())
+    func aCaptureThatLostTheKeyFocusAndGotItBackIsRefused() async throws {
+        let scene = ShotScene(
+            id: "a window that gets the key focus back",
+            size: CGSize(width: 400, height: 200),
+            frame: .window(title: "Shot")
+        ) {
+            ShotStage(Color.clear)
+        }
+        let window = ShotPanel(
+            contentRect: try ShotDisplay.leased().screen().visibleFrame
+                .insetBy(dx: 400, dy: 300),
+            style: .titled,
+            screen: try ShotDisplay.leased().screen()
+        )
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let dressing = PlainDressing(rootView: AnyView(Color.clear))
+        let end = ContinuousClock.now.advanced(by: HangGuard.duration)
+        func takeKeyFocus() async throws {
+            try await ShotRenderer.takeKeyFocus(
+                window,
+                dressing: dressing,
+                scene: scene,
+                by: end
+            )
+        }
+        try await takeKeyFocus()
+        let kept: Bool? = try await ShotRenderer.whileKeyFocusHolds(
+            window,
+            dressing: dressing,
+            scene: scene
+        ) {
+            try await ShotRenderer.leaveKeyFocus(
+                .capture(of: scene.id),
+                returningTo: ShotRenderer.finder,
+                by: end
+            )
+            try await takeKeyFocus()
+            return true
+        }
+        #expect(window.isKeyWindow)
+        #expect(kept == nil)
     }
 
     /// An alert that comes up once the renderer has found that its scene
@@ -2388,21 +2396,18 @@ private final class LatePictures: MacWindowServer {
     }
 }
 
-/// The Mac's window server, which runs `beforePicture` and `afterPicture`
-/// around each picture it takes.
+/// The Mac's window server, which runs `beforePicture` before it takes each
+/// picture.
 @MainActor
 private struct WatchedWindowServer: MacWindowServer {
-    var beforePicture: @MainActor () async throws -> Void = {}
-    var afterPicture: @MainActor () async throws -> Void = {}
+    let beforePicture: @MainActor () -> Void
 
     func mayShow(_ id: CGWindowID) -> Bool { SystemWindowServer().mayShow(id) }
 
     func picture(of area: CGRect, sceneId: String) async throws -> CGImage {
-        try await beforePicture()
-        let taken = try await SystemWindowServer()
+        beforePicture()
+        return try await SystemWindowServer()
             .picture(of: area, sceneId: sceneId)
-        try await afterPicture()
-        return taken
     }
 }
 
