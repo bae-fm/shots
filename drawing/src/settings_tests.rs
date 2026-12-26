@@ -5,6 +5,7 @@ use crate::names::Platform;
 const SHOTS_FILE: &str = "\
 mac build ./run.sh
 shots mac builds shots run --app mac --select {select}
+app-shots mac //mac:compared_shots
 shots-declared mac mac/Shots
 shots-declared android android/shots
 shots-preview .row .row-name .row-cell
@@ -45,6 +46,13 @@ fn the_shots_lines_are_read_and_the_others_skipped() {
     assert_eq!(settings.unshot, [".keyboard", ".other"]);
     assert_eq!(settings.animated, [".spinner", ".throbber"]);
     assert_eq!(settings.pictures, [".cover", ".artwork"]);
+    assert_eq!(
+        settings.tests,
+        [(
+            App::named_for(Platform::Mac),
+            "//mac:compared_shots".to_string()
+        )]
+    );
 }
 
 #[test]
@@ -199,6 +207,17 @@ fn a_shots_line_it_cannot_read_is_refused() {
         ("shots-failing android missing", "which is no warning kind"),
         ("shots-guess x", "no line builds shots knows"),
         ("shots-source app-shots", "no line builds shots knows"),
+        ("app-shots mac", "needs an app and its test"),
+        ("app-shots tv //a:shots", "names no app"),
+        (
+            "app windows web\napp-shots windows //a:shots",
+            "no test compares",
+        ),
+        ("app-shots web //a:shots", "no test compares"),
+        (
+            "app-shots mac //a:shots\napp-shots mac //b:shots",
+            "a second test",
+        ),
     ] {
         let error = Settings::parse(line).unwrap_err().to_string();
         assert!(error.contains(why), "{line}: {error}");

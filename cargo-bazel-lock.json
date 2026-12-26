@@ -1,5 +1,5 @@
 {
-  "checksum": "d0085939cee695438983f89957c7fd9fba39fb1a484863c2bd3ecad27b3ead4c",
+  "checksum": "741f4bdac721f64302d3334dadd487dcf7dcb7780a6aff75991eed5471970660",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -5806,6 +5806,10 @@
             "target": "serde_json"
           },
           {
+            "id": "sha2 0.10.9",
+            "target": "sha2"
+          },
+          {
             "id": "syn 3.0.10",
             "target": "syn"
           },
@@ -6554,6 +6558,7 @@
           "process",
           "rt",
           "rt-multi-thread",
+          "signal",
           "signal-hook-registry",
           "socket2",
           "sync",

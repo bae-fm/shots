@@ -109,9 +109,7 @@ impl Checked {
     /// Whether the warning at <at> counts as a finding, since its kind fails
     /// the scenes of the pair's app.
     pub(crate) fn is_finding(&self, at: usize) -> bool {
-        What::from(&self.analysis.warnings[at])
-            .warning_kind()
-            .is_some_and(|kind| self.failing.contains(&kind))
+        self.analysis.is_finding(at, &self.failing)
     }
 
     /// The sentences of the pair's findings: the comparison's findings, then
@@ -290,6 +288,14 @@ pub(crate) struct Analysis {
 }
 
 impl Analysis {
+    /// Whether the warning at <at> counts as a finding, since its kind is one
+    /// of <failing>.
+    pub(crate) fn is_finding(&self, at: usize, failing: &BTreeSet<WarningKind>) -> bool {
+        What::from(&self.warnings[at])
+            .warning_kind()
+            .is_some_and(|kind| failing.contains(&kind))
+    }
+
     /// A cached comparison names elements by index. Check those references
     /// against the two lists before the report or the base comparison uses them.
     fn validate(

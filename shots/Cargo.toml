@@ -11,6 +11,12 @@ description = "Checks an app's screenshots against its design boards; builds run
 name = "shots-checker"
 path = "src/bin/shots-checker.rs"
 
+# The program of the test that draws an app's scenes and compares each with its
+# board, which an app repo's Bazel runs (shots_test.bzl, selection.bzl).
+[[bin]]
+name = "shots-test"
+path = "src/bin/shots-test.rs"
+
 # The comparing program that an app repo's Bazel runs as an action (rules.bzl,
 # beside the drawing program of the crate `drawing`).
 [[bin]]
@@ -33,10 +39,11 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1.11"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
+sha2 = "0.10"
 syn = { version = "3.0.10", features = ["full", "visit"] }
 tempfile = "3.8"
 thiserror = "2"
-tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs"] }
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "fs", "signal"] }
 unicode-normalization = "0.1"
 
 [dev-dependencies]

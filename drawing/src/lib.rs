@@ -12,7 +12,7 @@ pub mod design;
 pub mod draw_program;
 pub mod element_list;
 pub mod failing;
-mod hex;
+pub mod hex;
 pub mod log;
 pub mod names;
 mod part;

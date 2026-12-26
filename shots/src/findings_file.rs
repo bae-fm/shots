@@ -40,14 +40,14 @@ use crate::compare::regions::Region;
 use crate::compare::spaces::Gap;
 use crate::compare::{Aspect, Finding, Part, PictureSide, Warning};
 use crate::component_files::Listing;
-use crate::verify::{Checked, Outcome};
+use crate::verify::{Analysis, Checked, Outcome};
 use boards::app_build::Harnesses;
 use boards::component_key::ComponentKey;
 use boards::segment::is_segment;
-use drawing::element_list::{Bounds, Role, Size};
+use drawing::element_list::{Bounds, ElementList, Role, Size};
 use drawing::failing::WarningKind;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The file's name in the report's folder.
@@ -565,41 +565,106 @@ impl From<&Warning> for What {
 /// The records of the findings and warnings of <checked>, pair by pair, each
 /// pair's findings before its warnings.
 fn records(checked: &[Checked]) -> Vec<Record> {
-    let mut findings = Vec::new();
-    for pair in checked {
-        let scene = pair.name.to_string();
-        let component = |entry: Option<&Entry>| {
-            entry.and_then(|entry| pair.board.list.elements[entry.index].component.clone())
-        };
-        for finding in &pair.analysis.findings {
-            findings.push(Record {
-                scene: scene.clone(),
-                level: Level::Finding,
-                component: component(finding.entries().0),
-                what: finding.into(),
-                sentence: finding.sentence(),
-            });
-        }
-        // The warnings that count as findings come before the others.
-        let mut warnings: Vec<_> = pair.analysis.warnings.iter().enumerate().collect();
-        warnings.sort_by_key(|(at, _)| !pair.is_finding(*at));
-        for (at, warning) in warnings {
-            findings.push(Record {
-                scene: scene.clone(),
-                level: if pair.is_finding(at) {
-                    Level::Finding
-                } else {
-                    Level::Warning {
-                        new: pair.warning_is_new(at),
-                    }
-                },
-                component: component(warning.entry()),
-                what: warning.into(),
-                sentence: warning.sentence(),
-            });
-        }
+    checked
+        .iter()
+        .flat_map(|pair| {
+            records_of(
+                &pair.name.to_string(),
+                &pair.analysis,
+                &pair.board.list,
+                &pair.failing,
+                |at| pair.warning_is_new(at),
+            )
+        })
+        .collect()
+}
+
+/// The records of <analysis>, the comparison of the scene <scene> with its
+/// board <board>: its findings before its warnings. <failing> are the warning
+/// kinds that count as findings, and <new> says whether the warning at an
+/// index fails a run that compares with a before run.
+fn records_of(
+    scene: &str,
+    analysis: &Analysis,
+    board: &ElementList,
+    failing: &BTreeSet<WarningKind>,
+    new: impl Fn(usize) -> bool,
+) -> Vec<Record> {
+    let component = |entry: Option<&Entry>| {
+        entry.and_then(|entry| board.elements[entry.index].component.clone())
+    };
+    let mut records = Vec::new();
+    for finding in &analysis.findings {
+        records.push(Record {
+            scene: scene.to_string(),
+            level: Level::Finding,
+            component: component(finding.entries().0),
+            what: finding.into(),
+            sentence: finding.sentence(),
+        });
     }
-    findings
+    // The warnings that count as findings come before the others.
+    let mut warnings: Vec<_> = analysis.warnings.iter().enumerate().collect();
+    warnings.sort_by_key(|(at, _)| !analysis.is_finding(*at, failing));
+    for (at, warning) in warnings {
+        records.push(Record {
+            scene: scene.to_string(),
+            level: if analysis.is_finding(at, failing) {
+                Level::Finding
+            } else {
+                Level::Warning { new: new(at) }
+            },
+            component: component(warning.entry()),
+            what: warning.into(),
+            sentence: warning.sentence(),
+        });
+    }
+    records
+}
+
+/// Whether a difference fails a scene, as findings.json's `level` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Weight {
+    Finding,
+    Warning,
+}
+
+/// One finding or warning of a scene as a test's shots.json writes it
+/// (shots_test.rs): a findings.json record without its scene and its
+/// measurements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Difference {
+    pub(crate) level: Weight,
+    pub(crate) kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) component: Option<String>,
+    pub(crate) sentence: String,
+}
+
+/// The differences of <analysis>, the comparison of the scene <scene> with its
+/// board <board>, in the order of findings.json.
+pub(crate) fn differences(
+    scene: &str,
+    analysis: &Analysis,
+    board: &ElementList,
+    failing: &BTreeSet<WarningKind>,
+) -> Vec<Difference> {
+    records_of(scene, analysis, board, failing, |_| false)
+        .into_iter()
+        .map(|record| Difference {
+            level: match record.level {
+                Level::Finding => Weight::Finding,
+                Level::Warning { .. } => Weight::Warning,
+            },
+            kind: serde_json::to_value(&record.what)
+                .ok()
+                .and_then(|what| what["kind"].as_str().map(str::to_string))
+                .expect("a record's kind is the tag it serializes"),
+            component: record.component,
+            sentence: record.sentence,
+        })
+        .collect()
 }
 
 /// The scenes a run compared and the records it made of them.

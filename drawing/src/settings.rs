@@ -1,6 +1,6 @@
 //! The checker's settings: the lines of a repo's `.shots`. This program
-//! reads the `app` lines and those that start with `shots-`, and refuses a
-//! `shots-` line it does not know.
+//! reads the `app` lines, the `app-shots` lines and those that start with
+//! `shots-`, and refuses a `shots-` line it does not know.
 //!
 //! ```text
 //! app windows web
@@ -21,11 +21,16 @@
 //! shots-selection mac .selection
 //! shots-body-class android preview-android
 //! shots-failing android moved
+//! app-shots mac //app-macos:compared_shots
 //! ```
 //!
 //! - `app <name> <platform>`: an app and the platform whose backend takes its
 //!   shots (`boards::app_build`). An app named for a platform (`mac`) needs
 //!   no line. Every other line below names an app by its name.
+//! - `app-shots <app> <test>`: the test that draws the app's scenes and
+//!   compares each with its board (shots/shots_test.bzl), which
+//!   `shots-test select` writes into its selection. The app is `mac`, `ios`,
+//!   `android` or `gpui`.
 //! - `shots-stage <app> <command>...`: for an app of the web platform, the
 //!   command that serves the page of one shot
 //!   (`{shot}` stands for the shot's name), run from the repo's top
@@ -93,7 +98,7 @@
 //!   (failing.rs). Every other warning stays a warning.
 
 use crate::failing::{Failing, WarningKind};
-use crate::names::{App, Apps};
+use crate::names::{App, Apps, Platform};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -155,6 +160,9 @@ pub struct Settings {
     pub stage: Vec<(App, Stage)>,
     /// Each app's declaration folders, relative to the repo's top.
     pub declared: Vec<(App, Vec<String>)>,
+    /// Each app's test that draws and compares its scenes (`app-shots`), in
+    /// the order written.
+    pub tests: Vec<(App, String)>,
     pub(crate) preview: Option<Preview>,
     pub preview_calls: Vec<String>,
     pub(crate) unshot: Vec<String>,
@@ -266,12 +274,27 @@ impl Settings {
             let Some(keyword) = words.next() else {
                 continue;
             };
-            if !keyword.starts_with("shots-") {
+            if keyword != "app-shots" && !keyword.starts_with("shots-") {
                 continue;
             }
             let bad = |why| SettingsError::Line(line.to_string(), why);
             let rest: Vec<String> = words.map(str::to_string).collect();
             match keyword {
+                "app-shots" => {
+                    let [app, test] = rest.as_slice() else {
+                        return Err(bad("needs an app and its test"));
+                    };
+                    let app = settings.app(app).ok_or_else(|| bad(NO_APP))?;
+                    if app.name != app.platform.word() || app.platform == Platform::Web {
+                        return Err(bad(
+                            "names an app whose scenes no test compares: mac, ios, android or gpui",
+                        ));
+                    }
+                    if of_app(&settings.tests, &app).is_some() {
+                        return Err(bad("gives an app a second test"));
+                    }
+                    settings.tests.push((app, test.clone()));
+                }
                 "shots-stage" => {
                     let [app, value @ ..] = rest.as_slice() else {
                         return Err(bad("names no app"));
