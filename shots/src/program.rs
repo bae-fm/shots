@@ -25,16 +25,29 @@ fn volume() -> Result<PathBuf, String> {
     Ok(PathBuf::from(home).join(".cache").join("shots"))
 }
 
+/// Moves to the folder that BUILD_WORKSPACE_DIRECTORY names, when it is set.
+/// `bazel run` starts a program in its runfiles and names the repo's root in
+/// that variable.
+fn enter_workspace() -> Result<(), String> {
+    let Some(root) = std::env::var_os("BUILD_WORKSPACE_DIRECTORY") else {
+        return Ok(());
+    };
+    std::env::set_current_dir(&root)
+        .map_err(|e| format!("cannot enter {}: {e}", PathBuf::from(&root).display()))
+}
+
 /// Runs the checker's command that <args> name, as `builds shots <args>` does.
 /// Returns whether it passed, after it printed why not.
 pub fn main(args: &[String]) -> bool {
-    let setup = volume().and_then(|volume| {
-        Ok((
-            own_versions()?,
-            drawing::draw_program::folders(&volume),
-            boards::Git::find().map_err(|e| e.to_string())?,
-        ))
-    });
+    let setup = enter_workspace()
+        .and_then(|()| volume())
+        .and_then(|volume| {
+            Ok((
+                own_versions()?,
+                drawing::draw_program::folders(&volume),
+                boards::Git::find().map_err(|e| e.to_string())?,
+            ))
+        });
     match setup {
         Ok((versions, folders, git)) => command(
             "shots-checker",
