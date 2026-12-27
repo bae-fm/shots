@@ -1,4 +1,4 @@
-# `builds bazel` passes bazel-rs the cache folder on the build volume with
+# `builds-next bazel` passes bazel-rs the cache folder on the build volume with
 # --cache-dir. bazel-rs stores repository downloads in that folder.
 # A py_test's runfiles hold no __init__.py but the ones its sources name: a
 # generated one would be a file in the folders the tests read.
@@ -32,16 +32,15 @@ build --@rules_rust//rust/settings:per_crate_rustc_flag=external/rules_rust++cra
 # debugger, pass
 # --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
 # to a build without `-c opt`, which strips them. A Linux program then has them.
-# A Mac program that NativeLink links has none even so: Apple's linker leaves
-# them in the objects, and NativeLink deletes those after the link.
+# A Mac program that a step of the build links has none even so: Apple's linker
+# leaves them in the objects, and the step's folder goes after the link.
 build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0
 
 test --test_output=errors
 
-# Every action runs on the NativeLink service, which is also the one cache
-# that every checkout on either Mac shares (`builds help NATIVELINK`; builds'
-# scripts/builds/nativelink installs it). No local disk cache: it would keep a
-# second copy of every output.
+# Each step runs through `builds-next`, whose store is the one cache that the
+# checkouts on both Macs share. No local disk cache: it would keep a second copy
+# of each output.
 common --config=remote
 common:remote --remote_executor=grpc://127.0.0.1:50051
 common:remote --remote_instance_name=main
@@ -49,10 +48,10 @@ common:remote --remote_default_exec_properties=OSFamily=macos
 common:remote --remote_default_exec_properties=cpu_arch=arm64
 common:remote --remote_default_exec_properties=cpu_count=1
 common:remote --remote_default_exec_properties=pool=main
-# A call waits for an action at most 40 minutes: the longest action in 164k of
-# NativeLink's actions.log (2026-12-10 on) took 18 minutes, and the longest wait
-# in the queue for a busy worker was 2.6 minutes. A step that no worker can
-# run fails at once instead (builds bazel, stall.rs).
+# A call waits for an action at most 40 minutes: the longest of 164k actions
+# measured from 2026-12-10 on took 18 minutes, and the longest wait in the queue
+# for a busy worker was 2.6 minutes. A step that no connected computer can run
+# waits (spec/builds/placing.md in baezel).
 common:remote --remote_timeout=2400
 # A build waits out a restart of the server: Bazel calls again for about four
 # minutes. Its defaults give up after about three seconds.
@@ -63,17 +62,12 @@ common:remote --jobs=64
 common:remote --remote_local_fallback=false
 common:remote --spawn_strategy=remote
 
-# install.sh on a new Mac, where no NativeLink service runs yet: every action
-# runs on this Mac.
-common:bootstrap --remote_executor=
-common:bootstrap --spawn_strategy=sandboxed,local
-
-# Every build and test runs on a box each step that can run there (builds bazel
-# adds this config, whether or not a box is connected), for the target it
-# builds for. Linux comes first, so the box compiles the Rust. A step that needs
-# macOS, such as a link of builds' Mac binary or a build script that compiles C
-# for the Mac, stays on the Macs. builds bazel adds this config to no `run`
-# without --config=check, so what such a run builds compiles on the Macs.
+# Every build and test runs on a box each step that can run there
+# (`builds-next bazel` adds this config, whether or not a box is connected), for
+# the target it builds for. Linux comes first, so the box compiles the Rust. A
+# step that needs macOS, such as a link of a Mac binary or a build script that
+# compiles C for the Mac, stays on the Macs. A `run` takes the config too, since
+# it leaves the target platform alone.
 build:box --//bazel/config:rust_exec=linux
 # The platform the boxes' workers have. MODULE.bazel registers the same
 # platform.
@@ -87,7 +81,7 @@ build --@rules_rust//cargo/settings:run_rust_toolchain=//bazel/config:run_rust_t
 # would resolve no toolchain, and Bazel would build proc macros for the host
 # platform, the Mac, which rustc on Linux cannot load.
 
-# Landing and CI checks: clippy over
+# The checks of `--config=check`, which agents and CI run: clippy over
 # every Rust target, with clippy.toml and warnings denied, shellcheck over
 # every shell script, and the tests tagged `check`.
 build:check --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect

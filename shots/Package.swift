@@ -2,8 +2,8 @@
 import PackageDescription
 
 // The tests of the Mac harness's own code. An app compiles the harness's
-// sources from the folder `builds shots harness mac` writes, never through
-// this package. Run them with `builds bazel test //:mac_harness_tests`
+// sources from the folder `shots-checker harness mac` writes, never through
+// this package. Run them with `builds-next bazel test //:mac_harness_tests`
 // (harness-tests/mac/test.sh): the window tests draw on the shot display that
 // the display worker leases them and names in BUILDS_DISPLAY, and fail
 // without one.

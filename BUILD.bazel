@@ -34,8 +34,8 @@ py_test(
     size = "small",
     srcs = ["@bazel_crate_lock//file"],
     args = [
-        "--repin='builds bazel run //:format -- Cargo.lock'",
-        "--repin='builds bazel build --nobuild --repo_env=CARGO_BAZEL_REPIN=true //boards:unit_tests'",
+        "--repin='builds-next bazel run //:format -- Cargo.lock'",
+        "--repin='builds-next bazel build --nobuild --repo_env=CARGO_BAZEL_REPIN=true //boards:unit_tests'",
         "--lock",
         "$(rootpath //:Cargo.lock)",
         "$(rootpath //:cargo-bazel-lock.json)",
