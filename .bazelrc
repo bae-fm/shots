@@ -39,11 +39,9 @@ build --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0
 test --test_output=errors
 
 # Each step runs through `builds-next`, whose store is the one cache that the
-# checkouts on both Macs share. No local disk cache: it would keep a second copy
-# of each output.
+# checkouts on both Macs share, and `builds-next bazel` names the executor. No
+# local disk cache: it would keep a second copy of each output.
 common --config=remote
-common:remote --remote_executor=grpc://127.0.0.1:50051
-common:remote --remote_instance_name=main
 common:remote --remote_default_exec_properties=OSFamily=macos
 common:remote --remote_default_exec_properties=cpu_arch=arm64
 common:remote --remote_default_exec_properties=cpu_count=1
