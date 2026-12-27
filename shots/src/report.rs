@@ -440,7 +440,7 @@ pub(crate) fn summary(outcome: &Outcome, header: &Header) -> String {
     if outcome.components.has_gaps() {
         putln!(
             text,
-            "### Component capture files\n\n{} `builds shots components` lists them.",
+            "### Component capture files\n\n{} `builds-next shots components` lists them.",
             outcome.components.counts()
         );
     }

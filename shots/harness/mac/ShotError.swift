@@ -138,7 +138,7 @@ enum ShotError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .unset(let variable):
-            "\(variable) is unset: take the shots with builds shots take, "
+            "\(variable) is unset: take the shots with builds-next shots, "
                 + "which sets it"
         case .unreadableBoardSize(let entry):
             "the board sizes hold the unreadable entry \(entry)"

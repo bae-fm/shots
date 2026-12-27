@@ -46,13 +46,13 @@ use file;
 /// the app's commits, and marks the folder as one this command may replace.
 const IGNORE: File = (
     ".gitignore",
-    "# `builds shots harness` writes this folder whole, and replaces it.\n*\n",
+    "# `shots-checker harness` writes this folder whole, and replaces it.\n*\n",
 );
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum HarnessError {
     #[error(
-        "{} holds files `builds shots harness` did not write: name a folder of its own, which it writes whole",
+        "{} holds files `shots-checker harness` did not write: name a folder of its own, which it writes whole",
         .0.display()
     )]
     NotItsFolder(PathBuf),

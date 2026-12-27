@@ -5,7 +5,7 @@ shots checks an app's screenshots against the app's design boards. It contains:
 - `drawing/`, the Rust crate that draws and reads boards, with the program
   `shots-draw`.
 - `shots/`, the Rust crate with the programs `shots-test`, `shots-compare` and
-  `shots-harness`, and the checker that `builds shots` runs.
+  `shots-harness`, and the checker that `builds-next shots` runs.
 - `boards/`, the Rust crate that reads a repo's design files from a folder or a
   commit.
 - `shots/harness/`, the sources of the code that takes shots inside an app's own
@@ -237,7 +237,7 @@ Terminal's fonts.
 
 To test changes to the Android harness in bae, temporarily replace the `shots`
 Git override in bae's `MODULE.bazel` with a `local_path_override` whose `path`
-names your shots checkout. From the bae checkout, run `builds shots take bae`
+names your shots checkout. From the bae checkout, run `builds-next shots`
 followed by a scene prefix that starts with `android.` and selects scenes that
 exercise your change. The command compares the screenshots and element lists
 with their boards.

@@ -36,7 +36,7 @@ fn the_stylesheet_has_a_block_per_theme_then_the_other_tokens_and_the_text_metri
  {
     assert_eq!(
         tokens_css(TOKENS).unwrap(),
-        r#"/* demo: builds design tokens-css writes this file from tokens.json */
+        r#"/* demo: shots writes this file from tokens.json */
 :root, [data-theme="dark"] {
   --background: #111111;
   --danger: #FF0000;
@@ -123,7 +123,7 @@ fn ios_tokens() -> String {
 fn a_token_with_an_ios_value_gets_ios_properties_and_a_style_an_ios_class() {
     assert_eq!(
         tokens_css(&ios_tokens()).unwrap(),
-        r#"/* demo: builds design tokens-css writes this file from tokens.json */
+        r#"/* demo: shots writes this file from tokens.json */
 :root, [data-theme="dark"] {
   --background: #111111;
   --danger: #FF0000;

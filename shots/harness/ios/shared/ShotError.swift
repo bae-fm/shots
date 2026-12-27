@@ -59,7 +59,7 @@ enum ShotError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .unset(let variable):
-            "\(variable) is unset: take the shots through builds shots, which "
+            "\(variable) is unset: take the shots through builds-next shots, which "
                 + "sets it and its TEST_RUNNER_ copy"
         case .unknownSelection(let prefix):
             "no scene the run takes starts with \(prefix)"

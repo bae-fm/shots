@@ -778,8 +778,8 @@ pub(crate) fn old_board_line(pair: &Checked) -> Option<String> {
 
 /// The lines for the warnings that fail the run because the run of <base>
 /// lacks them: each names its scene, the warning and its kind, and the last
-/// says how to record whether a kind of warning is real or noise.
-pub(crate) fn new_warning_lines(checked: &[Checked], base: &str, commit: &str) -> Vec<String> {
+/// says what to do about one that is noise.
+pub(crate) fn new_warning_lines(checked: &[Checked], base: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for pair in checked {
         for warning in pair.new_warnings() {
@@ -792,17 +792,18 @@ pub(crate) fn new_warning_lines(checked: &[Checked], base: &str, commit: &str) -
         }
     }
     if !lines.is_empty() {
-        lines.push(format!(
-            "A new warning fails the run. Record for each scene and kind above whether it is a real difference, which should be a finding, or noise, which should not warn: `builds shots warning-call <repo> {commit} <scene> <kind> real|noise --why TEXT`"
-        ));
+        lines.push(
+            "A new warning fails the run. Add an issue for the repo shots with the scene and the sentence of each warning above that is noise and not a real difference."
+                .to_string(),
+        );
     }
     lines
 }
 
-/// Prints what the run of <commit> found: the pairs that fail it first, then
+/// Prints what a run found: the pairs that fail it first, then
 /// the pairs whose findings are only listed, then a summary naming both.
 /// <base> is the commit of the before run, when the run has one.
-pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
+pub(crate) fn print(outcome: &Outcome, base: Option<&str>) {
     for problem in &outcome.problems {
         drawing::log::outcome(&problem.sentence);
     }
@@ -824,7 +825,7 @@ pub(crate) fn print(outcome: &Outcome, base: Option<&str>, commit: &str) {
         }
     }
     if let Some(base) = base {
-        for line in new_warning_lines(&outcome.checked, base, commit) {
+        for line in new_warning_lines(&outcome.checked, base) {
             drawing::log::outcome(line);
         }
     }
@@ -929,7 +930,7 @@ fn summarize(outcome: &Outcome) {
     }
     if outcome.components.has_gaps() {
         drawing::log::note(format_args!(
-            "{} `builds shots components` lists them; they fail nothing",
+            "{} `builds-next shots components` lists them; they fail nothing",
             outcome.components.counts()
         ));
     }

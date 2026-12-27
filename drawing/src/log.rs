@@ -6,7 +6,7 @@ use std::fmt::Display;
 
 /// Writes `builds shots: <message>`.
 pub fn note(message: impl Display) {
-    eprintln!("builds shots: {message}");
+    eprintln!("shots: {message}");
 }
 
 /// Writes one line of a check's outcome as it is.

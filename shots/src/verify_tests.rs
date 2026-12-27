@@ -715,7 +715,7 @@ fn a_pair_that_is_worse_by_a_warning_alone_fails_the_run() {
 }
 
 #[test]
-fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_it() {
+fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_ask_for_an_issue() {
     const CELL: drawing::element_list::Bounds = drawing::element_list::Bounds {
         x: 0.0,
         y: 0.0,
@@ -738,7 +738,7 @@ fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_i
         Warning::WindowCorners,
     ];
     assert!(!pair.findings_fail(), "the base has the pair's finding");
-    let lines = new_warning_lines(std::slice::from_ref(&pair), "0a1b2c3d4", "abc123def");
+    let lines = new_warning_lines(std::slice::from_ref(&pair), "0a1b2c3d4");
     assert_eq!(
         lines[0],
         format!(
@@ -748,14 +748,12 @@ fn a_new_warning_s_lines_name_its_scene_kind_sentence_and_base_and_how_to_call_i
     );
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(
-        lines[1].contains(
-            "`builds shots warning-call <repo> abc123def <scene> <kind> real|noise --why TEXT`"
-        ),
+        lines[1].contains("Add an issue for the repo shots"),
         "{}",
         lines[1]
     );
     pair.against = Some(Against::Held { old_board: false });
-    assert!(new_warning_lines(&[pair], "0a1b2c3d4", "abc123def").is_empty());
+    assert!(new_warning_lines(&[pair], "0a1b2c3d4").is_empty());
 }
 
 /// A flat grey picture of 64 pt square, one pixel to the point, with white

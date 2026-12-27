@@ -430,7 +430,7 @@ impl Settings {
                     };
                     target.extend(rest);
                 }
-                _ => return Err(bad("is no line builds shots knows")),
+                _ => return Err(bad("is no line shots knows")),
             }
         }
         Ok(settings)

@@ -9,7 +9,7 @@ use drawing::names::Prefix;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "builds shots")]
+#[command(name = "shots-checker")]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) action: Action,

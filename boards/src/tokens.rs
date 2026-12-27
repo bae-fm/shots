@@ -1,8 +1,7 @@
 //! A design system's `tokens.css`, written from its `design/system/tokens.json`:
 //! one custom property per token and one class per text style, laid out as the
-//! claude.ai Design System page compiles it. The boards load it, and
-//! `builds design tokens-css DIR` writes the file into a worktree for other
-//! tools that load it there; both read the tokens through `Source`.
+//! claude.ai Design System page compiles it. The boards load it, and it reads
+//! the tokens through `Source`.
 //!
 //! The stylesheet, in order:
 //!
@@ -348,7 +347,7 @@ pub fn theme_selector(at: usize, id: &str) -> String {
 pub fn tokens_css(json: &str) -> Result<String> {
     let tokens = parse(json)?;
     let mut out = vec![format!(
-        "/* {}: builds design tokens-css writes this file from tokens.json */",
+        "/* {}: shots writes this file from tokens.json */",
         tokens.name
     )];
     for (at, theme) in tokens.color.themes.iter().enumerate() {

@@ -486,7 +486,7 @@ fn commit(git: &boards::Git, root: &Path) -> Result<String, String> {
 fn repository_root(git: &boards::Git, here: &Path) -> Result<PathBuf, String> {
     let top = boards::git_text(
         git.at(here).args(["rev-parse", "--show-toplevel"]),
-        "find the repo builds shots runs in",
+        "find the repo shots-checker runs in",
     )
     .map_err(|e| e.to_string())?;
     Ok(PathBuf::from(top.trim()))
@@ -538,7 +538,7 @@ fn write_report(
     header: &report::Header,
     report_dir: &Path,
 ) -> Result<bool, String> {
-    verify::print(outcome, header.base.as_deref(), &header.commit);
+    verify::print(outcome, header.base.as_deref());
     report::write(report_dir, outcome, header)?;
     if let Some(summary) = std::env::var_os("GITHUB_STEP_SUMMARY") {
         use std::io::Write;
@@ -749,7 +749,7 @@ pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
 /// process when <args> name no command.
 pub fn main(checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
     let versions = || Ok(checker.versions.clone());
-    command("builds shots", versions, checker.folders, git, args)
+    command("shots-checker", versions, checker.folders, git, args)
 }
 
 /// Runs the command <args> name, as `main` does, with usage that names the
@@ -818,7 +818,7 @@ mod tests {
     use drawing::names::Apps;
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        Cli::try_parse_from(std::iter::once("builds shots").chain(args.iter().copied()))
+        Cli::try_parse_from(std::iter::once("shots-checker").chain(args.iter().copied()))
     }
 
     #[test]
