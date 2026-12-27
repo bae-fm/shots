@@ -12,8 +12,8 @@ same `args` to both.
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
 
-# The variables that `builds shots take` gives a capture, which `shots-test run`
-# sets itself.
+# The prefix of the variables that `shots-test run` sets for a capture, which
+# the test does not inherit from its caller.
 _CAPTURE_VARIABLES = "BUILDS_SHOTS_"
 
 def _shots_test_impl(ctx):

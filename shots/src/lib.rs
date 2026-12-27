@@ -1,7 +1,7 @@
 //! The shots checker: checks an app's shots against its design boards.
-//! builds runs it as `builds shots …` (`main`), in the builds program; it
-//! reads the repo it runs in, its design files and the `shots-` lines of its
-//! `.shots` (drawing/src/settings.rs), and names no app.
+//! `builds-next shots` runs its `shots-test` and `shots-checker` programs
+//! (src/bin/). The checker reads the repo it runs in, its design files and the
+//! `shots-` lines of its `.shots` (drawing/src/settings.rs), and names no app.
 
 mod backend;
 mod before;
@@ -269,7 +269,7 @@ fn capture(
     Ok(all)
 }
 
-/// A scene a run takes, as `builds shots scenes` prints it.
+/// A scene a run takes, as the `scenes` command prints it.
 #[derive(serde::Serialize)]
 pub struct Scene {
     pub name: Name,
@@ -730,7 +730,7 @@ fn run(checker: &Checker, git: &boards::Git, here: &Path, action: Action) -> Res
 }
 
 /// Writes the harness of the platform <platform> names into <into>
-/// (harness.rs). `builds shots harness` and the `shots-harness` program call
+/// (harness.rs). The `harness` command and the `shots-harness` program call
 /// it.
 pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
     let harness = names::Platform::parse(platform)
@@ -743,10 +743,10 @@ pub fn write_harness(platform: &str, into: &Path) -> Result<(), String> {
     harness.write_bundle(into).map_err(|e| e.to_string())
 }
 
-/// Runs `builds shots <args>`: parses <args>, the words after `builds
-/// shots`, and runs the command they name. Returns whether the command
-/// passed, after it printed why not. Prints clap's usage and exits the
-/// process when <args> name no command.
+/// Runs the checker's command that <args> name, <args> being the words after
+/// the program's name. Returns whether the command passed, after it printed
+/// why not. Prints clap's usage and exits the process when <args> name no
+/// command.
 pub fn main(checker: &Checker, git: &boards::Git, args: &[String]) -> bool {
     let versions = || Ok(checker.versions.clone());
     command("shots-checker", versions, checker.folders, git, args)

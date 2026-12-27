@@ -1,12 +1,11 @@
 //! `findings.json`, written beside the report's `index.html`: each finding and
 //! warning of the pairs a run checked, as a record with its kind and its
 //! numbers and names in fields, so that a reader groups them without reading
-//! the sentences. builds keeps the file with the report and groups it by cause
-//! (`builds shots findings --by-cause`).
+//! the sentences.
 //!
 //! The file is one object: `version`, the comparison version of the checker
 //! that wrote it, and `capture_version`, the capture version of the checker
-//! that made the pictures it compares (`builds shots version`); `commit`, the commit the run checked;
+//! that made the pictures it compares; `commit`, the commit the run checked;
 //! `scenes`, every pair the run checked; `boards`, the hash of each pair's board
 //! (drawing/src/design.rs's hash of everything its picture depends on), by scene; `seen`, the elements of each pair's
 //! board and shot that the comparison read; `failed`, each selected scene the

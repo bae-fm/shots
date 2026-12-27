@@ -3,10 +3,10 @@ name = "shots"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Checks an app's screenshots against its design boards; builds runs it as `builds shots`."
+description = "Checks an app's screenshots against its design boards; `builds-next shots` runs it."
 
-# The checker's commands, for an app repo's release workflow, which installs it
-# where builds is not installed (program.rs).
+# The checker's commands, which `builds-next shots` runs, and which an app repo
+# installs to run them without builds-next (program.rs).
 [[bin]]
 name = "shots-checker"
 path = "src/bin/shots-checker.rs"
@@ -23,8 +23,8 @@ path = "src/bin/shots-test.rs"
 name = "shots-compare"
 path = "src/bin/shots-compare.rs"
 
-# Writes a platform's harness sources into a folder, for an app repo that does
-# not run builds (`builds shots harness` does the same).
+# Writes a platform's harness sources into a folder, for an app repo's build
+# (`shots-checker harness` does the same).
 [[bin]]
 name = "shots-harness"
 path = "src/bin/shots-harness.rs"

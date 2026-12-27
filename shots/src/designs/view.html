@@ -68,7 +68,7 @@ const FIT_HEIGHT = 600;
 // A redraw loads into a second frame, hidden, which takes the first one's
 // place once it has drawn. The pair is busy (aria-busy) until the first
 // drawing, and each side while a frame of it loads, so that a
-// picture of the page (`builds web picture`) waits for the drawing.
+// picture of the page (`builds-next web picture`) waits for the drawing.
 const sides = {
   main: {label: "On main"},
   now: {label: "The files of " + data.checkout},

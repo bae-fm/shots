@@ -6,7 +6,7 @@ import SwiftUI
 /// render at, and a builder for the composed production view and what it
 /// waits for.
 ///
-/// `builds shots` reads which scenes an app declares from its source, so a
+/// The checker reads which scenes an app declares from its source, so a
 /// scene's id is written as a string literal of its board name, and a scene
 /// shown in its window or taking the keyboard focus says so among the
 /// arguments of its `ShotScene(` call: `frame: .window(title: …)`,

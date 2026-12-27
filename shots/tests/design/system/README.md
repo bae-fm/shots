@@ -5,7 +5,7 @@ the builds dashboard's boards, which the tests of `shots` draw. The boards in
 ## Using this system
 
 `tokens.json` holds the colors, one value for Dark and one for Light, and the
-two font stacks. `builds design tokens-css DIR` writes `tokens.css` from it.
+two font stacks.
 `colors.json` puts each color in the group of its role, which the dashboard's
 Design system tab draws as swatches under each group's line. `build-bundle.py`
 builds `components/bundle.css` and `components/bundle.js` from

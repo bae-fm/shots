@@ -1,10 +1,10 @@
-//! The `shots-checker` program, which an app repo installs from this repo to run the
-//! checker's commands where builds is not installed (an app's release
-//! workflow). It runs the code `builds shots <command>` runs (`main` in
-//! lib.rs); only what builds gives the checker differs: the versions are
-//! those of this program's executable (`own_versions`), and the folders are
-//! those of the drawing program (`draw_program::folders`) under a volume
-//! folder that the environment names.
+//! The `shots-checker` program: the checker's commands. `builds-next shots`
+//! runs it for `components`, `states`, `draws`, `lint` and `designs`, at the
+//! version of this repo that the checkout pins, and an app repo installs it
+//! to run the commands without `builds-next`. The versions are those of this
+//! program's executable (`own_versions`), and the folders are those of the
+//! drawing program (`draw_program::folders`) under a volume folder that the
+//! environment names.
 
 use crate::{command, own_versions};
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ fn enter_workspace() -> Result<(), String> {
         .map_err(|e| format!("cannot enter {}: {e}", PathBuf::from(&root).display()))
 }
 
-/// Runs the checker's command that <args> name, as `builds shots <args>` does.
+/// Runs the checker's command that <args> name.
 /// Returns whether it passed, after it printed why not.
 pub fn main(args: &[String]) -> bool {
     let setup = enter_workspace()

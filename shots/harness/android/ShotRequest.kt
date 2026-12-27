@@ -3,8 +3,8 @@ package builds.shots
 import java.io.File
 
 /**
- * What `builds shots take` asks a capture for, in the environment of the app's shots test (`builds help`, SHOTS):
- * the `BUILDS_SHOTS_*` variables, and the folder Bazel keeps a test's own outputs in.
+ * What `shots-test run` asks a capture for, in the capture's environment: the `BUILDS_SHOTS_*` variables, and
+ * `TEST_UNDECLARED_OUTPUTS_DIR`, the folder to write the shots into.
  */
 internal object ShotRequest {
     /** The folder each shot is written to; null in a test run that takes no shots, which names no board sizes. */

@@ -87,7 +87,7 @@ enum Selection<'a> {
     },
 }
 
-/// `builds shots draws`: prints a line for each board and component preview
+/// `builds-next shots draws`: prints a line for each board and component preview
 /// of the repo at <root> that draws the same at the two revisions of <args>;
 /// true.
 pub(crate) fn command(

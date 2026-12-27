@@ -4,7 +4,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 
 /**
- * The size of each scene's board in dp, which `builds shots` measures before the capture starts and passes in
+ * The size of each scene's board in dp, which `shots-test run` reads from the board's drawing and passes in
  * `BUILDS_SHOTS_BOARD_SIZES_ANDROID`, as `<board>@<width>x<height>` entries joined by `;`. A screen's is its frame on the
  * canvas, a component's its preview row's cell.
  */

@@ -1,11 +1,8 @@
-"""The repository of a shots take: the folder that `builds shots take` fills
-for each take and names with `--repo_env=BUILDS_SHOTS_TAKE=<folder>`. The
-folder holds the BUILD file builds writes, which declares the take's drawing
-and comparing targets (rules.bzl), the shots the app's tests took and the
-base's report. Bazel fetches the repository again when the variable or
-anything in the folder changes. `builds shots check-program` fills the folder
-for each of its runs the same way, with the screens of a cached run that it
-compares again.
+"""The repository of a shots take: the folder that
+`--repo_env=BUILDS_SHOTS_TAKE=<folder>` names. The folder holds a BUILD file
+that declares the take's drawing and comparing targets (rules.bzl), the shots
+the app's tests took and the base's report. Bazel fetches the repository again
+when the variable or anything in the folder changes.
 
 An app repo declares it once in its MODULE.bazel:
 
@@ -18,7 +15,7 @@ With no take, the repository declares no target.
 def _shots_take_impl(rctx):
     folder = rctx.getenv("BUILDS_SHOTS_TAKE", "")
     if not folder:
-        rctx.file("BUILD.bazel", "# No shots take: `builds shots take` names one with BUILDS_SHOTS_TAKE.\n")
+        rctx.file("BUILD.bazel", "# No shots take: BUILDS_SHOTS_TAKE names none.\n")
         return
     root = rctx.path(folder)
     rctx.watch_tree(root)

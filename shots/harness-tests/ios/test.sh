@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-# Runs the tests of builds' iOS shots harness on the booted simulator whose id
-# is in BUILDS_SIMULATOR. builds holds this Mac's simulator lock and sets the
-# variable:
+# Runs the tests of the iOS shots harness on the booted simulator whose id is
+# in BUILDS_SIMULATOR:
 #
-#   builds simulator run -- shots/harness-tests/ios/test.sh
+#   BUILDS_SIMULATOR=<id> shots/harness-tests/ios/test.sh
 #
 # The project is generated from project.yml into .build, with Xcode's derived
 # data beside it.
 set -euo pipefail
 
 if [[ -z "${BUILDS_SIMULATOR:-}" ]]; then
-    echo "BUILDS_SIMULATOR names no simulator: run this through" >&2
-    echo "builds simulator run, which boots builds' device and sets it." >&2
+    echo "BUILDS_SIMULATOR names no simulator: set it to the id of a booted one." >&2
     exit 2
 fi
 

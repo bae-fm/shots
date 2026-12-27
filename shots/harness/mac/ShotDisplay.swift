@@ -10,7 +10,7 @@ import AppKit
 ///
 /// The builds daemon keeps these displays on each Mac that takes window tests,
 /// at this size and scale, and leases one to each test that asks for a
-/// display, naming its number in `BUILDS_DISPLAY` (`builds help`, CORES). A
+/// display, naming its number in `BUILDS_DISPLAY`. A
 /// run adds and removes no display, since macOS moves other processes'
 /// windows between displays on each change.
 @MainActor

@@ -1,4 +1,4 @@
-//! `shots designs` writes the repo's boards as pages that a browser opens from
+//! `builds-next shots designs` writes the repo's boards as pages that a browser opens from
 //! a file or from a server of files, with no Chrome (README, "Pages of the
 //! designs"): the page of all designs of origin/main (all.rs), the page of the
 //! boards whose names start with a prefix, beside those of origin/main
@@ -135,7 +135,7 @@ impl Designs {
     }
 }
 
-/// Runs `shots designs <args>` in <here>. Returns whether it passed: it does
+/// Runs `shots-checker designs <args>` in <here>. Returns whether it passed: it does
 /// not when a board cannot be drawn, whose page says why.
 pub(crate) fn command(args: DesignsArgs, here: &Path, repo: Repo) -> Result<bool> {
     match Designs::of(args, here) {

@@ -2,8 +2,8 @@
 //! it, wrote, with this checker's comparison (compare_program.rs `recheck`).
 //! The report holds each pair's two pictures and element lists (report.rs),
 //! so the comparison takes no shot, draws no board and reads no repo. A take
-//! compares its base's report again so, and `builds shots check-program` a
-//! cached run, staged one screen at a time (`ReferenceReport`).
+//! compares its base's report again so, and a `shots_recheck` target
+//! (rules.bzl) a cached run, staged one screen at a time (`ReferenceReport`).
 
 use crate::capture::Failed;
 use crate::findings_file::{self, Component, FILE, FailedScene, Sizes};

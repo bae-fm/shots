@@ -288,7 +288,7 @@ pub(crate) fn lines(uncovered: &[Uncovered], against: Option<&str>) -> Vec<Strin
     lines
 }
 
-/// `builds shots states`: prints the component states the boards of the repo
+/// `builds-next shots states`: prints the component states the boards of the repo
 /// at <root> draw that no preview row shows (or, with `--against`, those the
 /// listing at that revision lacks); false when `--against` finds one.
 pub(crate) fn command(

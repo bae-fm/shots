@@ -1,4 +1,4 @@
-//! The picture of a web page at a URL, as `builds web picture` takes it: the
+//! The picture of a web page at a URL: the
 //! pinned Chrome loads the page in a window of the width asked for, at two
 //! pixels per point, and once the page has loaded and its fonts are in,
 //! pictures it when it has settled (`once_settled`).

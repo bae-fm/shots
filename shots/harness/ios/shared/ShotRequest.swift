@@ -1,9 +1,9 @@
 import Foundation
 
-/// What `builds shots take` asks a capture for, in the environment of the
-/// app's shots test (`builds help`, SHOTS): the `BUILDS_SHOTS_*` variables,
-/// and the folder Bazel keeps a test's own outputs in. The UI test passes
-/// them on to the shots host app.
+/// What `shots-test run` asks a capture for, in the capture's environment:
+/// the `BUILDS_SHOTS_*` variables, and `TEST_UNDECLARED_OUTPUTS_DIR`, the
+/// folder to write the shots into. The UI test passes them on to the shots
+/// host app.
 struct ShotRequest {
     /// The variable that names the folder each shot is written to.
     static let outputsVariable = "TEST_UNDECLARED_OUTPUTS_DIR"

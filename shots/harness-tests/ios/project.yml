@@ -1,7 +1,7 @@
 # The tests of the iOS harness's own code (shots/harness/ios): a shots
 # host app that shows test scenes, a UI-testing bundle that takes their
 # shots, and a unit-test bundle that runs inside the host app. An app
-# compiles the harness's sources from the folder `builds shots harness ios`
+# compiles the harness's sources from the folder `shots-checker harness ios`
 # writes, never through this project. test.sh generates the project with
 # XcodeGen and runs the tests.
 name: ShotHarness

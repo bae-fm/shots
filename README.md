@@ -187,8 +187,8 @@ reaches in the scene's frame, in the order it reads them:
 
 ## Pages of the designs
 
-`shots designs` writes a repo's boards as pages that a browser opens from a
-file or from a server of files. It starts no Chrome, and it replaces the folder
+`builds-next shots designs` writes a repo's boards as pages that a browser
+opens from a file or from a server of files. It starts no Chrome, and it replaces the folder
 `--into` whole, so a reload finds the old pages or the new ones.
 
 - `designs <prefix>... --into <folder>` writes the boards whose names start with

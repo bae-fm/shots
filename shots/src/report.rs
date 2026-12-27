@@ -358,7 +358,7 @@ pub(crate) fn page(outcome: &Outcome, header: &Header) -> String {
 
 /// The components' capture files: each component with a preview row its
 /// capture file does not declare, and each capture file with no preview, as
-/// `builds shots components` prints them.
+/// `builds-next shots components` prints them.
 fn components_section(listing: &Listing) -> String {
     let mut html = String::from("<section><h2>Component capture files</h2><pre>");
     html.push_str(&esc(&component_files::lines(listing, &[]).join("\n")));

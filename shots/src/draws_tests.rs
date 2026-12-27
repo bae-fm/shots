@@ -30,7 +30,7 @@ fn folders() -> boards::Folders {
     }
 }
 
-/// The request of `builds shots draws` for the drawings named in <boards>
+/// The request of `builds-next shots draws` for the drawings named in <boards>
 /// and <components> at <at> and <against>.
 fn args(at: &str, against: &str, boards: &[String], components: &[String]) -> DrawsArgs {
     DrawsArgs {

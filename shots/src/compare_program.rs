@@ -6,8 +6,8 @@
 //! - `recheck` compares the pairs of a report again with this program
 //!   (recheck.rs `findings_file`): a take, those of the base's report, so
 //!   that it compares with findings of its own version whatever program made
-//!   the base's run, and `builds shots check-program`, those of a cached
-//!   run, to show what a change to the comparison clears and adds.
+//!   the base's run, and a `shots_recheck` target (rules.bzl), those of a
+//!   cached run.
 //! - `match` checks a drawing group's shots against the drawings, without
 //!   reference to a commit or a base.
 //! - `compare` judges one prefix's matches against the base's findings and

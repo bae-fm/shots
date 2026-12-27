@@ -1,11 +1,12 @@
 //! The shots a run checks.
 //!
-//! An app's shots test takes the mac, ios and android shots with the harness
-//! the checker holds (harness.rs), as `builds shots take` runs it through
-//! Bazel: it writes each shot into its folder as `<name>@<file word>.png` and
-//! `<name>@<file word>.json`, the file word being the platform's, and the run
-//! collects the selected shots from that folder (`collect`). For a scene it
-//! could not take, the harness writes why into `<name>@<file word>.failed`.
+//! An app's capture takes the mac, ios and android shots with the harness the
+//! checker holds (harness.rs). `shots-test run`, the program of the app's
+//! Bazel test, starts the capture, which writes each shot into the folder it
+//! is given as `<name>@<file word>.png` and `<name>@<file word>.json`, the
+//! file word being the platform's, and the run collects the selected shots
+//! from that folder (`collect`). For a scene it could not take, the harness
+//! writes why into `<name>@<file word>.failed`.
 //!
 //! A web app has no harness: its `shots-stage` line names the command that
 //! serves each shot's page, and the checker takes the shot itself (web.rs).

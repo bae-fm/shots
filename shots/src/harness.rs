@@ -1,7 +1,7 @@
 //! The platform harnesses the checker holds: the sources of the code that
-//! takes an app's shots inside the app's own tests, which `builds shots
-//! harness` writes into the app's checkout for its test bundle to compile.
-//! The program carries each
+//! takes an app's shots inside the app's own tests, which `shots-checker
+//! harness` and `shots-harness` write into the app's checkout for its test
+//! bundle to compile. The program carries each
 //! file, so the harness an app compiles is the one of the builds that takes
 //! its shots, and the capture version covers it (builds' build_source.rs).
 

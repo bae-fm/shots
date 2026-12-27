@@ -1,6 +1,6 @@
 //! The limit on pages drawing at once on one host outside the Bazel actions
 //! that draw. Every program that starts the pinned Chrome outside such an
-//! action (`builds shots draws`, `builds web picture`, a test) takes a slot for
+//! action (`builds-next shots draws`, a test) takes a slot for
 //! each page it has open and gives it back when the page closes, so those pages
 //! never pass the limit, however many processes draw. A drawing action's page
 //! takes none: the action's worker counts its cores (chrome.rs, `Pages`).
@@ -21,8 +21,7 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 /// The folder of the host's Chrome slot files, in the build volume's root. A
-/// name that starts with a dot is one of the volume's own, which `builds
-/// status` leaves out.
+/// name that starts with a dot is one of the volume's own.
 pub const CHROME_SLOTS_FOLDER: &str = ".chrome-slots";
 
 /// How long a page waits for a slot before it fails: longer than a shots run

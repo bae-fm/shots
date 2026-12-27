@@ -1,5 +1,5 @@
 //! `shots-harness <platform> --into <folder>`: writes the harness of the
-//! platform (mac, ios or android) into the folder, as `builds shots harness`
+//! platform (mac, ios or android) into the folder, as `shots-checker harness`
 //! does (harness.rs).
 
 use clap::Parser;

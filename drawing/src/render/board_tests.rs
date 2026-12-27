@@ -321,7 +321,7 @@ fn white_box_edges(png: &[u8], row: u32, column: u32) -> [u32; 4] {
 
 /// At a real device scale of 2, Chrome paints a box whose layout edge is at a
 /// half point on that half point, as the apps' windows do, and the element's box
-/// keeps the half point (`builds help`, the `shots draws` entry). The box is at
+/// keeps the half point. The box is at
 /// 20.5 pt across and 10.5 pt down, 40 by 30 pt; at two pixels to a point, the
 /// half points are pixels 41 and 21, which are the picture's first white pixels.
 #[tokio::test]

@@ -2,10 +2,10 @@
 Bazel actions, so that Bazel's action cache and its remote store keep each
 board picture and each comparison by what it is made from.
 
-`builds shots take` writes, for each take, a BUILD file that declares these
-targets for the scenes it takes (take.bzl gives the file to the app's repo).
-`builds shots check-program` writes one that declares a `shots_recheck` for
-each screen it compares again.
+selection.bzl declares the design system, preparing and drawing targets for
+the screens of a selection. The BUILD file of a take folder, which take.bzl
+gives to the app's repo, can declare these targets too, and a `shots_recheck`
+for each screen to compare again.
 Where each action runs (drawing/src/draw_program.rs,
 src/compare_program.rs):
 

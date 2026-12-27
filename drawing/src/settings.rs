@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! app windows web
-//! shots-stage windows builds dashboard stage {shot}
+//! shots-stage windows ./stage.sh {shot}
 //! shots-declared mac app-macos/Shots
 //! shots-declared android app-android/src/test/java/app/shots
 //! shots-preview .preview-row .preview-name .preview-cell
