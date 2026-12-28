@@ -409,7 +409,7 @@ fn measured(board: &Side, at: Bounds, by: (f64, f64), shift: (f64, f64)) -> Meas
             shot,
             shot_index: 0,
             by,
-            shift: Some(shift),
+            shift,
         }],
     )
 }

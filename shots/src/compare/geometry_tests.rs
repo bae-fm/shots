@@ -1,9 +1,9 @@
 use super::*;
-use crate::compare::Slots;
 use crate::compare::caret::tests::{PINK, PLACEHOLDER};
-use crate::compare::compare;
 use crate::compare::ink::tests::{FILL, WHITE, at, painted};
 use crate::compare::normalize::tests::element;
+use crate::compare::regions::{Measured, regions};
+use crate::compare::{Mask, Slots, compare};
 use crate::shots::Picture;
 use drawing::element_list::{Cover, TextStyle};
 use drawing::names::Platform;
@@ -298,7 +298,7 @@ fn a_drawing_that_moved_inside_a_box_that_did_not_moved() {
     let (moves, _) = places_on(Platform::Android, &board, &shot, 0.0, false);
     let clock = moves.iter().find(|m| m.shot_index == 3).unwrap();
     assert_eq!(clock.by, (3.5, 0.0));
-    assert_eq!(clock.shift, Some((3.5, 0.0)));
+    assert_eq!(clock.shift, (3.5, 0.0));
     assert_eq!(clock.board, at(0.0, 200.0, 21.0, 14.0));
     assert_eq!(clock.shot, at(0.0, 200.0, 23.5, 14.0));
 }
@@ -346,7 +346,7 @@ fn text_on_a_shaded_background_keeps_its_width() {
     };
     let (moves, warnings) = places_on(Platform::Mac, &board, &shot(100.0), 0.0, false);
     assert_eq!(moves.len(), 1);
-    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert_eq!(moves[0].shift, (0.0, 0.0));
     assert_eq!(
         warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
         Vec::<String>::new()
@@ -392,7 +392,7 @@ fn text_height_stays_equal_across_the_foreground_cutoff() {
         Vec::<String>::new()
     );
     assert_eq!(moves.len(), 1);
-    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert_eq!(moves[0].shift, (0.0, 0.0));
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_ring_above_an_album_title_does_not_resize_it() {
     let board = title(96.0, None);
     let shot = title(237.0, Some(at(106.0, 4.5, 128.0, 0.5)));
     let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
-    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert_eq!(moves[0].shift, (0.0, 0.0));
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -444,7 +444,7 @@ fn a_picker_border_below_release_metadata_does_not_resize_it() {
     let board = metadata(3.75, 18.0);
     let shot = metadata(4.0, 19.0);
     let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
-    assert_eq!(moves[0].shift, Some((0.0, 0.0)));
+    assert_eq!(moves[0].shift, (0.0, 0.0));
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -559,7 +559,7 @@ fn neighbouring_glyphs_in_the_sample_rows_leave_text_geometry_unchanged() {
     let shot = drawing(20.0, 30.0, 17.5, 50.5);
     let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
     let text = moves.iter().find(|m| m.shot_index == 1).unwrap();
-    assert_eq!(text.shift, Some((0.0, 0.0)));
+    assert_eq!(text.shift, (0.0, 0.0));
     assert_eq!(
         warnings.iter().map(Warning::sentence).collect::<Vec<_>>(),
         Vec::<String>::new()
@@ -1346,7 +1346,40 @@ fn a_covered_text_that_moved_keeps_its_place_for_the_region_grid() {
     let (moves, found) = places_on(Platform::Android, &board, &shot, 0.0, false);
     assert!(found.is_empty());
     let placed: Vec<_> = moves.iter().map(|m| (m.by, m.shift)).collect();
-    assert_eq!(placed, [((0.0, 40.0), None)]);
+    assert_eq!(placed, [((0.0, 40.0), (0.0, 40.0))]);
+}
+
+/// gpui.album.edit.drop-tracks, 48 by 48 pt from (336, 400): the remove button
+/// under the dialog's scrim is 0.586 pt farther right in the app, and each
+/// renderer rounds the icon to its own pixel, a point apart.
+#[test]
+fn an_icon_under_a_scrim_that_the_app_draws_within_the_tolerance_is_no_region() {
+    let drawn = |x, cover, png: &[u8]| Drawing {
+        elements: vec![with_cover(
+            boxed(Role::Button, "Remove", x, 17.0, 20.0, 20.0),
+            cover,
+        )],
+        picture: Picture::decode(png).unwrap(),
+    };
+    let board = drawn(
+        14.414,
+        Cover::Covered,
+        include_bytes!("../../tests/fixtures/icon-under-a-scrim-board.png"),
+    );
+    let shot = drawn(
+        15.0,
+        Cover::Clear,
+        include_bytes!("../../tests/fixtures/icon-under-a-scrim-shot.png"),
+    );
+    let (moves, found) = places_on(Platform::Gpui, &board, &shot, 0.0, false);
+    assert!(found.is_empty());
+    let found = |moves: &[Move]| {
+        let (board, shot) = (board.side(), shot.side());
+        let placement = Measured::of(&board, moves);
+        let mask = Mask::default();
+        regions(&board, &shot, &[vec![], vec![]], &placement, &mask).len()
+    };
+    assert_eq!((found(&[]), found(&moves)), (1, 0));
 }
 
 #[test]
@@ -1364,7 +1397,7 @@ fn a_covered_slider_that_grew_about_its_middle_has_no_move() {
     let (moves, warnings) = places_on(Platform::Mac, &board, &shot, 0.0, false);
     assert!(warnings.is_empty());
     let placed: Vec<_> = moves.iter().map(|m| (m.by, m.shift)).collect();
-    assert_eq!(placed, [((0.0, 0.0), None)]);
+    assert_eq!(placed, [((0.0, 0.0), (0.0, 0.0))]);
 }
 
 #[test]

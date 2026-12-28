@@ -27,9 +27,9 @@ pub(crate) struct Move {
     pub(crate) by: (f64, f64),
     /// The move as measured, within the tolerance too: the shift that the
     /// edges that show of the drawing give, on each axis ([`shared_shift`]).
-    /// None for a pair that something draws over, whose place the pixels do
-    /// not show: its boxes give `by`.
-    pub(crate) shift: Option<(f64, f64)>,
+    /// For a pair that something draws over, whose place the pixels do not
+    /// show, the edges of its boxes give it.
+    pub(crate) shift: (f64, f64),
 }
 
 /// Which edges of one axis of a drawing show where it is.
@@ -444,7 +444,7 @@ pub(crate) fn drawn_places(
                 shot: to,
                 shot_index: s.index,
                 by: (past_tolerance(dx), past_tolerance(dy)),
-                shift: None,
+                shift: (dx, dy),
             });
             continue;
         }
@@ -549,10 +549,10 @@ pub(crate) fn drawn_places(
             shot: shot_box,
             shot_index: s.index,
             by: (dx, dy),
-            shift: Some((
+            shift: (
                 shared_shift(from.x, from.width, to.x, to.width, across),
                 shared_shift(from.y, from.height, to.y, to.height, down),
-            )),
+            ),
         });
         if dx != 0.0 || dy != 0.0 {
             warnings.push(Warning::Moved {

@@ -603,7 +603,7 @@ pub(super) fn pairs(
         let shift = moves
             .iter()
             .find(|m| m.shot_index == s.index)
-            .and_then(|m| m.shift);
+            .map(|m| m.shift);
         let [board_face, shot_face] = glass
             .iter()
             .find_map(|menu| menu.faces_around(b.index))
