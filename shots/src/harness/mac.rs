@@ -20,12 +20,20 @@ const FAILURES: File = (
     include_str!("../../harness/swift/SceneFailures.swift"),
 );
 
+/// A wait's readings at the run loop's idles, which the mac and ios harnesses
+/// share.
+const IDLE_READINGS: File = (
+    "IdleReadings.swift",
+    include_str!("../../harness/swift/IdleReadings.swift"),
+);
+
 pub(crate) static MAC: Harness = Harness {
     bundle: &[
         file!("mac", "AccessibilityTree.swift"),
         file!("mac", "EventDrop.swift"),
         file!("mac", "FocusHolder.swift"),
         file!("mac", "HangGuard.swift"),
+        IDLE_READINGS,
         file!("mac", "KeyAppearance.swift"),
         file!("mac", "KeyLossDrop.swift"),
         file!("mac", "LoadedFunction.swift"),

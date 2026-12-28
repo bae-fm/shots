@@ -1,11 +1,14 @@
-import Foundation
+import AppKit
 import Testing
+import os
 
 @testable import ShotHarness
 
 /// What wakes a wait to read its condition again.
 struct WaitTests {
-    private static let changed = Notification.Name("WaitTests.changed")
+    nonisolated private static let changed = Notification.Name(
+        "WaitTests.changed"
+    )
 
     /// A notice posted while the condition is read is kept for the wait that
     /// follows the reading, and each later one wakes the wait again.
@@ -43,6 +46,130 @@ struct WaitTests {
         await Task { @MainActor in record.isDone = true }.value
         try await wait.value
         #expect(readings == 2)
+    }
+
+    /// A wait at the run loop's idles whose condition stays false reads it
+    /// again only when something else wakes the loop, and its limit ends it
+    /// while the loop sleeps.
+    @Test
+    @MainActor
+    func aWaitAtIdlesRestsWhileItsConditionStaysFalse() async throws {
+        var readings = 0
+        await #expect(throws: Wait.TimedOut.self) {
+            try await Wait.untilLaidOut(
+                NSView(),
+                by: .now.advanced(by: .milliseconds(200))
+            ) {
+                readings += 1
+                return false
+            }
+        }
+        // The other tests of the run wake the loop too, each time for two
+        // readings at most. A wait that wakes the loop itself reads thousands
+        // of times in this long.
+        #expect(readings < 1000)
+    }
+
+    /// The third reading is the one after which the loop sleeps, so the wait
+    /// sees a change that follows it only as the change wakes the loop.
+    @Test
+    @MainActor
+    func aChangeOnTheMainActorIsReadAtTheNextIdle() async throws {
+        var readings = 0
+        var isDone = false
+        try await Wait.untilLaidOut(NSView()) {
+            readings += 1
+            if readings == 3 {
+                DispatchQueue.main.async { isDone = true }
+            }
+            return isDone
+        }
+    }
+
+    /// A change off the main thread that wakes nothing is read once its
+    /// notice tells of it.
+    @Test
+    @MainActor
+    func aNoticeReadsTheConditionAtIdlesAgain() async throws {
+        let subject = NSObject()
+        let isDone = OSAllocatedUnfairLock(initialState: false)
+        var readings = 0
+        try await Wait.untilIdle(
+            notices: [Wait.Notice(Self.changed, of: subject)]
+        ) {
+            readings += 1
+            if readings == 3 {
+                nonisolated(unsafe) let sender = subject
+                DispatchQueue.global()
+                    .async {
+                        isDone.withLock { $0 = true }
+                        NotificationCenter.default.post(
+                            name: Self.changed,
+                            object: sender
+                        )
+                    }
+            }
+            return isDone.withLock { $0 }
+        }
+    }
+
+    /// An update that a layout leaves for a later turn of the loop, and that
+    /// wakes nothing, runs in the turn the wait asks for after the layout.
+    @Test
+    @MainActor
+    func aWaitTurnsTheLoopAfterEachLayoutItMakes() async throws {
+        let view = StepsAfterLayout()
+        try await Wait.untilLaidOut(view) { view.steps == 3 }
+    }
+
+    /// What a reading at an idle throws ends the wait.
+    @Test
+    @MainActor
+    func anErrorOfAReadingAtAnIdleEndsTheWait() async {
+        struct Refused: Error {}
+        var readings = 0
+        await #expect(throws: Refused.self) {
+            try await Wait.untilIdle {
+                readings += 1
+                if readings == 2 { throw Refused() }
+                return false
+            }
+        }
+    }
+
+    /// The wait has the loop turn after each value that differs from the
+    /// last, so it sees two alike with nothing else to wake the loop.
+    @Test
+    @MainActor
+    func aSteadyValueIsReadAtTwoIdles() async throws {
+        var readings = 0
+        try await Wait.untilSteady {
+            readings += 1
+            return min(readings, 3)
+        }
+        // Three that differ or first match, the one at the idle that matches,
+        // and the wait's own before it returns.
+        #expect(readings == 5)
+    }
+}
+
+/// A view that takes a step in a later turn of the main run loop after each of
+/// its first layouts, each step asking for the next layout, and that wakes the
+/// loop for none of them.
+private final class StepsAfterLayout: NSView {
+    private(set) var steps = 0
+
+    override func layout() {
+        super.layout()
+        CFRunLoopPerformBlock(
+            CFRunLoopGetMain(),
+            CFRunLoopMode.commonModes.rawValue
+        ) {
+            MainActor.assumeIsolated {
+                self.steps += 1
+                if self.steps < 3 { self.needsLayout = true }
+            }
+        }
     }
 }
 

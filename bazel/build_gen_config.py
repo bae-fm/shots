@@ -101,6 +101,7 @@ filegroup(
         "harness/mac/NSScreen+ShotDisplayNumber.swift",
         "harness/mac/ShotDisplay.swift",
         "harness/mac/Wait.swift",
+        "harness/swift/IdleReadings.swift",
     ],
 )
 

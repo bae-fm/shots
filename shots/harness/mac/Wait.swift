@@ -8,9 +8,10 @@ import Foundation
 /// read under observation tracking, so the wait resumes when anything
 /// observable the condition read changes: a store's value, or what a test's
 /// recorder or fake records. What AppKit changes without observation is
-/// named as notices. A hosted view tree is read each time the main run loop
-/// goes idle, about to sleep. The only timer is the hang guard
-/// ([`HangGuard`]), which fails the wait loudly when the event never comes.
+/// named as notices. A hosted view tree is read when the main run loop goes
+/// idle, about to sleep, after something woke it ([`IdleReadings`]). The only
+/// timer is the hang guard ([`HangGuard`]), which fails the wait loudly when
+/// the event never comes.
 enum Wait {
     /// A fact that must stay true during a wait. Its notices wake the
     /// wait even when losing the fact stops the event it was waiting for.
@@ -94,7 +95,7 @@ enum Wait {
         return try await work.value
     }
 
-    /// Something AppKit changes without observation, which a wait reads its
+    /// Something that changes without observation, which a wait reads its
     /// condition again on: a notification, or a key-value-observed property.
     struct Notice {
         let listen: (@escaping @Sendable () -> Void) -> Listener
@@ -133,7 +134,7 @@ enum Wait {
     /// One wait's wake-up, fired by the observation of what its condition
     /// read and by its notices. A fire while nothing waits is kept for the
     /// next wait for it, which takes it.
-    private final class Wake: @unchecked Sendable {
+    private final class Wake: IdleWake, @unchecked Sendable {
         private let lock = NSLock()
         private var isFired = false
         private var waiter: CheckedContinuation<Void, Never>?
@@ -189,36 +190,95 @@ enum Wait {
     }
 }
 
-// Waits for a hosted view tree, read at each idle of the main run loop.
+// Waits read at the idles of the main run loop.
 extension Wait {
     /// Return once `condition` holds of a hosted view tree, laid out before
-    /// each reading: at once, or at a later idle of the main run loop.
-    /// SwiftUI publishes a tree's changes over several main-actor turns,
-    /// each ending when the run loop has nothing left to run, so the tree is
-    /// read again at each idle. Whatever a store or a recorder holds is
-    /// waited for with [`until`].
+    /// each reading: read as [`untilIdle`] reads, and after a reading that
+    /// found layout to do, the loop turns once and reads again. SwiftUI
+    /// publishes a tree's changes over several main-actor turns, each ending
+    /// when the run loop has nothing left to run, so the tree is read at
+    /// those idles. Whatever a store or a recorder holds is waited for with
+    /// [`until`].
     @MainActor
     static func untilLaidOut(
         _ host: NSView,
+        notices: [Notice] = [],
         by deadline: ContinuousClock.Instant? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: @MainActor () throws -> Bool
     ) async throws {
-        let end = HangGuard.end(by: deadline)
-        while true {
+        try await untilDone(
+            notices: notices,
+            by: deadline,
+            file: file,
+            line: line
+        ) {
+            let pending = needsLayout(host)
             host.layoutSubtreeIfNeeded()
-            if try condition() { return }
-            try await nextIdle(
+            if try condition() { return .done }
+            return pending || needsLayout(host) ? .turn : .rest
+        }
+    }
+
+    /// Return once `condition` holds, read at once and then when the main run
+    /// loop next goes idle after something woke it: an event, main-actor
+    /// work, a display link's frame or one of `notices`. While nothing wakes
+    /// the loop, the condition is not read and the wait uses no CPU. What
+    /// changes off the main thread with nothing that wakes the loop, or is
+    /// changed by another process that tells of nothing, is named in
+    /// `notices` or waited for with [`until`].
+    @MainActor
+    static func untilIdle(
+        notices: [Notice] = [],
+        by deadline: ContinuousClock.Instant? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @MainActor () throws -> Bool
+    ) async throws {
+        try await untilDone(
+            notices: notices,
+            by: deadline,
+            file: file,
+            line: line
+        ) { try condition() ? .done : .rest }
+    }
+
+    @MainActor
+    private static func needsLayout(_ view: NSView) -> Bool {
+        view.needsLayout || view.subviews.contains(where: needsLayout)
+    }
+
+    /// Return once `read` returns `done`: at once, or at an idle.
+    @MainActor
+    private static func untilDone(
+        notices: [Notice],
+        by deadline: ContinuousClock.Instant?,
+        file: StaticString,
+        line: UInt,
+        _ read: @MainActor () throws -> IdleReadings.Reading
+    ) async throws {
+        let listeners = notices.map { $0.listen { IdleReadings.turnLoop() } }
+        defer { for listener in listeners { listener.stop() } }
+        let end = HangGuard.end(by: deadline)
+        // The task reads too, so that what ends the wait holds as it returns:
+        // main-actor work queued ahead of the task can change it after the
+        // idle at which it held.
+        while try autoreleasepool(invoking: { try read() }) != .done {
+            try await IdleReadings.until(
+                wake: Wake(),
                 before: end,
                 file: file,
-                line: line
+                line: line,
+                read
             )
         }
     }
 
     /// Return at the main run loop's next idle: once it has run SwiftUI's
-    /// and Core Animation's updates and is about to sleep.
+    /// and Core Animation's updates and is about to sleep. Resuming the
+    /// caller wakes the loop, so a loop over this keeps it from resting: a
+    /// wait for a condition is [`untilIdle`].
     ///
     /// An idle is not the end of all main-actor work: one can come while
     /// main-actor work is still queued, and the run loop wakes again at once
@@ -232,25 +292,18 @@ extension Wait {
         file: StaticString,
         line: UInt
     ) async throws {
-        let wake = Wake()
-        // Ordered last, so every other observer of the same pass has run.
-        let observer = CFRunLoopObserverCreateWithHandler(
-            nil,
-            CFRunLoopActivity.beforeWaiting.rawValue,
-            false,
-            CFIndex.max
-        ) { _, _ in wake.fire() }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        defer { CFRunLoopObserverInvalidate(observer) }
-        try await wake.fired(
+        try await IdleReadings.until(
+            wake: Wake(),
             before: end,
             file: file,
             line: line
-        )
+        ) { .done }
     }
 
     /// Return once `value` reads the same at two idles of the main run loop
-    /// in a row: a hosted tree whose frames stopped moving.
+    /// in a row: a hosted tree whose frames stopped moving. After each
+    /// reading that differs from the last, the wait has the loop turn once,
+    /// and reads again at the idle that follows.
     ///
     /// SwiftUI lays a hosted tree out over several main-actor turns, each
     /// ending at an idle of the run loop: a geometry reader publishes a
@@ -269,20 +322,25 @@ extension Wait {
         by deadline: ContinuousClock.Instant? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
-        _ value: @MainActor () async throws -> Value
+        _ value: @MainActor () throws -> Value
     ) async throws {
         let end = HangGuard.end(by: deadline)
-        var last = try await value()
-        while true {
-            try await nextIdle(
+        var last = try value()
+        func read() throws -> IdleReadings.Reading {
+            let now = try value()
+            defer { last = now }
+            return now == last ? .done : .turn
+        }
+        // The task reads again before the wait returns, as for a condition.
+        repeat {
+            try await IdleReadings.until(
+                wake: Wake(),
                 before: end,
                 file: file,
-                line: line
+                line: line,
+                read
             )
-            let now = try await value()
-            if now == last { return }
-            last = now
-        }
+        } while try read() != .done
     }
 }
 

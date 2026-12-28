@@ -43,14 +43,17 @@ final class ShotKeyboardTests: XCTestCase {
     }
 
     /// The keyboard shows after the scene started to wait for it, and
-    /// AutoFill has made its offer only the third time the host asks: the
-    /// scene settles once both happened.
+    /// AutoFill makes its offer once the host has asked for it: the scene
+    /// settles once both happened.
     func testASceneSettlesOnceALateKeyboardIsAtItsFullHeight() async throws {
         let center = NotificationCenter()
         var asked = 0
+        var offered = false
         let keyboard = ShotKeyboard(center: center) {
             asked += 1
-            return asked < 3
+            // The offer arrives as work that wakes the main run loop.
+            if asked == 1 { DispatchQueue.main.async { offered = true } }
+            return !offered
         }
         try focus(UITextField())
         // Runs once this test suspends, so in the scene's wait.
@@ -63,7 +66,7 @@ final class ShotKeyboardTests: XCTestCase {
 
         try await settle(keyboard)
 
-        XCTAssertGreaterThanOrEqual(asked, 3)
+        XCTAssertGreaterThanOrEqual(asked, 2)
     }
 
     /// The keyboard process never answers UIKit's request for what the bar

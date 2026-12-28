@@ -26,6 +26,14 @@ const FAILURES: File = (
     include_str!("../../harness/swift/SceneFailures.swift"),
 );
 
+/// A wait's readings at the run loop's idles, which the mac and ios harnesses
+/// share, and which the written folder keeps with the files both ios targets
+/// compile.
+const IDLE_READINGS: File = (
+    "shared/IdleReadings.swift",
+    include_str!("../../harness/swift/IdleReadings.swift"),
+);
+
 pub(crate) static IOS: Harness = Harness {
     bundle: &[
         file!("ios", "host/ShotBoardSizes.swift"),
@@ -41,6 +49,7 @@ pub(crate) static IOS: Harness = Harness {
         file!("ios", "host/ShotVoiceOver.swift"),
         file!("ios", "host/Wait.swift"),
         file!("ios", "shared/HangGuard.swift"),
+        IDLE_READINGS,
         FAILURES,
         file!("ios", "shared/ShotError.swift"),
         file!("ios", "shared/ShotLaunch.swift"),
