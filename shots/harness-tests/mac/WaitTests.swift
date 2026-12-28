@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import os
 
@@ -113,11 +114,25 @@ struct WaitTests {
         }
     }
 
-    /// A caller's turns bring about readings that nothing else wakes the loop
-    /// for, and the loop rests once they are used.
+    /// A caller's turns bring about readings, with nothing else to wake the
+    /// loop for them.
     @Test
     @MainActor
-    func aWaitTurnsTheLoopAsOftenAsItsCallerAsks() async throws {
+    func aWaitTurnsTheLoopAsItsCallerAsks() async throws {
+        var readings = 0
+        try await Wait.untilIdle(turns: 3) {
+            readings += 1
+            return readings >= 4
+        }
+        // The wait's own first, one after each turn, and the wait's own
+        // before it returns.
+        #expect(readings == 5)
+    }
+
+    /// Once a caller's turns are used, the loop rests.
+    @Test
+    @MainActor
+    func aWaitRestsOnceItsCallersTurnsAreUsed() async throws {
         var readings = 0
         await #expect(throws: Wait.TimedOut.self) {
             try await Wait.untilIdle(
@@ -128,8 +143,6 @@ struct WaitTests {
                 return false
             }
         }
-        // The wait's own first reading and one after each turn, at least.
-        #expect(readings >= 4)
         #expect(readings < 1000)
     }
 
@@ -140,6 +153,34 @@ struct WaitTests {
     func aWaitTurnsTheLoopAfterEachLayoutItMakes() async throws {
         let view = StepsAfterLayout()
         try await Wait.untilLaidOut(view) { view.steps == 3 }
+    }
+
+    /// A shown window lays its tree out before the wait reads it, and each of
+    /// those layouts that asks for the next wakes the loop itself.
+    @Test
+    @MainActor
+    func aChainOfLayoutsThatAWindowMakesIsReadToItsEnd() async throws {
+        let record = Record()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(
+            rootView: LayoutChain(record: record)
+        )
+        window.orderFrontRegardless()
+        defer { window.close() }
+        var readings = 0
+        try await Wait.untilIdle {
+            readings += 1
+            if readings == 2 {
+                DispatchQueue.main.async { record.step = 1 }
+            }
+            return record.step == 8
+        }
     }
 
     /// What a reading at an idle throws ends the wait.
@@ -193,8 +234,24 @@ private final class StepsAfterLayout: NSView {
     }
 }
 
+/// A view whose width grows by a step each time SwiftUI reports the last one,
+/// up to eight steps.
+private struct LayoutChain: View {
+    let record: Record
+
+    var body: some View {
+        Color.red.frame(width: CGFloat(100 + record.step * 10), height: 20)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: { _ in
+                if record.step > 0 && record.step < 8 { record.step += 1 }
+            }
+    }
+}
+
 @MainActor
 @Observable
 private final class Record {
     var isDone = false
+    var step = 0
 }

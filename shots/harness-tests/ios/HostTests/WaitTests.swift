@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -41,6 +42,30 @@ final class WaitTests: XCTestCase {
         }
     }
 
+    /// A shown window lays its tree out apart from the wait, which lays out
+    /// another view, and each of those layouts that asks for the next wakes
+    /// the loop itself.
+    func testAChainOfLayoutsThatAWindowMakesIsReadToItsEnd() async throws {
+        let record = Record()
+        let scene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.first as? UIWindowScene
+        )
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: LayoutChain(record: record)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        var readings = 0
+        try await Wait.untilLaidOut(UIView()) {
+            readings += 1
+            if readings == 2 {
+                DispatchQueue.main.async { record.step = 1 }
+            }
+            return record.step == 8
+        }
+    }
+
     /// The wait has the loop turn after each value that differs from the
     /// last, so it sees two alike with nothing else to wake the loop.
     func testASteadyValueIsReadAtTwoIdles() async throws {
@@ -53,4 +78,25 @@ final class WaitTests: XCTestCase {
         // and the wait's own before it returns.
         XCTAssertEqual(readings, 5)
     }
+}
+
+/// A view whose width grows by a step each time SwiftUI reports the last one,
+/// up to eight steps.
+private struct LayoutChain: View {
+    let record: Record
+
+    var body: some View {
+        Color.red.frame(width: CGFloat(100 + record.step * 10), height: 20)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: { _ in
+                if record.step > 0 && record.step < 8 { record.step += 1 }
+            }
+    }
+}
+
+@MainActor
+@Observable
+private final class Record {
+    var step = 0
 }
