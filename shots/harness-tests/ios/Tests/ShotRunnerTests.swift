@@ -2,27 +2,70 @@ import XCTest
 
 @MainActor
 final class ShotRunnerTests: XCTestCase {
-    private var out: URL!
-    private let boardSizes =
+    /// One capture that the tests that read what a scene's shot wrote share,
+    /// because each capture launches the shots host app.
+    private struct SharedCapture {
+        let out: URL
+        let failures: SceneFailures?
+    }
+
+    private static let harness = Result { try share("ios.harness.") }
+    private static let components = Result { try share("ios.component.") }
+
+    private static func share(_ select: String) throws -> SharedCapture {
+        let out = try newFolder()
+        do {
+            try capture(select, into: out)
+            return SharedCapture(out: out, failures: nil)
+        }
+        catch let failures as SceneFailures {
+            return SharedCapture(out: out, failures: failures)
+        }
+    }
+
+    private static let boardSizes =
         "ios.component.harness-label@120x44;"
         + "ios.component.harness-wide@842x44;ios.harness.tall@402x1200"
 
+    /// The folder that the test reads shots from: its own, or the shared
+    /// capture's after `read`.
+    private var out: URL!
+
     override func setUp() async throws {
-        out = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(
-            at: out,
-            withIntermediateDirectories: true
-        )
+        out = try Self.newFolder()
     }
 
-    private func capture(_ select: String) throws {
+    private static func newFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true
+        )
+        return folder
+    }
+
+    private static func capture(_ select: String, into out: URL) throws {
         let environment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
             "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
             "BUILDS_SHOTS_SELECT_IOS": select,
         ]
         try ShotRunner.capture(XCUIApplication(), environment: environment)
+    }
+
+    private func capture(_ select: String) throws {
+        try Self.capture(select, into: out)
+    }
+
+    /// Reads from `shared`, and gives the scenes that failed in it.
+    @discardableResult
+    private func read(_ shared: Result<SharedCapture, any Error>) throws
+        -> SceneFailures?
+    {
+        let shared = try shared.get()
+        out = shared.out
+        return shared.failures
     }
 
     private func written() throws -> [String] {
@@ -40,8 +83,13 @@ final class ShotRunnerTests: XCTestCase {
         )
     }
 
+    /// The elements of scene `id`, or why the capture failed to shoot it.
     private func list(_ id: String) throws -> List {
-        try JSONDecoder()
+        let failed = out.appendingPathComponent("\(id)@ios.failed")
+        if FileManager.default.fileExists(atPath: failed.path) {
+            throw SceneFailed(description: "\(id): \(try reason(id))")
+        }
+        return try JSONDecoder()
             .decode(
                 List.self,
                 from: Data(
@@ -91,7 +139,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAScreenListsEachElementInsideTheScreen() throws {
-        try capture("=ios.harness.form")
+        try read(Self.harness)
         let list = try list("ios.harness.form")
         XCTAssertEqual(list.platform, "ios")
         XCTAssertEqual(list.scale, 3)
@@ -133,7 +181,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAControlIsListedWithoutTheGlyphsAndTextsItDraws() throws {
-        try capture("=ios.harness.glyphs")
+        try read(Self.harness)
         let list = try list("ios.harness.glyphs")
         let named = list.elements.filter { $0.label != nil }
         XCTAssertEqual(
@@ -143,7 +191,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testASegmentedPickersChoicesAreRadiosSelectedWhileChosen() throws {
-        try capture("=ios.harness.segments")
+        try read(Self.harness)
         let list = try list("ios.harness.segments")
         let choices = list.elements.filter { $0.label != nil }
             .filter { !$0.summary.hasPrefix("other ") }
@@ -154,7 +202,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAProgressBarsValueIsAWholePercentWithNoSign() throws {
-        try capture("=ios.harness.progress")
+        try read(Self.harness)
         let list = try list("ios.harness.progress")
         XCTAssertEqual(
             list.elements.filter { $0.role == "progress" }
@@ -164,7 +212,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testASpinnerHasNoValue() throws {
-        try capture("=ios.harness.spinner")
+        try read(Self.harness)
         let list = try list("ios.harness.spinner")
         XCTAssertEqual(
             list.elements.filter { $0.role == "progress" }
@@ -210,7 +258,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testASceneThatTapsShootsWhatTheTapOpens() throws {
-        try capture("=ios.harness.menu")
+        try read(Self.harness)
         let list = try list("ios.harness.menu")
         let labels = list.elements.compactMap(\.label)
         XCTAssertTrue(labels.contains("Albums"), "\(labels)")
@@ -229,7 +277,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAConfirmationPopoversGlassIsAMaterial() throws {
-        try capture("=ios.harness.confirmation")
+        try read(Self.harness)
         let list = try list("ios.harness.confirmation")
         let asked = ["Remove this album?", "Remove album"]
         let labels = list.elements.compactMap(\.label)
@@ -255,7 +303,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testASceneThatTapsInTurnShootsWhatTheLastTapOpens() throws {
-        try capture("=ios.harness.menu-sheet")
+        try read(Self.harness)
         let labels = try list("ios.harness.menu-sheet").elements
             .compactMap(\.label)
         XCTAssertTrue(labels.contains("Album details"), "\(labels)")
@@ -263,7 +311,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testASceneThatPressesAndHoldsShootsWhatTheLongPressOpens() throws {
-        try capture("=ios.harness.hold")
+        try read(Self.harness)
         let labels = try list("ios.harness.hold").elements.compactMap(\.label)
         XCTAssertTrue(labels.contains("Add to queue"), "\(labels)")
     }
@@ -284,7 +332,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAViewHiddenFromVoiceOverIsLeftOut() throws {
-        try capture("=ios.harness.hidden")
+        try read(Self.harness)
         let list = try list("ios.harness.hidden")
         XCTAssertEqual(
             list.elements.filter { $0.role != "other" }.map(\.summary),
@@ -300,7 +348,7 @@ final class ShotRunnerTests: XCTestCase {
         let host = XCUIApplication()
         host.launchEnvironment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
-            "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": Self.boardSizes,
             "BUILDS_SHOTS_SELECT_IOS": "=ios.harness.keyboard",
         ]
         host.launch()
@@ -328,7 +376,7 @@ final class ShotRunnerTests: XCTestCase {
     /// differ where it shows: the shot draws the field with no caret, as a
     /// board does.
     func testAFocusedFieldIsShotWithNoCaret() throws {
-        try capture("=ios.harness.caret")
+        try read(Self.harness)
         let list = try list("ios.harness.caret")
         let field = try XCTUnwrap(list.elements.first { $0.role == "field" })
         let image = try XCTUnwrap(
@@ -352,7 +400,7 @@ final class ShotRunnerTests: XCTestCase {
         let host = XCUIApplication()
         host.launchEnvironment = [
             "TEST_UNDECLARED_OUTPUTS_DIR": out.path,
-            "BUILDS_SHOTS_BOARD_SIZES_IOS": boardSizes,
+            "BUILDS_SHOTS_BOARD_SIZES_IOS": Self.boardSizes,
             "BUILDS_SHOTS_SELECT_IOS": "=\(scene)",
         ]
         host.launch()
@@ -447,8 +495,8 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAFieldWithAnInputViewOfItsOwnIsShotWithNoKeyboard() throws {
-        try capture("=ios.harness.own-input")
-        XCTAssertEqual(try written(), ["ios.harness.own-input"])
+        try read(Self.harness)
+        XCTAssertNoThrow(try list("ios.harness.own-input"))
     }
 
     func testAScenesShotHoldsNothingOfWhatTheSceneBeforeItOpened() throws {
@@ -495,7 +543,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAnAlertHidesTheScreenUnderIt() throws {
-        try capture("=ios.harness.alert")
+        try read(Self.harness)
         let list = try list("ios.harness.alert")
         let named = list.elements.filter { $0.label != nil }
         XCTAssertTrue(named.contains { $0.native == "Alert" })
@@ -509,7 +557,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAComponentIsCutToItsBoardSize() throws {
-        try capture("=ios.component.harness-label")
+        try read(Self.components)
         let list = try list("ios.component.harness-label")
         XCTAssertEqual(list.size, List.Size(width: 120, height: 44))
         XCTAssertEqual(
@@ -525,17 +573,15 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAComponentWiderThanTheScreenFailsItsSceneByName() throws {
-        XCTAssertThrowsError(try capture("ios.component.")) { error in
-            let failures = (error as? SceneFailures)?.failures ?? []
-            XCTAssertEqual(failures.count, 1, "\(error)")
-            let failure = failures.first ?? ""
-            XCTAssertTrue(
-                failure.hasPrefix("ios.component.harness-wide: ")
-                    && failure.contains("842x44")
-                    && failure.contains("than the screen"),
-                failure
-            )
-        }
+        let failures = try read(Self.components)?.failures ?? []
+        XCTAssertEqual(failures.count, 1, "\(failures)")
+        let failure = failures.first ?? ""
+        XCTAssertTrue(
+            failure.hasPrefix("ios.component.harness-wide: ")
+                && failure.contains("842x44")
+                && failure.contains("than the screen"),
+            failure
+        )
         let reason = try reason("ios.component.harness-wide")
         XCTAssertTrue(
             reason.contains("842x44") && reason.contains("than the screen"),
@@ -554,7 +600,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAScreenWhoseBoardIsTallerThanTheScreenListsWhatIsBelowIt() throws {
-        try capture("=ios.harness.tall")
+        try read(Self.harness)
         let list = try list("ios.harness.tall")
         XCTAssertEqual(list.size.height, 1200)
         XCTAssertEqual(
@@ -566,7 +612,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testARowScrolledUnderAPlayerIsListed() throws {
-        try capture("=ios.harness.under-player")
+        try read(Self.harness)
         let list = try list("ios.harness.under-player")
         let player = try XCTUnwrap(list.elements.first { $0.label == "Player" })
         let rows = list.elements.filter { $0.label?.hasPrefix("Row ") == true }
@@ -582,7 +628,7 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testTheLinksInsideATextFollowIt() throws {
-        try capture("=ios.harness.linked-text")
+        try read(Self.harness)
         let list = try list("ios.harness.linked-text")
         let text = try XCTUnwrap(
             list.elements.firstIndex { $0.label == "by Ada and Leo" },
@@ -598,14 +644,14 @@ final class ShotRunnerTests: XCTestCase {
     }
 
     func testAFailedSceneFailsTheCaptureAfterTheOthers() throws {
-        XCTAssertThrowsError(try capture("ios.harness.")) { error in
-            let failed = error as? SceneFailures
-            XCTAssertEqual(failed?.failures.count, 1)
-            XCTAssertTrue(
-                failed?.failures.first?
-                    .hasPrefix("ios.harness.broken: ") == true,
-                "\(error)"
-            )
+        let failures = try read(Self.harness)?.failures ?? []
+        XCTAssertEqual(failures.count, 1, "\(failures)")
+        XCTAssertTrue(
+            failures.first?.hasPrefix("ios.harness.broken: ") == true,
+            "\(failures)"
+        )
+        XCTAssertThrowsError(try list("ios.harness.broken")) { error in
+            XCTAssertTrue(error is SceneFailed, "\(error)")
         }
         XCTAssertNoThrow(try list("ios.harness.form"))
         XCTAssertNoThrow(try list("ios.harness.alert"))
@@ -651,6 +697,11 @@ final class ShotRunnerTests: XCTestCase {
             )
         }
     }
+}
+
+/// Why a capture failed to shoot a scene, in the capture's words.
+private struct SceneFailed: Error, CustomStringConvertible {
+    let description: String
 }
 
 /// The element list as the checker reads it.
