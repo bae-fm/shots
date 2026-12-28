@@ -1045,6 +1045,21 @@ pub(crate) struct Mark {
     pub(crate) text: String,
 }
 
+impl Mark {
+    /// The one field of <elements> that the mark is drawn on, by its index:
+    /// the field whose box has the mark's middle. Where a picker's field lies
+    /// over a field of the page, both boxes can have it, and the mark is on
+    /// the one that nothing covers.
+    fn field(&self, elements: &[Element]) -> Option<usize> {
+        elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.role == Role::Field && self.bounds.middle_within(e.bounds))
+            .max_by_key(|(_, field)| field.cover != Cover::Covered)
+            .map(|(index, _)| index)
+    }
+}
+
 /// What a board draws of its fields' focus and text selection: the elements
 /// its app's `shots-focus` and `shots-selection` select.
 #[derive(Debug, Default)]
@@ -1055,24 +1070,30 @@ pub(crate) struct FieldMarks {
 }
 
 impl FieldMarks {
-    /// Gives each field of <elements> the focus and the text selection the
-    /// marks whose middle lies in its box draw: when the boards mark the
-    /// focus, a field has it or not, and a field holds the words of its
-    /// selection mark.
+    /// Gives each field of <elements> the focus and the text selection that
+    /// its marks draw ([`Mark::field`]): when the boards mark the focus, a
+    /// field has it or not, and a field holds the words of its selection mark.
     pub(crate) fn apply(&self, elements: &mut [Element]) {
-        for field in elements.iter_mut().filter(|e| e.role == Role::Field) {
-            if let Some(focus) = &self.focus {
-                field.focused = Some(
-                    focus
-                        .iter()
-                        .any(|mark| mark.bounds.middle_within(field.bounds)),
-                );
+        let focused: Option<Vec<usize>> = self
+            .focus
+            .as_ref()
+            .map(|marks| marks.iter().filter_map(|m| m.field(elements)).collect());
+        let selected: Vec<(usize, &Mark)> = self
+            .selection
+            .iter()
+            .filter_map(|mark| Some((mark.field(elements)?, mark)))
+            .collect();
+        for (index, field) in elements.iter_mut().enumerate() {
+            if field.role != Role::Field {
+                continue;
             }
-            field.selection = self
-                .selection
+            if let Some(focused) = &focused {
+                field.focused = Some(focused.contains(&index));
+            }
+            field.selection = selected
                 .iter()
-                .find(|mark| mark.bounds.middle_within(field.bounds))
-                .map(|mark| words(&mark.text))
+                .find(|(at, _)| *at == index)
+                .map(|(_, mark)| words(&mark.text))
                 .filter(|selected| !selected.is_empty());
         }
     }

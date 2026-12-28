@@ -1567,6 +1567,39 @@ fn a_field_has_the_focus_and_the_selection_whose_marks_lie_in_its_box() {
     assert_eq!(unmarked[0].focused, None);
 }
 
+/// gpui.album.edit.artist-new: the picker's focused field lies over the field
+/// of a catalog number.
+#[test]
+fn a_mark_goes_to_the_picker_s_field_and_not_to_the_one_that_it_covers() {
+    let field = |label, (x, width), (y, height), cover| Element {
+        bounds: Bounds::spanning((x, width), (y, height)),
+        cover,
+        ..crate::element_list::fixture::element(Role::Field, Some(label), None)
+    };
+    let covered = field(
+        "Catalog number",
+        (277.8, 66.6),
+        (426.0, 22.0),
+        Cover::Covered,
+    );
+    let person = field("Person", (169.5, 328.0), (412.0, 32.0), Cover::Clear);
+    for mut elements in [
+        vec![covered.clone(), person.clone()],
+        vec![person.clone(), covered.clone()],
+    ] {
+        FieldMarks {
+            focus: Some(vec![mark(169.5, 412.0, 328.0, 32.0, "")]),
+            selection: vec![mark(300.0, 420.0, 20.0, 16.0, "Mar")],
+        }
+        .apply(&mut elements);
+        for element in &elements {
+            let marked = element.label.as_deref() == Some("Person");
+            assert_eq!(element.focused, Some(marked));
+            assert_eq!(element.selection.as_deref(), marked.then_some("Mar"));
+        }
+    }
+}
+
 /// A text gives the family of the face Chrome drew it in, which the font
 /// stack names only as one choice of several.
 #[tokio::test]

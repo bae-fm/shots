@@ -78,8 +78,9 @@
 //! - `shots-focus <app> <selector>`: the elements of the app's boards that
 //!   draw a field's keyboard focus, such as its focus ring. The board of an
 //!   app with this line states each field's focus: a field has it when the
-//!   middle of an element the selector matches lies in the field's box
-//!   (render/read.rs).
+//!   middle of an element the selector matches lies in the field's box. Where
+//!   that middle lies in the boxes of several fields, the field that nothing
+//!   is drawn over has it (render/read.rs).
 //! - `shots-selection <app> <selector>`: the elements of the app's boards
 //!   that draw a field's text selection, whose text is the selected words,
 //!   in a field as `shots-focus` places them. The board of an app with this
