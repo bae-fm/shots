@@ -58,7 +58,8 @@
 //!   comparison leaves out (render/read.rs).
 //! - `shots-animated <selector>...`: the parts of a board that animate in
 //!   the app, such as a spinner inside a button. The checker leaves their
-//!   pixels out on both sides.
+//!   pixels out on both sides, and those within the tolerance of a drawing's
+//!   edge around them, as the app may draw the part that far off.
 //! - `shots-picture <selector>...`: the pictures whose interiors the
 //!   checker compares in 4 pt blocks.
 //!

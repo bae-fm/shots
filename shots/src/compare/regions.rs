@@ -195,9 +195,8 @@ fn pixels_at(
 ) -> Option<[(i64, i64); 2]> {
     let there = placement.shot_point(point);
     if board
-        .animated
-        .iter()
-        .chain(shot.animated)
+        .animated_areas()
+        .chain(shot.animated_areas())
         .any(|area| area.contains(point.0, point.1) || area.contains(there.0, there.1))
     {
         return None;

@@ -636,6 +636,13 @@ pub(crate) struct Side<'a> {
 }
 
 impl Side<'_> {
+    /// Where either picture can draw the parts that animate: the board alone
+    /// gives their boxes, and the app's drawing of one may lie
+    /// [`INK_TOLERANCE`] from the board's.
+    fn animated_areas(&self) -> impl Iterator<Item = Bounds> {
+        self.animated.iter().map(|part| part.grown(INK_TOLERANCE))
+    }
+
     /// The colour of the picture's pixel at (`x`, `y`), when the comparison of
     /// pictures reads it: the picture has it, and no stand-in covers its
     /// middle, so that it is neither compared nor another pixel's neighbour.

@@ -200,6 +200,40 @@ fn a_material_s_rim_takes_no_part_in_where_an_element_inside_draws() {
     assert!(sentences(&[one]).is_empty());
 }
 
+/// gpui.playback.cast-picker.owner-deciding: the row's spinner is half a point
+/// lower in the shot, and the board alone says where a spinner is.
+#[test]
+fn a_spinner_the_app_draws_half_a_point_off_makes_no_row_wider() {
+    let row = || boxed(Role::Button, "Kitchen", 10.0, 10.0, 252.0, 50.0);
+    let words = at(46.0, 20.0, 100.0, 28.0);
+    let spinner = |y| at(234.0, y, 16.0, 16.0);
+    let drawn = |y| Drawing::new(vec![row()], &[Some(words), Some(spinner(y))]);
+    let (board, shot, far) = (drawn(27.0), drawn(27.5), drawn(30.0));
+    let found = |animated: &[Bounds], shot: &Drawing| -> Vec<String> {
+        let board = Side {
+            animated,
+            ..board.side()
+        };
+        let pairs = compare(
+            Platform::Gpui,
+            board.elements,
+            &shot.elements,
+            Slots::NONE,
+            false,
+        )
+        .pairs;
+        let shot = shot.side();
+        let (_, warnings) = drawn_places(Platform::Gpui, &board, &shot, &[], &pairs, 0.0, false);
+        warnings.iter().map(Warning::sentence).collect()
+    };
+    let marked = [spinner(27.0)];
+    assert!(found(&marked, &shot).is_empty());
+    assert_eq!(
+        found(&marked, &far),
+        ["“Kitchen” is 104 pt wider in the shot"]
+    );
+}
+
 #[test]
 fn a_drawing_that_grew_on_one_side_is_resized_not_moved() {
     let board = labelled(buttons());

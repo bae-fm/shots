@@ -207,6 +207,16 @@ impl Bounds {
         }
     }
 
+    /// The box with each edge <by> farther out.
+    pub fn grown(self, by: f64) -> Bounds {
+        Bounds {
+            x: self.x - by,
+            y: self.y - by,
+            width: self.width + 2.0 * by,
+            height: self.height + 2.0 * by,
+        }
+    }
+
     /// Whether the point (<x>, <y>) is in the box, which holds its left and
     /// top edges and not its right and bottom ones.
     pub fn contains(&self, x: f64, y: f64) -> bool {
