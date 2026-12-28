@@ -107,3 +107,25 @@ sh_test(
         "pool": "display",
     },
 )
+
+# The tests of the iOS harness's own code, which run in one of the simulators
+# that `builds-next` keeps booted and lends to one test at a time. It takes the
+# device's type from the test's environment.
+sh_test(
+    name = "ios_harness_tests",
+    size = "large",
+    srcs = ["//shots:harness-tests/ios/test.sh"],
+    data = [
+        "//shots:ios_harness_project",
+        "@xcodegen//:bin/xcodegen",
+        "@xcodegen//:presets",
+    ],
+    env = {
+        "BUILDS_SIMULATOR_TYPE": "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+        "XCODEGEN": "$(rootpath @xcodegen//:bin/xcodegen)",
+    },
+    exec_properties = {
+        "cpu_count": "4",
+        "simulator": "1",
+    },
+)

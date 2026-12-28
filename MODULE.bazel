@@ -355,6 +355,24 @@ http_file(
     url = "https://github.com/pinterest/ktlint/releases/download/1.8.0/ktlint",
 )
 
+# XcodeGen makes the Xcode project of the iOS harness's own tests.
+http_archive(
+    name = "xcodegen",
+    build_file_content = """
+exports_files(["bin/xcodegen"], visibility = ["//visibility:public"])
+
+filegroup(
+    name = "presets",
+    srcs = glob(["share/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    dev_dependency = True,
+    sha256 = "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b",
+    strip_prefix = "xcodegen",
+    url = "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip",
+)
+
 # shellcheck runs where the lint action does: on a Mac, or on a cloud box's
 # Linux under the `box` config (bazel/BUILD.bazel picks the one that runs).
 http_archive(

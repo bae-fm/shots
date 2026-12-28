@@ -495,7 +495,22 @@ filegroup(
     ] + glob(["harness-tests/mac/*.swift"]),
 )
 
-exports_files(["harness-tests/mac/test.sh"])
+exports_files([
+    "harness-tests/ios/test.sh",
+    "harness-tests/mac/test.sh",
+])
+
+# The Xcode project of the iOS harness's own tests, with the sources that it
+# names, which //:ios_harness_tests runs.
+filegroup(
+    name = "ios_harness_project",
+    srcs = [
+        "harness-tests/ios/project.yml",
+        ":ios_host",
+        ":ios_shared",
+        ":ios_tests",
+    ] + glob(["harness-tests/ios/**/*.swift"]),
+)
 
 filegroup(
     name = "mac_display",
