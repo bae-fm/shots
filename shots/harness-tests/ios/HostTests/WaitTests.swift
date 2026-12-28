@@ -27,14 +27,14 @@ final class WaitTests: XCTestCase {
         XCTAssertLessThan(readings, 100)
     }
 
-    /// The third reading is the one after which the loop sleeps, so the wait
+    /// The second reading is the one after which the loop sleeps, so the wait
     /// sees a change that follows it only as the change wakes the loop.
     func testAChangeOnTheMainActorIsReadAtTheNextIdle() async throws {
         var readings = 0
         var isDone = false
         try await Wait.untilLaidOut(UIView()) {
             readings += 1
-            if readings == 3 {
+            if readings == 2 {
                 DispatchQueue.main.async { isDone = true }
             }
             return isDone

@@ -66,6 +66,20 @@ enum IdleReadings {
         }
     }
 
+    /// Reads once, has the loop turn when the reading asks for that, and
+    /// returns whether the reading ends the wait.
+    static func take(_ read: @MainActor () throws -> Reading) throws -> Bool {
+        // The pool around the loop's turn drains only once the loop handles a
+        // source, which a loop at rest does not: what the reading
+        // autoreleases, such as the object it reads, goes with the reading.
+        switch try autoreleasepool(invoking: { try read() }) {
+        case .done: return true
+        case .turn: turnLoop()
+        case .rest: break
+        }
+        return false
+    }
+
     /// Has the main run loop turn once, from any thread: it runs the work the
     /// main queue holds by then, and idles again.
     nonisolated static func turnLoop() {
@@ -85,18 +99,7 @@ enum IdleReadings {
 
         /// Reads, and returns whether that ends the wait.
         func readAtIdle() -> Bool {
-            do {
-                // The pool around the loop's turn drains only once the loop
-                // handles a source, which a loop at rest does not: what the
-                // reading autoreleases, such as the object it reads, goes
-                // with the reading.
-                switch try autoreleasepool(invoking: { try read() }) {
-                case .done: return true
-                case .turn: IdleReadings.turnLoop()
-                case .rest: break
-                }
-                return false
-            }
+            do { return try IdleReadings.take(read) }
             catch {
                 failure = error
                 return true

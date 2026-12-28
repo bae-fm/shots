@@ -228,20 +228,32 @@ extension Wait {
     /// changes off the main thread with nothing that wakes the loop, or is
     /// changed by another process that tells of nothing, is named in
     /// `notices` or waited for with [`until`].
+    ///
+    /// The wait also has the loop turn after each of its first `turns`
+    /// readings that do not hold, for what only a turn of the loop brings
+    /// about with nothing else to wake it: an object the loop autoreleased
+    /// outside a turn's own pool goes once the loop handles a source.
     @MainActor
     static func untilIdle(
         notices: [Notice] = [],
+        turns: Int = 0,
         by deadline: ContinuousClock.Instant? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: @MainActor () throws -> Bool
     ) async throws {
+        var left = turns
         try await untilDone(
             notices: notices,
             by: deadline,
             file: file,
             line: line
-        ) { try condition() ? .done : .rest }
+        ) {
+            if try condition() { return .done }
+            guard left > 0 else { return .rest }
+            left -= 1
+            return .turn
+        }
     }
 
     @MainActor
@@ -264,7 +276,7 @@ extension Wait {
         // The task reads too, so that what ends the wait holds as it returns:
         // main-actor work queued ahead of the task can change it after the
         // idle at which it held.
-        while try autoreleasepool(invoking: { try read() }) != .done {
+        while try !IdleReadings.take(read) {
             try await IdleReadings.until(
                 wake: Wake(),
                 before: end,
@@ -340,7 +352,7 @@ extension Wait {
                 line: line,
                 read
             )
-        } while try read() != .done
+        } while try !IdleReadings.take(read)
     }
 }
 

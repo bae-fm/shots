@@ -87,7 +87,7 @@ extension Wait {
         // The task reads too, so that the condition holds as the wait
         // returns: main-actor work queued ahead of the task can change it
         // after the idle at which it held.
-        while try autoreleasepool(invoking: { try read() }) != .done {
+        while try !IdleReadings.take(read) {
             try await IdleReadings.until(
                 wake: Wake(),
                 before: end,
@@ -167,7 +167,7 @@ extension Wait {
                 line: line,
                 read
             )
-        } while try read() != .done
+        } while try !IdleReadings.take(read)
     }
 }
 

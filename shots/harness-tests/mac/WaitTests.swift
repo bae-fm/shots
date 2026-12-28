@@ -70,7 +70,7 @@ struct WaitTests {
         #expect(readings < 1000)
     }
 
-    /// The third reading is the one after which the loop sleeps, so the wait
+    /// The second reading is the one after which the loop sleeps, so the wait
     /// sees a change that follows it only as the change wakes the loop.
     @Test
     @MainActor
@@ -79,7 +79,7 @@ struct WaitTests {
         var isDone = false
         try await Wait.untilLaidOut(NSView()) {
             readings += 1
-            if readings == 3 {
+            if readings == 2 {
                 DispatchQueue.main.async { isDone = true }
             }
             return isDone
@@ -98,7 +98,7 @@ struct WaitTests {
             notices: [Wait.Notice(Self.changed, of: subject)]
         ) {
             readings += 1
-            if readings == 3 {
+            if readings == 2 {
                 nonisolated(unsafe) let sender = subject
                 DispatchQueue.global()
                     .async {
@@ -111,6 +111,26 @@ struct WaitTests {
             }
             return isDone.withLock { $0 }
         }
+    }
+
+    /// A caller's turns bring about readings that nothing else wakes the loop
+    /// for, and the loop rests once they are used.
+    @Test
+    @MainActor
+    func aWaitTurnsTheLoopAsOftenAsItsCallerAsks() async throws {
+        var readings = 0
+        await #expect(throws: Wait.TimedOut.self) {
+            try await Wait.untilIdle(
+                turns: 3,
+                by: .now.advanced(by: .milliseconds(200))
+            ) {
+                readings += 1
+                return false
+            }
+        }
+        // The wait's own first reading and one after each turn, at least.
+        #expect(readings >= 4)
+        #expect(readings < 1000)
     }
 
     /// An update that a layout leaves for a later turn of the loop, and that
