@@ -328,19 +328,9 @@ pub async fn read_page(
     frame: crate::element_list::Bounds,
     platform: names::Platform,
 ) -> Result<Read, String> {
-    let mut elements = read::elements(page, frame, markers.glyph, platform)
+    let elements = read::elements(page, frame, markers, platform)
         .await
         .map_err(|e| e.to_string())?;
-    read::field_marks(
-        page,
-        markers.focus,
-        markers.selection,
-        "document",
-        (frame.x, frame.y),
-    )
-    .await
-    .map_err(|e| e.to_string())?
-    .apply(&mut elements);
     let marked = |selectors| read::selected_boxes(page, selectors, "document", (frame.x, frame.y));
     let unshot = read::selected_boxes(page, markers.unshot, "document", (0.0, 0.0))
         .await

@@ -9,7 +9,7 @@ use crate::render::instances::{self, Instance};
 use crate::render::runtime;
 use crate::render::serve::Tree;
 use crate::render::{board, chrome, preview, read, serve};
-use crate::settings::Settings;
+use crate::settings::{Markers, Settings};
 use boards::runtime::RuntimeCopy;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -150,8 +150,11 @@ pub async fn draw(
                     (rendered.png, rendered.frame)
                 }
             };
-            let glyph = context.settings.glyph.as_deref();
-            let elements = read::elements(tab, frame, glyph, Platform::Mac)
+            let markers = Markers {
+                glyph: context.settings.glyph.as_deref(),
+                ..Markers::default()
+            };
+            let elements = read::elements(tab, frame, markers, Platform::Mac)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(Drawn { png, elements })

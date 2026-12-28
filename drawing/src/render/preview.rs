@@ -295,18 +295,15 @@ pub(crate) async fn render_row(
         });
     }
     let rendered = capture(page, CaptureArea::Frame(rect)).await?;
-    let mut elements = read::elements_in(
+    let elements = read::elements_in(
         page,
         *described.result.node.backend_node_id.inner(),
         rendered.frame,
-        markers.glyph,
+        markers,
         platform,
     )
     .await?;
     let origin = (rendered.frame.x, rendered.frame.y);
-    read::field_marks(page, markers.focus, markers.selection, &cell, origin)
-        .await?
-        .apply(&mut elements);
     let slots = read::slots(page, markers.slot, &cell, origin).await?;
     let marked = |selectors| read::selected_boxes(page, selectors, &cell, origin);
     let unshot = marked(markers.unshot).await?;

@@ -29,6 +29,7 @@ fn node(id: &str, role: &str, children: &[&str]) -> Raw {
                 value_text: None,
                 current: false,
                 secret: false,
+                marked: None,
             })),
             in_selected: false,
             component: None,
@@ -405,7 +406,7 @@ async fn read_fixture_on(platform: Platform) -> Vec<Element> {
         let rendered = render(&page, "fixture.roles", &url, Frame { w: 500, h: 600 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, platform).await
+        elements(&page, rendered.frame, Markers::default(), platform).await
     })
     .await;
     elements.unwrap()
@@ -464,7 +465,7 @@ async fn a_board_reads_elements_with_area_inside_its_frame_and_overflow_clips() 
         let rendered = render(&page, "fixture.clips", &url, Frame { w: 300, h: 120 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -510,7 +511,7 @@ async fn an_ios_board_lists_no_row_a_scroll_container_clips() {
                 let rendered = render(&page, "fixture.scrolled", &url, Frame { w: 300, h: 120 })
                     .await
                     .unwrap();
-                elements(&page, rendered.frame, None, platform)
+                elements(&page, rendered.frame, Markers::default(), platform)
                     .await
                     .unwrap()
                     .iter()
@@ -560,7 +561,7 @@ async fn a_clipped_fields_typed_text_is_no_element() {
         )
         .await
         .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -587,7 +588,7 @@ async fn a_boards_on_screen_keyboard_is_found_and_not_an_element() {
             )
             .await
             .unwrap(),
-            elements(&page, rendered.frame, None, Platform::Android)
+            elements(&page, rendered.frame, Markers::default(), Platform::Android)
                 .await
                 .unwrap(),
         )
@@ -749,7 +750,7 @@ async fn a_board_element_is_read_where_the_board_draws_it_after_its_transforms()
         let rendered = render(&page, "fixture.transforms", &url, Frame { w: 300, h: 150 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Ios)
+        elements(&page, rendered.frame, Markers::default(), Platform::Ios)
             .await
             .unwrap()
     })
@@ -797,14 +798,17 @@ async fn a_button_or_link_that_wraps_a_glyph_is_boxed_by_the_glyphs_ink_not_its_
 </x-dc>"##,
     )]);
     let settings = fixture::marked();
-    let glyph = settings.glyph.as_deref();
+    let markers = Markers {
+        glyph: settings.glyph.as_deref(),
+        ..Markers::default()
+    };
     let elements = fixture::with_browser(root.path(), async |server, chrome| {
         let page = chrome.new_page().await.unwrap();
         let url = server.board_url("fixture.glyph-room");
         let rendered = render(&page, "fixture.glyph-room", &url, Frame { w: 300, h: 150 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, glyph, Platform::Mac)
+        elements(&page, rendered.frame, markers, Platform::Mac)
             .await
             .unwrap()
     })
@@ -859,7 +863,10 @@ button svg{width:10px;height:11px;margin:1px 2px 1.5px 1px}</style></helmet>
 </x-dc>"##,
     )]);
     let settings = fixture::marked();
-    let glyph = settings.glyph.as_deref();
+    let markers = Markers {
+        glyph: settings.glyph.as_deref(),
+        ..Markers::default()
+    };
     let read = async |platform| {
         fixture::with_browser(root.path(), async |server, chrome| {
             let page = chrome.new_page().await.unwrap();
@@ -867,7 +874,7 @@ button svg{width:10px;height:11px;margin:1px 2px 1.5px 1px}</style></helmet>
             let rendered = render(&page, "fixture.popup-box", &url, Frame { w: 300, h: 150 })
                 .await
                 .unwrap();
-            elements(&page, rendered.frame, glyph, platform)
+            elements(&page, rendered.frame, markers, platform)
                 .await
                 .unwrap()
         })
@@ -912,7 +919,7 @@ async fn each_board_element_names_the_nearest_component_that_draws_it() {
         let rendered = render(&page, "fixture.components", &url, Frame { w: 300, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac).await
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac).await
     })
     .await
     .unwrap();
@@ -937,7 +944,7 @@ async fn a_page_global_that_throws_when_read_fails_the_read() {
         let rendered = render(&page, "fixture.throws", &url, Frame { w: 300, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac).await
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac).await
     })
     .await;
     let error = read.expect_err("the read fails").to_string();
@@ -958,7 +965,7 @@ async fn the_reader_leaves_out_a_clipped_node_without_reading_its_component() {
         let rendered = render(&page, "fixture.clipped", &url, Frame { w: 300, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -980,7 +987,7 @@ async fn a_sentence_a_wbr_splits_is_one_text_of_both_lines() {
         let rendered = render(&page, "fixture.wbr", &url, Frame { w: 300, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -1092,7 +1099,7 @@ async fn chrome_says_whether_the_board_gave_a_name_or_computed_it_from_content()
         let rendered = render(&page, "fixture.names", &url, Frame { w: 300, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Android)
+        elements(&page, rendered.frame, Markers::default(), Platform::Android)
             .await
             .unwrap()
     })
@@ -1133,7 +1140,7 @@ async fn the_reader_marks_what_a_scrim_covers_apart_from_what_a_sheet_clips() {
         let rendered = render(&page, "fixture.obscured", &url, Frame { w: 300, h: 300 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -1172,7 +1179,9 @@ Second line</span>
             height: 800.0,
             ..rendered.frame
         };
-        elements(&page, taller, None, Platform::Mac).await.unwrap()
+        elements(&page, taller, Markers::default(), Platform::Mac)
+            .await
+            .unwrap()
     })
     .await;
     assert!(find(&elements, Role::Text, "Far below the scrim").cover == Cover::Covered);
@@ -1296,21 +1305,16 @@ async fn a_board_has_only_the_slots_glyph_boxes_and_window_that_the_apps_lines_m
     );
 }
 
-/// A board with two fields, the second drawn with the focus, and a field
-/// drawn by hand that selects its whole text.
-const FOCUS_BOARD: &str = r##"<x-dc><helmet><style>body{margin:0}
-input,div[role=textbox]{position:absolute;left:10px;width:200px;height:24px;border:0;padding:0}</style></helmet>
-<input aria-label="Access key ID" style="top:10px">
-<input aria-label="Secret access key" class="demo-focused" style="top:50px">
-<div role="textbox" aria-label="Email" class="demo-focused" style="top:90px"><span class="demo-selection">dan@example.com</span></div>
-</x-dc>"##;
-
-#[tokio::test]
-async fn a_boards_fields_have_the_focus_and_selection_its_apps_lines_mark() {
-    let root = fixture::tree(&[("fixture.focus", FOCUS_BOARD)]);
-    let settings =
-        Settings::parse("shots-focus mac .demo-focused\nshots-selection mac .demo-selection\n")
-            .unwrap();
+/// The fields of a board of <body>, drawn for the Mac in a repo whose `.shots`
+/// is <settings>: each one's name, focus and selected words.
+async fn marked_fields(settings: &str, body: &str) -> Vec<(String, Option<bool>, Option<String>)> {
+    let board = format!(
+        "<x-dc><helmet><style>body{{margin:0}}\
+         input,div{{position:absolute;box-sizing:border-box;border:0;padding:0}}\
+         </style></helmet>{body}</x-dc>"
+    );
+    let root = fixture::tree(&[("fixture.focus", &board)]);
+    let settings = Settings::parse(settings).unwrap();
     let elements = fixture::with_browser(root.path(), async |server, chrome| {
         let page = chrome.new_page().await.unwrap();
         let url = server.board_url("fixture.focus");
@@ -1324,16 +1328,76 @@ async fn a_boards_fields_have_the_focus_and_selection_its_apps_lines_mark() {
             .elements
     })
     .await;
-    let state = |name: &str| {
-        let field = find(&elements, Role::Field, name);
-        (field.focused, field.selection.clone())
-    };
-    assert_eq!(state("Access key ID"), (Some(false), None));
-    assert_eq!(state("Secret access key"), (Some(true), None));
+    elements
+        .into_iter()
+        .filter(|element| element.role == Role::Field)
+        .map(|field| (field.label.unwrap(), field.focused, field.selection))
+        .collect()
+}
+
+const FIELD_MARKS: &str = "shots-focus mac .demo-focused\nshots-selection mac .demo-selection\n";
+
+fn field(
+    name: &str,
+    focused: Option<bool>,
+    selection: Option<&str>,
+) -> (String, Option<bool>, Option<String>) {
+    (name.to_string(), focused, selection.map(str::to_string))
+}
+
+#[tokio::test]
+async fn a_boards_fields_have_the_focus_and_selection_its_apps_lines_mark() {
+    let body = r#"
+<input aria-label="Access key ID" style="top:10px;width:200px;height:24px">
+<input aria-label="Secret access key" class="demo-focused" style="top:50px;width:200px;height:24px">
+<div role="textbox" aria-label="Email" class="demo-focused" style="top:90px;width:200px;height:24px"><span class="demo-selection">dan@example.com</span></div>"#;
     assert_eq!(
-        state("Email"),
-        (Some(true), Some("dan@example.com".to_string()))
+        marked_fields(FIELD_MARKS, body).await,
+        [
+            field("Access key ID", Some(false), None),
+            field("Secret access key", Some(true), None),
+            field("Email", Some(true), Some("dan@example.com")),
+        ]
     );
+}
+
+#[tokio::test]
+async fn a_mark_around_a_field_or_inside_it_is_the_field_s() {
+    let body = r#"
+<div class="demo-focused" style="top:10px;width:200px;height:24px"><input aria-label="Search" style="left:20px;width:180px;height:24px"></div>
+<div role="textbox" aria-label="PIN" style="top:50px;width:200px;height:24px"><span>4</span><span class="demo-focused">2</span></div>"#;
+    assert_eq!(
+        marked_fields(FIELD_MARKS, body).await,
+        [
+            field("Search", Some(true), None),
+            field("PIN", Some(true), None),
+        ]
+    );
+}
+
+/// gpui.album.edit.artist-new: the picker's focused field lies over the field
+/// of a catalog number. Its suggestions lie over a part of both fields here,
+/// so that something covers each.
+#[tokio::test]
+async fn a_field_under_the_focused_field_of_a_picker_has_no_focus() {
+    let body = r#"
+<input aria-label="Catalog number" style="left:100px;top:24px;width:60px;height:22px">
+<div style="top:20px;width:250px;height:100px;background:#fff">
+<div role="textbox" aria-label="Person" class="demo-focused" style="width:250px;height:32px"><span class="demo-selection">Mar</span></div>
+<div style="left:40px;top:14px;width:210px;height:60px;background:#eee">Mara Quill</div></div>"#;
+    assert_eq!(
+        marked_fields(FIELD_MARKS, body).await,
+        [
+            field("Catalog number", Some(false), None),
+            field("Person", Some(true), Some("Mar")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_board_of_an_app_that_marks_no_focus_states_none() {
+    let body = r#"<input aria-label="Email" class="demo-focused" style="top:10px;width:200px;height:24px">"#;
+    assert_eq!(marked_fields("", body).await, [field("Email", None, None)]);
 }
 
 #[test]
@@ -1365,7 +1429,7 @@ async fn read_lines(platform: Platform) -> Vec<Element> {
         )
         .await
         .unwrap();
-        elements(&page, rendered.frame, None, platform).await
+        elements(&page, rendered.frame, Markers::default(), platform).await
     })
     .await
     .unwrap()
@@ -1467,7 +1531,7 @@ async fn chromes_inline_links_read_as_one_text_and_a_link_each() {
         let rendered = render(&page, "fixture.credit-line", &url, Frame { w: 300, h: 60 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Android)
+        elements(&page, rendered.frame, Markers::default(), Platform::Android)
             .await
             .unwrap()
     })
@@ -1505,7 +1569,7 @@ async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
         let rendered = render(&page, "fixture.spoken", &url, Frame { w: 400, h: 200 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Mac)
+        elements(&page, rendered.frame, Markers::default(), Platform::Mac)
             .await
             .unwrap()
     })
@@ -1528,78 +1592,6 @@ async fn a_text_reads_as_the_aria_label_of_the_element_that_draws_it() {
     assert!(texts.contains(&"Drawn heading"), "{texts:?}");
 }
 
-fn mark(x: f64, y: f64, width: f64, height: f64, text: &str) -> Mark {
-    Mark {
-        bounds: Bounds {
-            x,
-            y,
-            width,
-            height,
-        },
-        text: text.to_string(),
-    }
-}
-
-#[test]
-fn a_field_has_the_focus_and_the_selection_whose_marks_lie_in_its_box() {
-    let field = |y: f64| Element {
-        bounds: Bounds {
-            x: 132.0,
-            y,
-            width: 710.0,
-            height: 32.0,
-        },
-        ..crate::element_list::fixture::element(Role::Field, Some("Key"), None)
-    };
-    let mut elements = vec![field(0.0), field(42.0)];
-    FieldMarks {
-        focus: Some(vec![mark(128.0, 38.0, 718.0, 40.0, "")]),
-        selection: vec![mark(140.0, 50.0, 100.0, 16.0, " Music ")],
-    }
-    .apply(&mut elements);
-    assert_eq!(elements[0].focused, Some(false));
-    assert_eq!(elements[1].focused, Some(true));
-    assert_eq!(elements[0].selection, None);
-    assert_eq!(elements[1].selection.as_deref(), Some("Music"));
-
-    let mut unmarked = vec![field(0.0)];
-    FieldMarks::default().apply(&mut unmarked);
-    assert_eq!(unmarked[0].focused, None);
-}
-
-/// gpui.album.edit.artist-new: the picker's focused field lies over the field
-/// of a catalog number.
-#[test]
-fn a_mark_goes_to_the_picker_s_field_and_not_to_the_one_that_it_covers() {
-    let field = |label, (x, width), (y, height), cover| Element {
-        bounds: Bounds::spanning((x, width), (y, height)),
-        cover,
-        ..crate::element_list::fixture::element(Role::Field, Some(label), None)
-    };
-    let covered = field(
-        "Catalog number",
-        (277.8, 66.6),
-        (426.0, 22.0),
-        Cover::Covered,
-    );
-    let person = field("Person", (169.5, 328.0), (412.0, 32.0), Cover::Clear);
-    for mut elements in [
-        vec![covered.clone(), person.clone()],
-        vec![person.clone(), covered.clone()],
-    ] {
-        FieldMarks {
-            focus: Some(vec![mark(169.5, 412.0, 328.0, 32.0, "")]),
-            selection: vec![mark(300.0, 420.0, 20.0, 16.0, "Mar")],
-        }
-        .apply(&mut elements);
-        for element in &elements {
-            let marked = element.label.as_deref() == Some("Person");
-            assert_eq!(element.focused, Some(marked));
-            assert_eq!(element.selection.as_deref(), marked.then_some("Mar"));
-        }
-    }
-}
-
 /// A text gives the family of the face Chrome drew it in, which the font
 /// stack names only as one choice of several.
 #[tokio::test]
@@ -1614,7 +1606,7 @@ async fn a_text_gives_the_family_of_the_face_chrome_drew_it_in() {
         let rendered = render(&page, "fixture.family", &url, Frame { w: 300, h: 100 })
             .await
             .unwrap();
-        elements(&page, rendered.frame, None, Platform::Android).await
+        elements(&page, rendered.frame, Markers::default(), Platform::Android).await
     })
     .await
     .unwrap();
@@ -1670,7 +1662,7 @@ async fn colours_board() -> Vec<Element> {
                 )
                 .await
                 .unwrap();
-                elements(&page, rendered.frame, None, Platform::Mac).await
+                elements(&page, rendered.frame, Markers::default(), Platform::Mac).await
             })
             .await
             .unwrap()

@@ -79,14 +79,13 @@
 //! - `shots-focus <app> <selector>`: the elements of the app's boards that
 //!   draw a field's keyboard focus, such as its focus ring. The board of an
 //!   app with this line states each field's focus: a field has it when the
-//!   middle of an element the selector matches lies in the field's box. Where
-//!   that middle lies in the boxes of several fields, the field that nothing
-//!   is drawn over has it (render/read.rs).
+//!   selector matches the field, an element that holds it or an element inside
+//!   it (render/read.rs).
 //! - `shots-selection <app> <selector>`: the elements of the app's boards
-//!   that draw a field's text selection, whose text is the selected words,
-//!   in a field as `shots-focus` places them. The board of an app with this
-//!   line states each field's selection, and a field with no such element
-//!   selects none.
+//!   that draw a field's text selection, whose text is the selected words. A
+//!   field finds its element as it finds that of `shots-focus`. The board of an
+//!   app with this line states each field's selection, and a field with no such
+//!   element selects none.
 //! - `shots-body-class <app> <class>`: the class the body of a component
 //!   preview's page gets when it is drawn for the app, so that a preview that
 //!   several apps shoot draws on each one's own surface (render/preview.rs).
@@ -195,7 +194,7 @@ pub struct Stage {
 }
 
 /// The selectors and the class that one app's boards are drawn and read with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Markers<'a> {
     /// The parts the app draws no counterpart for (`shots-unshot`).
     pub(crate) unshot: &'a [String],

@@ -626,7 +626,8 @@ pub(crate) struct Side<'a> {
     /// the side's own frame (the board's on-screen keyboard); the picture
     /// check leaves them out.
     pub(crate) unshot: &'a [Bounds],
-    /// The board's boxes of parts that animate in the app.
+    /// The boxes of parts that animate in the app, which a board gives, and a
+    /// web shot, as its page has the same marks.
     pub(crate) animated: &'a [Bounds],
     /// The board's picture boxes.
     pub(crate) pictures: &'a [Bounds],
@@ -636,9 +637,8 @@ pub(crate) struct Side<'a> {
 }
 
 impl Side<'_> {
-    /// Where either picture can draw the parts that animate: the board alone
-    /// gives their boxes, and the app's drawing of one may lie
-    /// [`INK_TOLERANCE`] from the board's.
+    /// Where either picture can draw the parts whose boxes this side gives: the
+    /// other side may draw one [`INK_TOLERANCE`] from its box.
     fn animated_areas(&self) -> impl Iterator<Item = Bounds> {
         self.animated.iter().map(|part| part.grown(INK_TOLERANCE))
     }

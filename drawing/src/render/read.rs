@@ -14,6 +14,7 @@ use crate::backend::{self, WindowOrder};
 use crate::element_list::{Bounds, Cover, Element, LabelText, Role, TextStyle, WindowShape, words};
 use crate::names::Platform;
 use crate::render::chrome::DrawPage;
+use crate::settings::Markers;
 use chromiumoxide::cdp::browser_protocol::accessibility::{
     AxNode, AxNodeId, AxPropertyName, AxValue, AxValueSourceType, EnableParams, GetFullAxTreeParams,
 };
@@ -132,7 +133,10 @@ pub(crate) struct Raw {
     pub(crate) checked: Option<String>,
     pub(crate) selected: Option<bool>,
     pub(crate) disabled: bool,
-    pub(crate) focused: bool,
+    /// Whether the node has the keyboard focus, when the board states it.
+    pub(crate) focused: Option<bool>,
+    /// The words selected in a field, when the board draws some selected.
+    pub(crate) selection: Option<String>,
     /// The control opens a menu or list (`aria-haspopup`).
     pub(crate) has_popup: bool,
     /// What the page reports of the node's box, relative to the frame, once
@@ -490,8 +494,8 @@ fn element(
             DomNode::Text { .. } => None,
         },
         parent,
-        focused: node.focused.then_some(true),
-        selection: None,
+        focused: node.focused,
+        selection: node.selection.clone(),
         component: geometry.component.clone(),
         cover: geometry.cover,
         placeholder: match &geometry.node {
@@ -604,6 +608,17 @@ pub(crate) struct DomElement {
     current: bool,
     /// The element is a password input.
     secret: bool,
+    /// What the board's marks draw of the field; none for another element.
+    marked: Option<Marked>,
+}
+
+/// What a board draws of one field's focus and text selection.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct Marked {
+    /// None when the app's boards mark no focus, and so state none.
+    focused: Option<bool>,
+    /// The text of the field's selection mark.
+    selection: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -671,7 +686,7 @@ pub(crate) use clipping_js;
 macro_rules! geometry_js {
     ($labels:expr, $measure_labels:literal) => {
 concat!(
-    r#"function({frame, halfRule}, boxingGlyphs, boxedByLine) {
+    r#"function({frame, halfRule}, boxingGlyphs, boxedByLine, fieldMarks) {
   // The nearest component above a DOM node in React's tree: the first fiber
   // up from the node's own (or its nearest ancestor's) whose type is one.
   const componentOf = (node) => {
@@ -694,6 +709,10 @@ concat!(
     copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
     return copy.textContent;
   };
+  // The mark that <selector> selects on a field: the field itself, an element
+  // that holds it (a search field's frame) or one inside it (a PIN's digit).
+  const markOf = (field, selector) =>
+    selector === null ? null : field.closest(selector) || field.querySelector(selector);
 "#,
     clipping_js!(),
     r#"  const visible = (rect, ancestor) => clip({
@@ -846,6 +865,10 @@ concat!(
       current: this.hasAttribute('aria-current')
         && this.getAttribute('aria-current') !== 'false',
       secret: this.tagName === 'INPUT' && this.type === 'password',
+      marked: fieldMarks === null ? null : {
+        focused: fieldMarks.focus === null ? null : markOf(this, fieldMarks.focus) !== null,
+        selection: markOf(this, fieldMarks.selection)?.textContent ?? null,
+      },
     }),
     visibility: 'visible',
     bounds,
@@ -967,7 +990,8 @@ fn raw(node: &AxNode) -> Raw {
             .is_some_and(|d| d == "true"),
         focused: property(AxPropertyName::Focused)
             .flatten()
-            .is_some_and(|f| f == "true"),
+            .filter(|f| f == "true")
+            .map(|_| true),
         has_popup: property(AxPropertyName::HasPopup)
             .flatten()
             .is_some_and(|p| p != "false"),
@@ -975,15 +999,14 @@ fn raw(node: &AxNode) -> Raw {
     }
 }
 
-/// The elements visible in `frame`, in reading order. <glyph> selects the
-/// glyphs whose ink boxes a button or link (`shots-glyph`).
+/// The elements visible in `frame`, in reading order.
 pub(crate) async fn elements(
     page: &DrawPage,
     frame: Bounds,
-    glyph: Option<&str>,
+    markers: Markers<'_>,
     platform: Platform,
 ) -> Result<Vec<Element>, ReadError> {
-    build(&gather(page, frame, glyph, platform).await?, platform)
+    build(&gather(page, frame, markers, platform).await?, platform)
 }
 
 fn relative_to(mut bounds: Bounds, origin: (f64, f64)) -> Bounds {
@@ -1000,10 +1023,20 @@ async fn boxes(
     selector: &str,
     origin: (f64, f64),
 ) -> Result<Vec<Bounds>, ReadError> {
-    Ok(marks(page, scope, selector, origin)
-        .await?
+    let selector = serde_json::to_string(selector).expect("a string serializes");
+    let boxes: Vec<Bounds> = page
+        .evaluate(format!(
+            "[...{scope}.querySelectorAll({selector})].map(e => {{ \
+             const r = e.getBoundingClientRect(); \
+             return {{x: r.x, y: r.y, width: r.width, height: r.height}}; }})"
+        ))
+        .await
+        .map_err(protocol)?
+        .into_value()
+        .map_err(protocol)?;
+    Ok(boxes
         .into_iter()
-        .map(|mark| mark.bounds)
+        .map(|bounds| relative_to(bounds, origin))
         .collect())
 }
 
@@ -1035,118 +1068,6 @@ pub(crate) async fn slots(
         Some(slot) => boxes(page, scope, slot, origin).await,
         None => Ok(Vec::new()),
     }
-}
-
-/// An element a marker selects: its box, measured from the frame's origin,
-/// and its text.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct Mark {
-    pub(crate) bounds: Bounds,
-    pub(crate) text: String,
-}
-
-impl Mark {
-    /// The one field of <elements> that the mark is drawn on, by its index:
-    /// the field whose box has the mark's middle. Where a picker's field lies
-    /// over a field of the page, both boxes can have it, and the mark is on
-    /// the one that nothing covers.
-    fn field(&self, elements: &[Element]) -> Option<usize> {
-        elements
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.role == Role::Field && self.bounds.middle_within(e.bounds))
-            .max_by_key(|(_, field)| field.cover != Cover::Covered)
-            .map(|(index, _)| index)
-    }
-}
-
-/// What a board draws of its fields' focus and text selection: the elements
-/// its app's `shots-focus` and `shots-selection` select.
-#[derive(Debug, Default)]
-pub(crate) struct FieldMarks {
-    /// None when the app's boards mark no focus, and so state none.
-    pub(crate) focus: Option<Vec<Mark>>,
-    pub(crate) selection: Vec<Mark>,
-}
-
-impl FieldMarks {
-    /// Gives each field of <elements> the focus and the text selection that
-    /// its marks draw ([`Mark::field`]): when the boards mark the focus, a
-    /// field has it or not, and a field holds the words of its selection mark.
-    pub(crate) fn apply(&self, elements: &mut [Element]) {
-        let focused: Option<Vec<usize>> = self
-            .focus
-            .as_ref()
-            .map(|marks| marks.iter().filter_map(|m| m.field(elements)).collect());
-        let selected: Vec<(usize, &Mark)> = self
-            .selection
-            .iter()
-            .filter_map(|mark| Some((mark.field(elements)?, mark)))
-            .collect();
-        for (index, field) in elements.iter_mut().enumerate() {
-            if field.role != Role::Field {
-                continue;
-            }
-            if let Some(focused) = &focused {
-                field.focused = Some(focused.contains(&index));
-            }
-            field.selection = selected
-                .iter()
-                .find(|(at, _)| *at == index)
-                .map(|(_, mark)| words(&mark.text))
-                .filter(|selected| !selected.is_empty());
-        }
-    }
-}
-
-/// The marks <selector> selects inside <scope> (a JavaScript expression for
-/// the node to search under), measured from `origin`.
-async fn marks(
-    page: &DrawPage,
-    scope: &str,
-    selector: &str,
-    origin: (f64, f64),
-) -> Result<Vec<Mark>, ReadError> {
-    let selector = serde_json::to_string(selector).expect("a string serializes");
-    let marks: Vec<Mark> = page
-        .evaluate(format!(
-            "[...{scope}.querySelectorAll({selector})].map(e => {{ \
-             const r = e.getBoundingClientRect(); \
-             return {{bounds: {{x: r.x, y: r.y, width: r.width, height: r.height}}, \
-             text: e.textContent}}; }})"
-        ))
-        .await
-        .map_err(protocol)?
-        .into_value()
-        .map_err(protocol)?;
-    Ok(marks
-        .into_iter()
-        .map(|mark| Mark {
-            bounds: relative_to(mark.bounds, origin),
-            ..mark
-        })
-        .collect())
-}
-
-/// The focus and text selection marks inside <scope> (a JavaScript
-/// expression for a node, such as `document`), measured from `origin`, that
-/// <focus> and <selection> select (`shots-focus`, `shots-selection`).
-pub(crate) async fn field_marks(
-    page: &DrawPage,
-    focus: Option<&str>,
-    selection: Option<&str>,
-    scope: &str,
-    origin: (f64, f64),
-) -> Result<FieldMarks, ReadError> {
-    let focus = match focus {
-        Some(selector) => Some(marks(page, scope, selector, origin).await?),
-        None => None,
-    };
-    let selection = match selection {
-        Some(selector) => marks(page, scope, selector, origin).await?,
-        None => Vec::new(),
-    };
-    Ok(FieldMarks { focus, selection })
 }
 
 /// What Chrome reports of a window element.
@@ -1228,10 +1149,10 @@ pub(crate) async fn elements_in(
     page: &DrawPage,
     backend: i64,
     frame: Bounds,
-    glyph: Option<&str>,
+    markers: Markers<'_>,
     platform: Platform,
 ) -> Result<Vec<Element>, ReadError> {
-    let raw = gather(page, frame, glyph, platform).await?;
+    let raw = gather(page, frame, markers, platform).await?;
     build(&subtree(&raw, backend)?, platform)
 }
 
@@ -1249,7 +1170,7 @@ fn subtree(raw: &[Raw], backend: i64) -> Result<Vec<Raw>, ReadError> {
 async fn gather(
     page: &DrawPage,
     frame: Bounds,
-    glyph: Option<&str>,
+    markers: Markers<'_>,
     platform: Platform,
 ) -> Result<Vec<Raw>, ReadError> {
     let clipping = Clipping {
@@ -1272,13 +1193,14 @@ async fn gather(
         let mut raw = raw(node);
         if !raw.ignored && !STRUCTURE.contains(&raw.chrome_role.as_str()) {
             let role = Role::for_node(&raw, platform);
-            let boxing = glyph.filter(|_| ink_boxed(role));
+            let boxing = markers.glyph.filter(|_| ink_boxed(role));
             match measure(
                 page,
                 node,
                 &clipping_argument,
                 boxing,
                 backend::of(platform).spanning_title_box,
+                (role == Role::Field).then_some(markers),
                 role.has_visible_labels()
                     && raw.name.as_ref().is_some_and(|n| !n.text.trim().is_empty()),
             )
@@ -1313,6 +1235,10 @@ async fn gather(
                                 raw.value = Some(value);
                             }
                             raw.secret = element.secret;
+                        }
+                        if let Some(marked) = &element.marked {
+                            raw.focused = marked.focused.or(raw.focused);
+                            raw.selection = nonempty(marked.selection.as_deref());
                         }
                         if backend::of(platform).range_value_is_spoken
                             && raw.chrome_role == "slider"
@@ -1418,6 +1344,7 @@ async fn measure(
     clipping: &CallArgument,
     boxing_glyphs: Option<&str>,
     boxed_by_line: bool,
+    field: Option<Markers<'_>>,
     reads_labels: bool,
 ) -> Result<Result<Measurement, &'static str>, ReadError> {
     let Some(backend) = node.backend_dom_node_id else {
@@ -1438,6 +1365,11 @@ async fn measure(
             .build(),
         CallArgument::builder()
             .value(serde_json::Value::Bool(boxed_by_line))
+            .build(),
+        CallArgument::builder()
+            .value(field.map_or(serde_json::Value::Null, |markers| {
+                serde_json::json!({"focus": markers.focus, "selection": markers.selection})
+            }))
             .build(),
     ];
     let returned = page
