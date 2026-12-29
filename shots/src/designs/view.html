@@ -10,6 +10,7 @@ header .where, header .state { color: var(--dim); font-size: 13px; }
 header .where code { font: 12px ui-monospace, Menlo, monospace; }
 header .state.bad { color: var(--bad); }
 .tools .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+#alone:not([hidden]) { display: contents; }
 /* A redraw loads into a second frame over the first, hidden, and takes the
    first one's place once it has drawn. */
 .frame iframe.loading { position: absolute; left: 0; top: 0; visibility: hidden; }
@@ -28,6 +29,7 @@ header .state.bad { color: var(--bad); }
     <button type="button" data-zoom="1" aria-pressed="false">100%</button>
     <button type="button" data-zoom="1.5" aria-pressed="false">150%</button>
     <button type="button" data-zoom="2" aria-pressed="false">200%</button>
+    <span id="alone"><span class="sep"></span><a target="_blank" rel="noopener">Open in new tab</a></span>
   </div>
 </header>
 <main><div class="pair" id="pair" aria-busy="true"></div></main>
@@ -41,6 +43,8 @@ const data = JSON.parse(document.getElementById("data").textContent);
 // own address when a server gives it, with or without a last "/".
 const served = location.protocol !== "file:";
 const root = served ? location.pathname.replace(/(\/index\.html|\/)?$/, "/") : "";
+// The file of the board as <side> draws it.
+const drawingOf = side => root + side + "/" + encodeURIComponent(data.board) + ".html";
 document.title = data.board + " (" + data.checkout + ", scratch)";
 document.getElementById("title").textContent = data.board;
 document.getElementById("where").append("drawn from the files of ", h("code", {}, data.top));
@@ -97,7 +101,7 @@ function show(name, d) {
     side.body.replaceChildren(...(d.error ? [h("div", {class: "problem"}, d.error)] : []));
     return;
   }
-  const src = root + name + "/" + encodeURIComponent(data.board) + ".html?t=" + Date.now() + "#" + theme;
+  const src = drawingOf(name) + "?t=" + Date.now() + "#" + theme;
   const fit = !!d.fit;
   const w = fit ? room() : d.w;
   const height = fit ? (side.shown && side.shown.fit ? side.shown.h : FIT_HEIGHT) : d.h;
@@ -149,6 +153,8 @@ window.addEventListener("message", e => {
 });
 function draw() {
   pair.removeAttribute("aria-busy");
+  // A side without a drawing has no file to open.
+  document.getElementById("alone").hidden = !!(last.now.absent || last.now.error);
   show("main", last.main);
   show("now", last.now);
   document.getElementById("absent").textContent = last.main.absent ? "origin/main has no file of this board." : "";
@@ -211,6 +217,7 @@ if (served) follow();
 
 function pressTheme() {
   for (const b of document.querySelectorAll("button[data-theme]")) b.setAttribute("aria-pressed", String(b.dataset.theme === theme));
+  document.querySelector("#alone a").href = drawingOf("now") + "#" + theme;
 }
 pressTheme();
 document.getElementById("tools").addEventListener("click", e => {

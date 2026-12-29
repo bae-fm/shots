@@ -220,6 +220,12 @@ sends it `{type: "changed"}` after the server drew the view again,
 reads the scratch boards from `/design/<project>/scratch-list`, the output of
 `--scratch-list`.
 
+The view links to a board's own page, where the sandbox of the view's frame does
+not apply. So that a board's scripts reach neither the server nor its other
+pages, the server sends `Content-Security-Policy: sandbox allow-scripts` with
+each HTML file of a view's `now/` and `main/`. It sends none with the view's own
+page, which reads `drawing.json` and starts the SharedWorker.
+
 ## Develop
 
 Format files with `bazel run //:format -- <file>...`, which also rewrites the
